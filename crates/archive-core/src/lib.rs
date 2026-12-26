@@ -4,8 +4,10 @@
 
 pub mod blocks;
 pub mod decide;
+pub mod details;
 pub mod epub;
 pub mod fixture;
+pub mod habits;
 pub mod markup;
 pub mod repeats;
 pub mod report;
@@ -108,16 +110,77 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
             }
         }
     }
+    let info: Vec<bool> = sources
+        .iter()
+        .map(|s| s.as_deref().is_some_and(details::is_details_page))
+        .collect();
     let docs: Vec<Doc> = sources
         .iter()
         .map(|s| s.as_deref().map(blocks::parse).unwrap_or_default())
         .collect();
-    let layout = options.layout_hint.unwrap_or_else(|| site::detect(&docs));
-    let repeats = repeats::find(&docs, options);
+    // Details pages are left out of layout detection, repeats, sign-offs and numbering.
+    let analysis: Vec<Doc> = sources
+        .iter()
+        .zip(&info)
+        .map(|(s, &is_info)| match s.as_deref() {
+            Some(text) if !is_info => blocks::parse(text),
+            _ => Doc::default(),
+        })
+        .collect();
+    let layout = options
+        .layout_hint
+        .unwrap_or_else(|| site::detect(&analysis));
+    let repeats = repeats::find(&analysis, options);
+    let signoffs = decide::shared_signoffs(&analysis);
+    let mut numbers = vec![0usize; sources.len()];
+    let mut counted = 0usize;
+    for (i, is_info) in info.iter().enumerate() {
+        if !is_info {
+            counted += 1;
+            numbers[i] = counted;
+        }
+    }
+
+    // First pass without habits, to see whether the author repeats a note in the same
+    // slot. The habit is then applied to every chapter in the second pass.
+    let habit = {
+        let mut evidence = Vec::new();
+        for (ch, src) in book.chapters.iter().zip(&sources) {
+            let (Some(src), false) = (src, info[ch.index]) else {
+                continue;
+            };
+            let title = docs[ch.index]
+                .title
+                .clone()
+                .unwrap_or_else(|| format!("Chapter {}", ch.index + 1));
+            let ctx = decide::ChapterCtx {
+                index: ch.index,
+                number: numbers[ch.index],
+                title: &title,
+                src,
+                layout,
+                repeated: &repeats[ch.index],
+                answers,
+                options,
+                authors: &book.metadata.authors,
+                signoffs: &signoffs,
+                habit: habits::Habit::default(),
+            };
+            let plan = decide::classify(&docs[ch.index], &ctx);
+            evidence.push(habits::Evidence {
+                doc: &docs[ch.index],
+                repeated: &repeats[ch.index],
+                items: plan.items,
+            });
+        }
+        habits::learn(&evidence)
+    };
 
     let mut infos = Vec::with_capacity(book.chapters.len());
     let mut edits = Vec::new();
     let mut items: Vec<Item> = Vec::new();
+    let mut info_pages: Vec<report::InfoPage> = Vec::new();
+    let mut pending_info = Vec::new();
     for (ch, src) in book.chapters.iter().zip(&sources) {
         let title = docs[ch.index]
             .title
@@ -133,14 +196,23 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
             });
             continue;
         };
+        if info[ch.index] {
+            // Decided once every content chapter is known.
+            pending_info.push((ch, src, title));
+            continue;
+        }
         let ctx = decide::ChapterCtx {
             index: ch.index,
+            number: numbers[ch.index],
             title: &title,
             src,
             layout,
             repeated: &repeats[ch.index],
             answers,
             options,
+            authors: &book.metadata.authors,
+            signoffs: &signoffs,
+            habit,
         };
         let plan = decide::classify(&docs[ch.index], &ctx);
         let ranges = plan
@@ -167,6 +239,50 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
         items.extend(plan.items);
     }
 
+    // A details page is dropped unless that would leave the book with no chapters.
+    // Content that is kept, or that could not be read, counts as a chapter left.
+    let content_left = edits.iter().any(|e| !e.dropped)
+        || sources
+            .iter()
+            .zip(&info)
+            .any(|(s, &is_info)| !is_info && s.is_none());
+    for (ch, src, title) in pending_info {
+        let details = details::read(src, &book.metadata);
+        let mut item = info_item(ch.index, &title, src, answers);
+        if !content_left {
+            item.outcome = Outcome::Keep;
+            item.reasons = vec!["kept: removing it would leave the book with no chapters".into()];
+        }
+        let drop = item.outcome == Outcome::Cut;
+        let ranges = if drop { item.parts.clone() } else { Vec::new() };
+        if drop {
+            info_pages.push(report::InfoPage {
+                chapter_index: ch.index,
+                title: title.clone(),
+                details,
+            });
+        }
+        edits.push(write::ChapterEdit {
+            index: ch.index,
+            id: ch.id.clone(),
+            path: ch.path.clone(),
+            source: src.clone(),
+            ranges,
+            dropped: drop,
+        });
+        infos.push(ChapterInfo {
+            index: ch.index,
+            title,
+            path: ch.path.clone(),
+            dropped: drop,
+            unchanged: false,
+        });
+        items.push(item);
+    }
+    edits.sort_by_key(|e| e.index);
+    infos.sort_by_key(|i| i.index);
+    items.sort_by_key(|i| (i.chapter_index, i.start));
+
     let rebuilt = write::rebuild(&book, &edits)?;
     for idx in &rebuilt.unchanged {
         if let Some(info) = infos.iter_mut().find(|i| i.index == *idx) {
@@ -188,11 +304,39 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
         chapters: infos,
         items,
         problems,
+        info_pages,
     };
     Ok(Cleaned {
         epub: rebuilt.bytes,
         report,
     })
+}
+
+/// The one item for a details page: cut whole, with its text kept for restore.
+fn info_item(index: usize, title: &str, src: &str, answers: &Answers) -> Item {
+    let text = details::page_text(src);
+    let key = decide::sha256_hex(&text);
+    let (outcome, reason) = match answers.0.get(&key) {
+        Some(Decision::Keep) => (Outcome::Keep, "answered by you: keep"),
+        Some(Decision::Cut) => (Outcome::Cut, "answered by you: cut"),
+        None => (Outcome::Cut, "details page, saved to the report"),
+    };
+    Item {
+        id: format!("{index}:0"),
+        chapter_index: index,
+        chapter_title: title.to_string(),
+        start: 0,
+        end: src.len(),
+        outcome,
+        guess: None,
+        category: report::Category::InfoPage,
+        score: 0,
+        reasons: vec![reason.to_string()],
+        text,
+        html: src.to_string(),
+        key,
+        parts: vec![(0, src.len())],
+    }
 }
 
 /// Classifies one chapter's XHTML without building a book. Used to test the rules.
@@ -205,9 +349,13 @@ pub fn classify_chapter(xhtml: &str, ctx: &Context) -> Vec<Item> {
         title: &title,
         src: xhtml,
         layout: ctx.layout,
+        number: 1,
         repeated: &repeated,
         answers: &ctx.answers,
         options: &ctx.options,
+        authors: &[],
+        signoffs: &HashSet::new(),
+        habit: habits::Habit::default(),
     };
     decide::classify(&doc, &cctx).items
 }

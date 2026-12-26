@@ -1,5 +1,6 @@
 //! Serde types for the cleaning report. The report holds enough to restore any cut.
 
+use crate::details::Details;
 use crate::epub::Metadata;
 use crate::Options;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,7 @@ pub enum Category {
     NoteOnlyChapter,
     Translation,
     ChapterLabel,
+    InfoPage,
 }
 
 /// The markup layout detected for the book.
@@ -75,6 +77,14 @@ pub struct ChapterInfo {
     pub unchanged: bool,
 }
 
+/// A details page that was dropped from the clean copy, with the facts it held.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InfoPage {
+    pub chapter_index: usize,
+    pub title: String,
+    pub details: Details,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
     pub version: u32,
@@ -85,6 +95,9 @@ pub struct Report {
     pub items: Vec<Item>,
     /// Plain-language notes about things that went wrong without stopping the run.
     pub problems: Vec<String>,
+    /// Details pages that were dropped, with their facts.
+    #[serde(default)]
+    pub info_pages: Vec<InfoPage>,
 }
 
 impl Report {

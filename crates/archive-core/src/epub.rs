@@ -27,6 +27,10 @@ pub struct Metadata {
     pub authors: Vec<String>,
     pub source_url: Option<String>,
     pub language: Option<String>,
+    /// OPF dc:description, used when a details page has no summary.
+    pub description: Option<String>,
+    /// OPF dc:subject values, used when a details page has no tags.
+    pub subjects: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,11 +246,18 @@ fn read_metadata(opf: &str) -> Metadata {
         .map(|e| normalize_text(&opf[e.inner_start..e.inner_end]))
         .filter(|t| !t.is_empty())
         .collect();
+    let subjects = markup::find_elements(opf, "dc:subject")
+        .iter()
+        .map(|e| normalize_text(&opf[e.inner_start..e.inner_end]))
+        .filter(|t| !t.is_empty())
+        .collect();
     Metadata {
         title: first("dc:title"),
         authors,
         source_url: first("dc:source"),
         language: first("dc:language"),
+        description: first("dc:description"),
+        subjects,
     }
 }
 

@@ -10,11 +10,13 @@
 //!   strong families cut; a single strong signal goes to Review leaning Cut.
 
 use crate::blocks::{Block, Doc};
+use crate::habits::{self, Habit};
 use crate::report::{Category, Item, Layout, Outcome};
 use crate::rules::{self, Signal, Tally, STRONG, STRONG_COUNTER};
 use crate::site::{self, MarkKind};
 use crate::translations::{self, TransKind};
 use crate::{Answers, Decision, Options};
+use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
@@ -28,12 +30,20 @@ pub fn zone_len(n: usize, options: &Options) -> usize {
 /// Everything the decision needs for one chapter.
 pub struct ChapterCtx<'a> {
     pub index: usize,
+    /// The chapter's number in the book, counted from 1 over chapters that are not details pages.
+    pub number: usize,
     pub title: &'a str,
     pub src: &'a str,
     pub layout: Layout,
     pub repeated: &'a HashSet<usize>,
     pub answers: &'a Answers,
     pub options: &'a Options,
+    /// Author names from the book's metadata.
+    pub authors: &'a [String],
+    /// Short lines that close many chapters alike, from `shared_signoffs`.
+    pub signoffs: &'a HashSet<String>,
+    /// Author habits found across the fic, applied to slim slots.
+    pub habit: Habit,
 }
 
 /// Items for one chapter. `drop` means the whole chapter leaves the book.
@@ -55,6 +65,16 @@ struct Mode {
     forced: bool,
     /// A contiguous run of blocks that repeat across chapters, judged by `repeat_verdict`.
     repeat_run: bool,
+    /// A run that cannot be cut on its evidence alone (a sign-off with a counter).
+    review_only: bool,
+    /// A bounded run that sits after the last divider.
+    tail_slot: bool,
+    /// A bounded run that is small, with no quotes, dialogue or third-person narration.
+    slim: bool,
+    /// A bounded run with no note signal above weak, and plain narration of 3 blocks or 60 words.
+    plain_slot: bool,
+    /// Distinct medium-weight note families in a bounded run.
+    medium_families: usize,
 }
 
 const PLAIN: Mode = Mode {
@@ -63,13 +83,25 @@ const PLAIN: Mode = Mode {
     addressy: false,
     forced: false,
     repeat_run: false,
+    review_only: false,
+    tail_slot: false,
+    slim: false,
+    plain_slot: false,
+    medium_families: 0,
 };
 
 /// The decision for a set of signals.
 fn verdict(t: &Tally, mode: Mode) -> Outcome {
+    if mode.review_only {
+        return Outcome::Review;
+    }
     if mode.bounded {
-        if t.note == 0 {
+        if t.note == 0 || mode.plain_slot {
             return Outcome::Keep;
+        }
+        // Two different medium clues in a slim run are a note.
+        if mode.slim && mode.medium_families >= 2 {
+            return Outcome::Cut;
         }
         if t.strong_counter {
             return Outcome::Review;
@@ -141,6 +173,7 @@ struct Segment {
     mode: Mode,
 }
 
+#[cfg(test)]
 fn plain_mode() -> Mode {
     PLAIN
 }
@@ -216,7 +249,10 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
             span: Some((m.start, m.end)),
             orphan: None,
             extra,
-            mode: plain_mode(),
+            mode: Mode {
+                forced: true,
+                ..PLAIN
+            },
         });
     }
 
@@ -229,11 +265,17 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
     let last = trailing_content_end(doc);
     let window = 25usize.min((n as f64 * ctx.options.zone_fraction).floor() as usize);
 
-    let mut head_segs = head_label_segments(doc, &sigs, &trans, &mut claimed, first, z);
+    let mut head_segs = head_label_segments(doc, ctx, &sigs, &trans, &mut claimed, first, z);
     let tail_labels = tail_label_segments(doc, &sigs, &mut claimed, n.saturating_sub(window), last);
     head_segs.extend(repeat_runs(doc, &sigs, &mut claimed, first, z, 5, 0));
     for (gs, ge) in free_runs(&claimed, first, z) {
-        let gap = head_in(doc, &sigs, &trans, &claimed, gs, ge);
+        let mut from = gs;
+        if let Some(seg) = signoff_run(doc, ctx, &sigs, gs, ge) {
+            from = seg.blocks.last().map_or(gs, |&l| l + 1);
+            mark(&mut claimed, std::slice::from_ref(&seg));
+            head_segs.push(seg);
+        }
+        let gap = head_in(doc, &sigs, &trans, &claimed, from, ge);
         mark(&mut claimed, &gap);
         head_segs.extend(gap);
     }
@@ -254,6 +296,13 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
         last.saturating_sub(5),
     ));
     for (gs, ge) in free_runs(&claimed, zone_start, last) {
+        if let Some(seg) = signoff_run(doc, ctx, &sigs, gs, ge) {
+            if seg.blocks.last().is_some_and(|&l| l + 1 == ge) {
+                mark(&mut claimed, std::slice::from_ref(&seg));
+                tail_segs.push(seg);
+                continue;
+            }
+        }
         let gap = tail_in(doc, &sigs, &trans, &claimed, gs, ge);
         mark(&mut claimed, &gap);
         tail_segs.extend(gap);
@@ -261,14 +310,93 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
     segments.extend(head_segs);
     segments.extend(tail_segs);
 
+    // An author habit cuts every slim slot on its side, unless a guard applies.
+    if ctx.habit.head {
+        if let Some(slot) = habits::head_slot(doc) {
+            force_slot(doc, ctx, &sigs, &mut segments, slot, true);
+        }
+    }
+    if ctx.habit.tail {
+        if let Some(slot) = habits::tail_slot(doc) {
+            force_slot(doc, ctx, &sigs, &mut segments, slot, false);
+        }
+    }
+
     let mut items = Vec::new();
     for seg in &segments {
-        items.extend(build_items(doc, ctx, seg, &sigs, &trans));
+        let mut built = build_items(doc, ctx, seg, &sigs, &trans);
+        if habit_alone(seg, &sigs) {
+            for item in &mut built {
+                hold_for_review(item, ctx);
+            }
+        }
+        items.extend(built);
     }
     let orphans = orphan_items(doc, ctx, &segments, &items);
     items.extend(orphans);
     items.sort_by_key(|i| i.start);
     ChapterPlan { drop: false, items }
+}
+
+/// True when a slot was picked by habit but nothing in its own words sounds like
+/// the author. A chapter can also end on a short story line, so this never cuts.
+fn habit_alone(seg: &Segment, sigs: &[Vec<Signal>]) -> bool {
+    seg.extra.iter().any(|s| s.family == "habit")
+        && !seg
+            .blocks
+            .iter()
+            .any(|&i| sigs[i].iter().any(|s| s.weight > 0 && s.family != "repeat"))
+}
+
+/// Turns a cut into a Review item that guesses Keep, unless a person answered it.
+fn hold_for_review(item: &mut Item, ctx: &ChapterCtx) {
+    if item.outcome == Outcome::Cut && !ctx.answers.0.contains_key(&item.key) {
+        item.outcome = Outcome::Review;
+        item.guess = Some(Outcome::Keep);
+    }
+}
+
+/// Cuts a slim slot as one forced segment with the habit as its reason. Segments that
+/// reach outside the slot are left as they are, so no note is cut past its slot.
+fn force_slot(
+    doc: &Doc,
+    ctx: &ChapterCtx,
+    sigs: &[Vec<Signal>],
+    segments: &mut Vec<Segment>,
+    slot: (usize, usize),
+    head: bool,
+) {
+    let (from, to) = slot;
+    if !habits::eligible(doc, sigs, slot, head, ctx.repeated, ctx.habit.italic_notes) {
+        return;
+    }
+    let overlaps = |s: &Segment| s.blocks.iter().any(|&b| b >= from && b < to);
+    let reaches_out = segments
+        .iter()
+        .any(|s| overlaps(s) && !s.blocks.iter().all(|&b| b >= from && b < to));
+    if reaches_out {
+        return;
+    }
+    segments.retain(|s| !overlaps(s));
+    let blocks: Vec<usize> = (from..to).filter(|&i| content(doc, i)).collect();
+    let orphan = if head { Some(to) } else { from.checked_sub(1) };
+    let habit = Signal {
+        family: "habit",
+        weight: STRONG,
+        reason: "this author always leaves a note here".to_string(),
+        category: Category::AuthorNote,
+        explicit: true,
+    };
+    segments.push(Segment {
+        blocks,
+        span: None,
+        orphan,
+        extra: vec![habit],
+        mode: Mode {
+            forced: true,
+            ..PLAIN
+        },
+    });
 }
 
 /// Builds the items for one segment, after translation handling and answers.
@@ -287,6 +415,23 @@ fn build_items(
     let t = rules::tally(all.iter().copied());
     let mut mode = seg.mode;
     if mode.bounded {
+        let idx: Vec<usize> = seg.blocks.clone();
+        let words: usize = idx.iter().map(|&i| doc.blocks[i].words).sum();
+        let quoted = idx
+            .iter()
+            .any(|&i| !rules::quoted_spans(&doc.blocks[i].text).is_empty());
+        let dialogue = all.iter().any(|s| s.weight < 0 && s.family == "dialogue");
+        let third = all.iter().any(|s| s.weight < 0 && s.family == "narration");
+        let medium: HashSet<&str> = all
+            .iter()
+            .filter(|s| s.weight == 2 && s.family != "repeat")
+            .map(|s| s.family)
+            .collect();
+        mode.medium_families = medium.len();
+        mode.slim =
+            habits::fits(idx.len(), words, !mode.tail_slot) && !quoted && !dialogue && !third;
+        let has_medium = all.iter().any(|s| s.weight >= 2 && s.family != "repeat");
+        mode.plain_slot = !dialogue && !has_medium && (idx.len() >= 3 || words > 60);
         let texts: Vec<&str> = seg
             .blocks
             .iter()
@@ -696,6 +841,109 @@ fn suffix_run(
     })
 }
 
+/// Short lines that close or open many chapters alike: one to three words, at most
+/// 20 characters, all capitals or starting with a dash or tilde. A line counts when it
+/// sits in the first or last 12 blocks of at least three chapters. Keyed by the
+/// lowercase text.
+pub fn shared_signoffs(docs: &[Doc]) -> HashSet<String> {
+    let mut seen: std::collections::HashMap<String, HashSet<usize>> =
+        std::collections::HashMap::new();
+    for (ci, doc) in docs.iter().enumerate() {
+        let n = doc.blocks.len();
+        for (i, b) in doc.blocks.iter().enumerate() {
+            let edge = i < 12 || i + 12 >= n;
+            if edge && !b.is_heading && !b.is_divider && signoff_shape(&b.text) {
+                seen.entry(b.text.to_lowercase()).or_default().insert(ci);
+            }
+        }
+    }
+    seen.into_iter()
+        .filter(|(_, chapters)| chapters.len() >= 3)
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// The shape of a sign-off: one to three words, 20 characters or fewer, and either
+/// all capitals or a leading dash or tilde.
+fn signoff_shape(text: &str) -> bool {
+    let words = text.split_whitespace().count();
+    let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
+    let caps = !letters.is_empty() && letters.iter().all(|c| c.is_uppercase());
+    (1..=3).contains(&words)
+        && text.chars().count() <= 20
+        && (caps || text.starts_with('-') || text.starts_with('~'))
+}
+
+/// Keys that name the author: the full name, and the initials of the name's words
+/// with or without "of" and "the". Letters only, lowercased.
+fn author_keys(authors: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in authors {
+        let words: Vec<String> = name
+            .split(|c: char| !c.is_alphanumeric())
+            .flat_map(split_camel)
+            .filter(|w| !w.is_empty())
+            .collect();
+        if words.is_empty() {
+            continue;
+        }
+        let full: String = words.concat().to_lowercase();
+        out.push(full);
+        let initials: String = words
+            .iter()
+            .filter_map(|w| w.chars().next())
+            .flat_map(|c| c.to_lowercase())
+            .collect();
+        out.push(initials);
+        let skipped: String = words
+            .iter()
+            .filter(|w| !matches!(w.to_lowercase().as_str(), "of" | "the"))
+            .filter_map(|w| w.chars().next())
+            .flat_map(|c| c.to_lowercase())
+            .collect();
+        out.push(skipped);
+    }
+    out.retain(|k| !k.is_empty());
+    out
+}
+
+/// Splits a word at lower-to-upper case changes, so "JaneDoe" gives two words.
+fn split_camel(word: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut prev_lower = false;
+    for c in word.chars() {
+        if c.is_uppercase() && prev_lower && !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+        prev_lower = c.is_lowercase();
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// True when a block is a sign-off: its letters are the author's name or initials,
+/// or it is one of the lines shared across chapters.
+fn is_signoff(doc: &Doc, ctx: &ChapterCtx, i: usize) -> bool {
+    let b = &doc.blocks[i];
+    if !content(doc, i) || !signoff_shape(&b.text) {
+        return false;
+    }
+    if ctx.signoffs.contains(&b.text.to_lowercase()) {
+        return true;
+    }
+    let key: String = b
+        .text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    author_keys(ctx.authors).contains(&key)
+}
+
 /// Letters and digits only, lowercased: quotes, punctuation, spacing and case drop out.
 fn compact(s: &str) -> String {
     s.chars()
@@ -760,6 +1008,19 @@ fn strip_number_label(c: &str) -> &str {
     c
 }
 
+/// Removes a numbering prefix from a heading title: "N.", "N:", "N -" or
+/// "Chapter N :". Only the title is stripped, never the block it is compared with.
+fn strip_title_prefix(title: &str) -> &str {
+    static PREFIX: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = PREFIX.get_or_init(|| {
+        Regex::new(r"(?i)^\s*(?:chapter\s+\d+\s*[:.\-\x{2013}]|\d+\s*[.:\-\x{2013}])\s*").unwrap()
+    });
+    match re.find(title) {
+        Some(m) => &title[m.end()..],
+        None => title,
+    }
+}
+
 /// A block that only repeats the chapter heading: the title, the title without its
 /// leading "Chapter N", or just "Chapter N", "Episode N" or "Part N" with the
 /// chapter's own number (counted from 1 over the book).
@@ -769,7 +1030,8 @@ fn repeats_heading(text: &str, title: &str, chapter_number: usize) -> bool {
         return false;
     }
     let full = compact(title);
-    if block == full || block == strip_number_label(&full) {
+    let bare = compact(strip_title_prefix(title));
+    if block == full || block == strip_number_label(&full) || block == bare {
         return true;
     }
     ["chapter", "episode", "part"].iter().any(|label| {
@@ -798,7 +1060,7 @@ fn chapter_label_segments(
         if claimed[i] || !content(doc, i) {
             continue;
         }
-        if !repeats_heading(&doc.blocks[i].text, ctx.title, ctx.index + 1) {
+        if !repeats_heading(&doc.blocks[i].text, ctx.title, ctx.number) {
             continue;
         }
         if let Some(j) = (i + 1..n).find(|&j| content(doc, j) || doc.blocks[j].is_divider) {
@@ -921,6 +1183,7 @@ fn is_tail_label(doc: &Doc, sigs: &[Vec<Signal>], i: usize, last: usize) -> bool
 /// only the label block is cut, and the rest is judged by the edge scan.
 fn head_label_segments(
     doc: &Doc,
+    ctx: &ChapterCtx,
     sigs: &[Vec<Signal>],
     trans: &[Option<TransKind>],
     claimed: &mut [bool],
@@ -933,6 +1196,16 @@ fn head_label_segments(
         if claimed[i] || !is_label_start(doc, i) {
             i += 1;
             continue;
+        }
+        // Rule 3: a sign-off line or a formatting boundary ends the body first.
+        if let Some(end) = label_body_end(doc, ctx, i, z) {
+            if (i..end).all(|j| !claimed[j]) {
+                let seg = label_body_segment((i..end).collect(), sigs);
+                mark(claimed, std::slice::from_ref(&seg));
+                out.push(seg);
+                i = end;
+                continue;
+            }
         }
         let mut end = i + 1;
         let mut orphan = None;
@@ -964,6 +1237,103 @@ fn head_label_segments(
         i = end;
     }
     out
+}
+
+/// Blocks a bare label can reach before its body ends.
+const LABEL_WINDOW: usize = 12;
+
+/// The end (exclusive) of a label's body: the sign-off line, or else the end of a
+/// uniform run of bold, italic, underlined or centred blocks that the label starts.
+fn label_body_end(doc: &Doc, ctx: &ChapterCtx, i: usize, z: usize) -> Option<usize> {
+    let hi = (i + LABEL_WINDOW + 1).min(z);
+    for j in i + 1..hi {
+        let b = &doc.blocks[j];
+        if b.is_heading || b.is_divider {
+            break;
+        }
+        if content(doc, j) && is_signoff(doc, ctx, j) {
+            return Some(j + 1);
+        }
+    }
+    let flag = uniform_flag(&doc.blocks[i])?;
+    let mut j = i + 1;
+    while j < hi && !doc.blocks[j].is_heading && flag(&doc.blocks[j]) {
+        j += 1;
+    }
+    (j < hi).then_some(j)
+}
+
+/// The formatting that a block carries across all its text, if any.
+fn uniform_flag(b: &Block) -> Option<fn(&Block) -> bool> {
+    let flags: [fn(&Block) -> bool; 4] = [
+        |b| b.bold_only,
+        |b| b.italic_only,
+        |b| b.underline_only,
+        |b| b.centred,
+    ];
+    flags.into_iter().find(|f| f(b))
+}
+
+/// A label body from rule 3. Cut whole, unless tagged dialogue sits inside, which
+/// sends it to Review (the explicit label keeps it from being Keep).
+fn label_body_segment(blocks: Vec<usize>, sigs: &[Vec<Signal>]) -> Segment {
+    let dialogue = blocks.iter().any(|&i| {
+        sigs[i]
+            .iter()
+            .any(|s| s.weight < 0 && s.family == "dialogue")
+    });
+    if dialogue {
+        Segment {
+            blocks,
+            span: None,
+            orphan: None,
+            extra: Vec::new(),
+            mode: PLAIN,
+        }
+    } else {
+        forced_segment(blocks, None)
+    }
+}
+
+/// Rule 4: a free run (head or tail) that ends in a sign-off line. It is Cut when a
+/// strong author signal sits in the run and no tagged dialogue or third-person
+/// narration does; otherwise it goes to Review. A sign-off alone is left alone.
+fn signoff_run(
+    doc: &Doc,
+    ctx: &ChapterCtx,
+    sigs: &[Vec<Signal>],
+    gs: usize,
+    ge: usize,
+) -> Option<Segment> {
+    let j = (gs + 1..ge).find(|&j| content(doc, j) && is_signoff(doc, ctx, j))?;
+    if (gs..=j).any(|i| doc.blocks[i].is_divider) {
+        return None;
+    }
+    let blocks: Vec<usize> = (gs..=j).collect();
+    let strong = blocks.iter().any(|&i| {
+        sigs[i]
+            .iter()
+            .any(|s| s.weight >= STRONG && s.family != "repeat")
+    });
+    let story = blocks.iter().any(|&i| {
+        sigs[i]
+            .iter()
+            .any(|s| s.weight < 0 && matches!(s.family, "dialogue" | "narration"))
+    });
+    if strong && !story {
+        Some(forced_segment(blocks, None))
+    } else {
+        Some(Segment {
+            blocks,
+            span: None,
+            orphan: None,
+            extra: Vec::new(),
+            mode: Mode {
+                review_only: true,
+                ..PLAIN
+            },
+        })
+    }
 }
 
 /// How many plain blocks may sit between a head label and the divider below it.
@@ -1123,7 +1493,10 @@ fn tail_in(
     let mut out = Vec::new();
     match (from..to).rev().find(|&i| doc.blocks[i].is_divider) {
         Some(d) => {
-            out.extend(bounded_run(doc, claimed, d + 1, to, Some(d)));
+            out.extend(bounded_run(doc, claimed, d + 1, to, Some(d)).map(|mut s| {
+                s.mode.tail_slot = true;
+                s
+            }));
             if let Some(mut s) = suffix_run(doc, sigs, trans, claimed, from, d) {
                 if d > 0 && !s.blocks.is_empty() {
                     s.orphan = Some(d);
@@ -1177,6 +1550,10 @@ mod tests {
             repeated: &repeated,
             answers: &answers,
             options: &options,
+            number: 1,
+            authors: &[],
+            signoffs: &HashSet::new(),
+            habit: Habit::default(),
         };
         classify(&doc, &ctx).items
     }
@@ -1257,6 +1634,10 @@ mod tests {
             repeated: &repeated,
             answers: &answers,
             options: &options,
+            number: 4,
+            authors: &[],
+            signoffs: &HashSet::new(),
+            habit: Habit::default(),
         };
         let plan = classify(&doc, &ctx);
         assert!(plan.drop);
@@ -1288,6 +1669,10 @@ mod tests {
             repeated: &repeated,
             answers: &answers,
             options: &options,
+            number: 1,
+            authors: &[],
+            signoffs: &HashSet::new(),
+            habit: Habit::default(),
         };
         let items = classify(&doc, &ctx).items;
         assert!(items.iter().all(|i| i.outcome != Outcome::Cut));
@@ -1306,6 +1691,10 @@ mod tests {
             repeated: &repeated,
             answers: &answers,
             options: &options,
+            number: index + 1,
+            authors: &[],
+            signoffs: &HashSet::new(),
+            habit: Habit::default(),
         };
         classify(&doc, &ctx).items
     }
@@ -1449,6 +1838,10 @@ mod tests {
             repeated: &repeated,
             answers: &answers,
             options: &options,
+            number: 1,
+            authors: &[],
+            signoffs: &HashSet::new(),
+            habit: Habit::default(),
         };
         let sigs = rules::block_signals(&doc, &repeated);
         let mut claimed = vec![false; doc.blocks.len()];

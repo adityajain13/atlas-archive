@@ -44,6 +44,46 @@ pub fn detect(docs: &[Doc]) -> Layout {
     }
 }
 
+/// A note or summary marked by its own class or id: WebToEpub notes, the
+/// `notes module` and `end notes module` wrappers, `chapter_N_endnotes` and
+/// `work_endnotes`, and chapter summaries.
+fn generic_kind(e: &Element) -> Option<(MarkKind, &'static str)> {
+    let webtoepub_note = e
+        .class
+        .split_whitespace()
+        .any(|c| c.contains("webToEpub-author-note"));
+    if webtoepub_note {
+        return Some((MarkKind::Notes, "author note marked by WebToEpub"));
+    }
+    let module = has_token(&e.class, "module");
+    if module && has_token(&e.class, "notes") {
+        let end = has_token(&e.class, "end");
+        let reason = if end {
+            "end notes block"
+        } else {
+            "notes block"
+        };
+        return Some((MarkKind::Notes, reason));
+    }
+    if is_chapter_endnotes_id(&e.id) {
+        return Some((MarkKind::Notes, "end notes block"));
+    }
+    if module && has_token(&e.class, "summary") {
+        return Some((MarkKind::Summary, "chapter summary block"));
+    }
+    None
+}
+
+/// `chapter_<n>_endnotes` (WebToEpub) or `work_endnotes` (the whole-work notes).
+fn is_chapter_endnotes_id(id: &str) -> bool {
+    if id == "work_endnotes" {
+        return true;
+    }
+    id.strip_prefix("chapter_")
+        .and_then(|rest| rest.strip_suffix("_endnotes"))
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
 fn is_endnotes_id(id: &str) -> bool {
     id.strip_prefix("endnotes")
         .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))
@@ -60,6 +100,13 @@ fn label_re() -> &'static Regex {
 /// the work's preface page, which must be left alone.
 pub fn marks(doc: &Doc, layout: Layout) -> Option<Vec<StructMark>> {
     let mut found: Vec<StructMark> = Vec::new();
+    // Markers that name a note or summary whatever the layout. They are checked
+    // first, so a preface page that carries one is still skipped below.
+    for e in &doc.elements {
+        if let Some((kind, reason)) = generic_kind(e) {
+            push_element_mark(&mut found, doc, e, kind, reason);
+        }
+    }
     match layout {
         Layout::Other => {}
         Layout::FanFicFare => {

@@ -1,0 +1,856 @@
+{
+ "name": "habit-mixed",
+ "site": "ffnet",
+ "chapters": [
+  {
+   "title": "0",
+   "blocks": [
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "note"
+    },
+    {
+     "html": "<p>Thanks for reading, see you next chapter!</p>",
+     "label": "note"
+    }
+   ]
+  },
+  {
+   "title": "1",
+   "blocks": [
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "note"
+    },
+    {
+     "html": "<p>That is all for now. Reviews make my day!</p>",
+     "label": "note"
+    }
+   ]
+  },
+  {
+   "title": "2",
+   "blocks": [
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The snow kept falling.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "3",
+   "blocks": [
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "note"
+    },
+    {
+     "html": "<p>Another chapter down, thanks for reading everyone!</p>",
+     "label": "note"
+    }
+   ]
+  },
+  {
+   "title": "4",
+   "blocks": [
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Nobody came.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "5",
+   "blocks": [
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "note"
+    },
+    {
+     "html": "<p>Hope you liked it, until next time!</p>",
+     "label": "note"
+    }
+   ]
+  },
+  {
+   "title": "6",
+   "blocks": [
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>I never saw the van again.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "7",
+   "blocks": [
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "note"
+    },
+    {
+     "html": "<p>Phew, long one.</p>",
+     "label": "note"
+    }
+   ]
+  },
+  {
+   "title": "8",
+   "blocks": [
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Six days left.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "9",
+   "blocks": [
+    {
+     "html": "<p>\"Idris.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He laughed and held it up. It was the right one, folded wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The road north was shut past the quarry, so they took the forestry track.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Snow had filled the ruts.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Halfway up, the van slid, caught, and slid again.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren turned the engine off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>They sat and listened to the metal tick.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk?\" Idris said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Walk,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Idris had been awake since four.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The kettle clicked off and nobody moved to pour it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could just not go,\" said Ren.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"We could,\" Idris agreed.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Neither of them took their boots off.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the van idled with one headlight out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Ren checked the straps for the third time.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Did you bring the map?\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"I brought a map.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Outside, the engine started.</p>",
+     "label": "story"
+    }
+   ]
+  }
+ ]
+}

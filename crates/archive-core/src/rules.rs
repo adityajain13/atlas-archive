@@ -119,10 +119,151 @@ struct Patterns {
     important: Regex,
     important_talk: Regex,
     address: Regex,
+    voice: Vec<(Regex, &'static str, i32, &'static str)>,
+    dating: Regex,
 }
 
 /// Leading decoration allowed before a label: brackets, asterisks, tildes, dashes.
 const LEAD: &str = r"^[\[(*_~\-|\s]*";
+
+/// Author-voice phrases outside quotation marks: (pattern, family, weight, reason).
+/// Strong phrases weigh 3 and medium ones 2. Story text that matches (a character's
+/// dating profile, a character uploading a file) is held back by the narration counters.
+fn voice_patterns() -> Vec<(Regex, &'static str, i32, &'static str)> {
+    let r = |s: &str| Regex::new(s).expect("valid pattern");
+    let strong = "voice-strong";
+    let medium = "voice-medium";
+    vec![
+        (
+            r(
+                r"(?i)\b(?:sorry|apologi[sz]e)\b.{0,50}\b(?:delay|late|wait|long)\b.{0,50}\b(?:updat\w*|post\w*|upload\w*|chapters?)\b",
+            ),
+            strong,
+            3,
+            "apologises for a delay in updating or posting",
+        ),
+        (
+            r(
+                r"(?i)\bI(?:'ve| have| just)?\s+(?:just\s+)?(?:uploaded|posted|put up)\b.{0,40}\b(?:chapters?|story|fic|updates?|documents?)\b|\b(?:uploading|posting) (?:this|the|a|my|another)?\s*(?:chapters?|updates?|story|fic)\b",
+            ),
+            strong,
+            3,
+            "says they are uploading or posting chapters or a document",
+        ),
+        (
+            r(r"(?i)\bmy (?:website|profile)\b|\blinked on my profile\b"),
+            strong,
+            3,
+            "points to the author's website or profile",
+        ),
+        (
+            r(r"(?i)\banother chapter for you\b"),
+            strong,
+            3,
+            "announces another chapter for readers",
+        ),
+        (
+            r(r"(?i)\bmy other (?:story|stories|fics?|works?)\b"),
+            strong,
+            3,
+            "points to the author's other story",
+        ),
+        (
+            r(r"(?i)\btakes? place (?:after|before) (?:chapter|ch\.?)\s*\d+\b"),
+            strong,
+            3,
+            "says where the story sits relative to a chapter",
+        ),
+        (
+            r(
+                r"(?i)\b(?:rated m|m[- ]rated)\b.{0,60}\b(?:reasons?|scenes?|content|warn\w*)\b|\b(?:reasons?|scenes?|content|warn\w*)\b.{0,60}\b(?:rated m|m[- ]rated)\b",
+            ),
+            strong,
+            3,
+            "explains an M rating or its content",
+        ),
+        (
+            r(
+                r"(?i)\bI (?:own|do own) (?:neither|none|nothing)\b.{0,60}\b(?:characters?|series|franchise)\b",
+            ),
+            strong,
+            3,
+            "disclaims owning the characters or series",
+        ),
+        (
+            r(r"(?i)\bhope you (?:enjoy|enjoyed|like|liked)\b|\bdo enjoy\b"),
+            medium,
+            2,
+            "hopes readers enjoy it",
+        ),
+        (
+            r(r"(?i)\bthank(?:s| you) (?:so much |a lot )?for (?:sticking|bearing) with\b"),
+            medium,
+            2,
+            "thanks readers for sticking with the story",
+        ),
+        (
+            r(r"(?i)\bthe support (?:here|on this (?:story|fic))\b"),
+            medium,
+            2,
+            "thanks the support on this story",
+        ),
+        (
+            r(
+                r"(?i)\b(?:merry christmas|happy (?:holidays|new year|halloween|thanksgiving|easter)|good (?:morning|evening|afternoon|night)),?\s+(?:everyone|all|guys|y'?all|folks|readers)\b",
+            ),
+            medium,
+            2,
+            "greets a group with a season or time of day",
+        ),
+        (
+            r(r"(?i)\bbrand[- ]new (?:story|fic)\b"),
+            medium,
+            2,
+            "calls the story brand new",
+        ),
+        (
+            r(r"(?i)\b(?:hi|hello|hey)\s+(?:everybody|everyone|folks|all|y'?all)\b"),
+            "greeting",
+            3,
+            "greets everybody, everyone, folks or all",
+        ),
+        (
+            r(
+                r"(?i)\bmy new story\b|\bchapter (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) of the new story\b|\bhere is chapter (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b",
+            ),
+            strong,
+            3,
+            "announces a new story or a numbered chapter",
+        ),
+        (
+            r(r"(?i)\bmanaged to (?:upload|post)\b|\bdoc manager\b"),
+            strong,
+            3,
+            "says the chapter was uploaded or posted, or names the document manager",
+        ),
+        (
+            r(
+                r"(?i)\b(?:until|till) (?:the )?next (?:chapter|time|one|update)\b|\bchapter done\b|\bnext up\b",
+            ),
+            medium,
+            2,
+            "signs off to the next chapter or names what is next",
+        ),
+        (
+            r(r"(?i)\bhope you (?:like|liked) (?:it|this)\b"),
+            medium,
+            2,
+            "hopes readers like the chapter",
+        ),
+        (
+            r(r"(?i)\bthe story\b.{0,40}\bupdat\w*|\bupdat\w*.{0,40}\bthe story\b"),
+            medium,
+            2,
+            "talks about updating the story",
+        ),
+    ]
+}
 
 fn pats() -> &'static Patterns {
     static P: OnceLock<Patterns> = OnceLock::new();
@@ -168,6 +309,8 @@ fn pats() -> &'static Patterns {
             important: lead(r"important\s*:"),
             important_talk: r(r"(?i)\b(?:chapters?|readers?|updates?)\b"),
             address: r(r"(?i)\b(?:you|your)\b|\bI(?:'m| am| think| feel| hope| know| really)\b"),
+            voice: voice_patterns(),
+            dating: r(r"(?i)\b(?:swipe[ds]?|swiping|dating app|on a date|matches? (?:me|us|her|him))\b"),
         }
     })
 }
@@ -537,6 +680,18 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         if check(re) {
             sigs.push(Signal::note(family, weight, reason, cat));
         }
+    }
+    for (re, family, weight, reason) in &p.voice {
+        if check(re) {
+            sigs.push(Signal::note(family, *weight, reason, Category::AuthorNote));
+        }
+    }
+    if p.dating.is_match(text) && !has_label {
+        sigs.push(Signal::counter(
+            "dating",
+            -3,
+            "a dating-app scene, so a profile is a character's",
+        ));
     }
     let (review_addressed, _) = scan(&p.review_address, text, &spans);
     if check(&p.review_word) {

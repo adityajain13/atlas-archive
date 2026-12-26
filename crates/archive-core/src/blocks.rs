@@ -71,6 +71,12 @@ pub struct Block {
     pub is_run: bool,
     /// True when every piece of text in the block sits inside italics.
     pub italic_only: bool,
+    /// True when every piece of text in the block sits inside bold.
+    pub bold_only: bool,
+    /// True when every piece of text in the block is underlined.
+    pub underline_only: bool,
+    /// True when the block, or an ancestor, is centred by its style or a centre class.
+    pub centred: bool,
 }
 
 impl Block {
@@ -170,6 +176,27 @@ struct Open {
     run_text: String,
     has_text: bool,
     plain_text: bool,
+    plain_bold: bool,
+    plain_underline: bool,
+    centred: bool,
+}
+
+/// True when a start tag centres its content: a centre class or a text-align style.
+fn centre_attr(attrs: &[(String, String)]) -> bool {
+    let class = attr(attrs, "class").unwrap_or("");
+    let style = attr(attrs, "style").unwrap_or("").to_ascii_lowercase();
+    class
+        .split_whitespace()
+        .any(|c| c.to_ascii_lowercase().contains("center"))
+        || (style.contains("text-align") && style.contains("center"))
+}
+
+fn centred_by(own: bool, ancestors: &[Ancestor]) -> bool {
+    own || ancestors.iter().any(|a| {
+        a.class
+            .split_whitespace()
+            .any(|c| c.to_ascii_lowercase().contains("center"))
+    })
 }
 
 struct Builder<'a> {
@@ -178,6 +205,8 @@ struct Builder<'a> {
     elements: Vec<Element>,
     blocks: Vec<Block>,
     italic_depth: usize,
+    bold_depth: usize,
+    underline_depth: usize,
     br_count: usize,
     /// Depth inside head, title, style or script. Their text is not body text.
     skip_depth: usize,
@@ -203,6 +232,9 @@ impl<'a> Builder<'a> {
             run_text: String::new(),
             has_text: false,
             plain_text: false,
+            plain_bold: false,
+            plain_underline: false,
+            centred: false,
         };
         Builder {
             src,
@@ -210,6 +242,8 @@ impl<'a> Builder<'a> {
             elements: Vec::new(),
             blocks: Vec::new(),
             italic_depth: 0,
+            bold_depth: 0,
+            underline_depth: 0,
             br_count: 0,
             skip_depth: 0,
         }
@@ -255,6 +289,9 @@ impl<'a> Builder<'a> {
                     is_heading: false,
                     is_run: false,
                     italic_only: false,
+                    bold_only: false,
+                    underline_only: false,
+                    centred: false,
                 });
             }
             return;
@@ -272,6 +309,12 @@ impl<'a> Builder<'a> {
         }
         if name == "i" || name == "em" {
             self.italic_depth += 1;
+        }
+        if name == "b" || name == "strong" {
+            self.bold_depth += 1;
+        }
+        if name == "u" {
+            self.underline_depth += 1;
         }
         let parent = self.stack.last().and_then(|o| o.elem);
         let class = attr(attrs, "class").unwrap_or("").to_string();
@@ -300,6 +343,9 @@ impl<'a> Builder<'a> {
             run_text: String::new(),
             has_text: false,
             plain_text: false,
+            plain_bold: false,
+            plain_underline: false,
+            centred: centre_attr(attrs),
         });
         if !owner {
             let o = self.owner_index();
@@ -353,12 +399,20 @@ impl<'a> Builder<'a> {
         let o = self.owner_index();
         self.touch_run(o, s, e);
         let italic = self.italic_depth > 0;
+        let bold = self.bold_depth > 0;
+        let underline = self.underline_depth > 0;
         let owner = &mut self.stack[o];
         owner.run_text.push(' ');
         owner.run_text.push_str(&self.src[s..e]);
         owner.has_text = true;
         if !italic {
             owner.plain_text = true;
+        }
+        if !bold {
+            owner.plain_bold = true;
+        }
+        if !underline {
+            owner.plain_underline = true;
         }
     }
 
@@ -402,6 +456,12 @@ impl<'a> Builder<'a> {
         if open.name == "i" || open.name == "em" {
             self.italic_depth = self.italic_depth.saturating_sub(1);
         }
+        if open.name == "b" || open.name == "strong" {
+            self.bold_depth = self.bold_depth.saturating_sub(1);
+        }
+        if open.name == "u" {
+            self.underline_depth = self.underline_depth.saturating_sub(1);
+        }
         if open.owner {
             let ancestors = ancestors_upto(&self.stack, self.stack.len());
             let is_leaf =
@@ -409,10 +469,14 @@ impl<'a> Builder<'a> {
             if is_leaf {
                 let text = normalize_text(&open.run_text);
                 if !text.is_empty() {
+                    let centred = centred_by(open.centred, &ancestors);
                     let block = Block {
                         index: 0,
                         start: open.start,
                         end: close_end,
+                        bold_only: open.has_text && !open.plain_bold,
+                        underline_only: open.has_text && !open.plain_underline,
+                        centred,
                         words: text.split_whitespace().count(),
                         is_divider: crate::blocks::is_divider_text(&text),
                         is_heading: is_heading_tag(&open.name),
@@ -475,15 +539,21 @@ fn run_block(open: &mut Open, ancestors: Vec<Ancestor>) -> Option<Block> {
     let text_raw = mem::take(&mut open.run_text);
     let has_text = mem::take(&mut open.has_text);
     let plain = mem::take(&mut open.plain_text);
+    let plain_bold = mem::take(&mut open.plain_bold);
+    let plain_underline = mem::take(&mut open.plain_underline);
     let start = start?;
     let text = normalize_text(&text_raw);
     if !has_text || text.is_empty() {
         return None;
     }
+    let centred = centred_by(open.centred, &ancestors);
     Some(Block {
         index: 0,
         start,
         end,
+        bold_only: !plain_bold,
+        underline_only: !plain_underline,
+        centred,
         words: text.split_whitespace().count(),
         is_divider: is_divider_text(&text),
         is_heading: false,

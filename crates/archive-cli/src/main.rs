@@ -280,6 +280,7 @@ fn category_words(c: Category) -> &'static str {
         Category::NoteOnlyChapter => "whole chapter of notes",
         Category::Translation => "translation line",
         Category::ChapterLabel => "chapter heading repeated in the text",
+        Category::InfoPage => "details page, saved to the report",
     }
 }
 
