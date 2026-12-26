@@ -113,10 +113,16 @@ fn pair_matches(r: &Re, t: &str, in_section: bool) -> bool {
     let left_ok = |s: &str| {
         let s = s.trim();
         let lower = s.to_ascii_lowercase();
+        // Numbered labels such as "AN3" or "AN #2" count as their word.
+        let bare: String = lower
+            .chars()
+            .filter(|c| !c.is_ascii_digit() && *c != '#' && !c.is_whitespace())
+            .collect();
         !s.is_empty()
             && word_count(s) <= 4
             && !s.ends_with(['.', '!', '?'])
             && !NOTE_WORDS.contains(&lower.as_str())
+            && !NOTE_WORDS.contains(&bare.as_str())
             && !NOTE_PHRASES.iter().any(|p| lower.contains(p))
     };
     if let Some(c) = r.equals.captures(t) {

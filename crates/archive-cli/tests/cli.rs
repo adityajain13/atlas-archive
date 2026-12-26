@@ -182,6 +182,31 @@ fn check_on_the_note_corpus_meets_the_bar() {
     );
 }
 
+/// Eight chapters with the same head (chapter label, quoted title, a four-line
+/// disclaimer that repeats), a place line, story, and a tail note in four styles.
+#[test]
+fn check_on_the_heads_corpus_meets_the_bar() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/corpus-heads");
+    let out = Command::new(bin())
+        .arg("check")
+        .arg(&dir)
+        .output()
+        .expect("run check");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let (cut, review, missed, story_cut) = corpus_totals(&text);
+    let notes = cut + review + missed;
+    assert!(out.status.success(), "{text}");
+    assert_eq!(story_cut, 0, "{text}");
+    assert!(
+        notes >= 25,
+        "corpus must hold at least 25 note blocks, has {notes}\n{text}"
+    );
+    assert!(
+        (cut + review) * 10 >= notes * 9,
+        "at least 90% of notes must be cut or in review: {cut} cut, {review} review of {notes}\n{text}"
+    );
+}
+
 /// Story text that looks like an author's note. None of it may ever be auto-cut.
 #[test]
 fn check_on_the_trap_corpus_cuts_no_story() {

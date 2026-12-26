@@ -82,6 +82,7 @@ pub fn tally<'a>(signals: impl IntoIterator<Item = &'a Signal>) -> Tally {
 
 struct Patterns {
     label: Regex,
+    note_start: Regex,
     ao3_link: Regex,
     note_label: Regex,
     disclaimer: Regex,
@@ -129,7 +130,8 @@ fn pats() -> &'static Patterns {
         let r = |s: &str| Regex::new(s).expect("valid pattern");
         let lead = |body: &str| r(&format!("(?i){LEAD}(?:{body})"));
         Patterns {
-            label: lead(r"a/n\b|an\s*(?:[:.!)\-]|$)|auth(?:or|ors)'?s?\s+notes?\b|disclaimer\b|beta(?:'d)?\s*(?:by|:)|unbeta'?d\b|prompt\s*:|written for\b|song rec\b"),
+            label: lead(r"a/n\b|an\s*#?\s*\d*\s*(?:[:.!)\-]|$)|auth(?:or|ors)'?s?\s+notes?\b(?:\s*#?\s*\d+)?|disclaimer\b|beta(?:'d)?\s*(?:by|:)|unbeta'?d\b|prompt\s*:|written for\b|song rec\b"),
+            note_start: lead(r"a/n\b|an\s*#?\s*\d*\s*(?:[:.!)\-]|$)|auth(?:or|ors)'?s?\s+notes?\b(?:\s*#?\s*\d+)?"),
             ao3_link: r(r"(?i)see the end of the chapter for (?:more )?notes"),
             note_label: lead(r"note\s*:"),
             disclaimer: r(r"(?i)\b(?:i do not own|i don['\u{2019}]?t own)\b[^.!?]{0,40}\b(?:characters?|them|it|these|those|anything|the franchise|the series|rowling|jk|canon)\b|\b(?:no copyright|no infringement|do not profit|don['\u{2019}]?t profit|no profit|make no money|all rights to)\b"),
@@ -175,6 +177,105 @@ fn pats() -> &'static Patterns {
 pub fn reads_as_address(text: &str) -> bool {
     let p = pats();
     p.address.is_match(text) && !p.dated.is_match(text)
+}
+
+/// True when a block starts with an explicit author-note label: A/N, AN, AN1:,
+/// AN 2:, Author's Note, or Author's Note #1:.
+pub fn starts_with_note_label(text: &str) -> bool {
+    pats().note_start.is_match(text)
+}
+
+/// Words a short "To be continued" ending may use besides the phrase itself.
+/// Any other word (said, card, sea, ...) makes it story text.
+const TBC_WORDS: &[&str] = &[
+    "the",
+    "end",
+    "of",
+    "season",
+    "part",
+    "book",
+    "chapter",
+    "in",
+    "coming",
+    "soon",
+    "next",
+    "to",
+    "be",
+    "continued",
+    "tbc",
+    "year",
+    "at",
+    "on",
+    "and",
+    "is",
+    "out",
+    "more",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "update",
+    "story",
+    "finale",
+    "arc",
+    "new",
+];
+
+/// True for a short ending that says "To be continued" and nothing else of
+/// story: at most 12 words, every word from `TBC_WORDS`, numbers or numerals,
+/// and either it starts with the phrase or it names an end, season, part, book
+/// or chapter. "To be continued, said the card" fails on "said".
+pub fn tbc_marker(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.is_empty() || words.len() > 12 {
+        return false;
+    }
+    let joined = words.join(" ");
+    let has_phrase = joined.contains("to be continued") || words.contains(&"tbc");
+    let starts = joined.starts_with("to be continued") || words[0] == "tbc";
+    let anchored = starts
+        || words
+            .iter()
+            .any(|w| matches!(*w, "end" | "season" | "part" | "book" | "chapter"));
+    let all_allowed = words.iter().all(|w| {
+        TBC_WORDS.contains(w)
+            || ["ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii"].contains(w)
+            || w.chars().all(|c| c.is_ascii_digit())
+    });
+    has_phrase && anchored && all_allowed
+}
+
+/// A counter-signal that can veto an author-signal cut on a repeated run:
+/// tagged dialogue, third-person narration, author phrases inside quotes,
+/// letters and dated text. First-person, italic and direct-address counters do not veto.
+pub fn is_veto(s: &Signal) -> bool {
+    s.weight < 0
+        && matches!(
+            s.family,
+            "dialogue" | "narration" | "quoted-phrase" | "letter" | "dated"
+        )
 }
 
 /// Byte spans of text inside quotation marks. An unclosed quote runs to the end.
@@ -519,7 +620,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
     }
     if p.narr_writing.is_match(text) {
         sigs.push(Signal::counter(
-            "narration",
+            "narration-1p",
             -3,
             "first-person narrator describing writing their own story",
         ));

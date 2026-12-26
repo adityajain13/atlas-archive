@@ -27,6 +27,7 @@ pub enum Category {
     ContentWarning,
     NoteOnlyChapter,
     Translation,
+    ChapterLabel,
 }
 
 /// The markup layout detected for the book.

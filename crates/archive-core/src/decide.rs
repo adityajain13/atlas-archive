@@ -11,7 +11,7 @@
 
 use crate::blocks::{Block, Doc};
 use crate::report::{Category, Item, Layout, Outcome};
-use crate::rules::{self, Signal, Tally, STRONG};
+use crate::rules::{self, Signal, Tally, STRONG, STRONG_COUNTER};
 use crate::site::{self, MarkKind};
 use crate::translations::{self, TransKind};
 use crate::{Answers, Decision, Options};
@@ -51,7 +51,19 @@ struct Mode {
     absorbed_blocked: bool,
     /// The run has no note signal, but reads as direct address (for a Review guess).
     addressy: bool,
+    /// An explicit note label: cut to the end of its span, whatever the counters say.
+    forced: bool,
+    /// A contiguous run of blocks that repeat across chapters, judged by `repeat_verdict`.
+    repeat_run: bool,
 }
+
+const PLAIN: Mode = Mode {
+    bounded: false,
+    absorbed_blocked: false,
+    addressy: false,
+    forced: false,
+    repeat_run: false,
+};
 
 /// The decision for a set of signals.
 fn verdict(t: &Tally, mode: Mode) -> Outcome {
@@ -130,10 +142,20 @@ struct Segment {
 }
 
 fn plain_mode() -> Mode {
-    Mode {
-        bounded: false,
-        absorbed_blocked: false,
-        addressy: false,
+    PLAIN
+}
+
+/// A segment that is cut whole, judged by its label alone.
+fn forced_segment(blocks: Vec<usize>, orphan: Option<usize>) -> Segment {
+    Segment {
+        blocks,
+        span: None,
+        orphan,
+        extra: Vec::new(),
+        mode: Mode {
+            forced: true,
+            ..PLAIN
+        },
     }
 }
 
@@ -198,20 +220,46 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
         });
     }
 
-    let head = head_segments(doc, &sigs, &trans, &claimed, z);
-    let head_end = head
+    segments.extend(chapter_label_segments(doc, ctx, &sigs, &mut claimed));
+
+    // Order: explicit labels and repeated runs claim their blocks first, then the
+    // free gaps between them are judged by the edge scans. Each claimed piece is
+    // judged on its own, so a neighbour never drags it into Review.
+    let first = leading_heading_end(doc, z);
+    let last = trailing_content_end(doc);
+    let window = 25usize.min((n as f64 * ctx.options.zone_fraction).floor() as usize);
+
+    let mut head_segs = head_label_segments(doc, &sigs, &trans, &mut claimed, first, z);
+    let tail_labels = tail_label_segments(doc, &sigs, &mut claimed, n.saturating_sub(window), last);
+    head_segs.extend(repeat_runs(doc, &sigs, &mut claimed, first, z, 5, 0));
+    for (gs, ge) in free_runs(&claimed, first, z) {
+        let gap = head_in(doc, &sigs, &trans, &claimed, gs, ge);
+        mark(&mut claimed, &gap);
+        head_segs.extend(gap);
+    }
+    let head_end = head_segs
         .iter()
         .map(|s| s.blocks.last().map_or(0, |&l| l + 1))
         .max()
         .unwrap_or(0);
-    for s in &head {
-        for &i in &s.blocks {
-            claimed[i] = true;
-        }
+    let zone_start = n.saturating_sub(z).max(head_end);
+    let mut tail_segs = tail_labels;
+    tail_segs.extend(repeat_runs(
+        doc,
+        &sigs,
+        &mut claimed,
+        zone_start,
+        last,
+        usize::MAX,
+        last.saturating_sub(5),
+    ));
+    for (gs, ge) in free_runs(&claimed, zone_start, last) {
+        let gap = tail_in(doc, &sigs, &trans, &claimed, gs, ge);
+        mark(&mut claimed, &gap);
+        tail_segs.extend(gap);
     }
-    segments.extend(head);
-    let tail = tail_segments(doc, &sigs, &trans, &claimed, z, head_end);
-    segments.extend(tail);
+    segments.extend(head_segs);
+    segments.extend(tail_segs);
 
     let mut items = Vec::new();
     for seg in &segments {
@@ -246,10 +294,20 @@ fn build_items(
             .collect();
         mode.addressy = t.counter == 0 && texts.iter().any(|x| rules::reads_as_address(x));
     }
-    let mut seg_outcome = verdict(&t, mode);
     let mut guess = None;
+    let mut seg_outcome = if mode.forced {
+        Outcome::Cut
+    } else if mode.repeat_run {
+        repeat_verdict(seg, sigs)
+    } else {
+        verdict(&t, mode)
+    };
     if seg_outcome == Outcome::Review {
-        guess = Some(guess_for(&t, mode));
+        guess = Some(if mode.repeat_run {
+            Outcome::Keep
+        } else {
+            guess_for(&t, mode)
+        });
     }
     let weak = seg
         .blocks
@@ -521,8 +579,14 @@ fn passable(
         return false;
     }
     let bearing = has_note(i, sigs) || trans[i].is_some();
-    let counter = sigs[i].iter().any(|s| s.weight < 0);
-    bearing || !counter
+    let counter = sigs[i].iter().any(|s| s.weight <= STRONG_COUNTER);
+    // A block with a strong counter joins a run only on a strong positive signal of
+    // its own. A weak clue such as "next week" next to narration does not.
+    let strong_note = sigs[i].iter().any(|s| s.weight >= STRONG) || trans[i].is_some();
+    if counter {
+        return strong_note;
+    }
+    bearing || !sigs[i].iter().any(|s| s.weight < 0)
 }
 
 /// True when the block carries note evidence (a positive signal or a translation line).
@@ -551,8 +615,7 @@ fn bounded_run(
         extra: Vec::new(),
         mode: Mode {
             bounded: true,
-            absorbed_blocked: false,
-            addressy: false,
+            ..PLAIN
         },
     })
 }
@@ -588,9 +651,8 @@ fn prefix_run(
         orphan,
         extra: Vec::new(),
         mode: Mode {
-            bounded: false,
             absorbed_blocked: absorbed && !edge_explicit,
-            addressy: false,
+            ..PLAIN
         },
     })
 }
@@ -628,79 +690,448 @@ fn suffix_run(
         orphan,
         extra: Vec::new(),
         mode: Mode {
-            bounded: false,
             absorbed_blocked: absorbed && !edge_explicit,
-            addressy: false,
+            ..PLAIN
         },
     })
 }
 
-/// Segments at the top of a chapter. With a divider in the zone, the run before it
-/// is one bounded segment, and the zone past the divider is scanned inward.
-fn head_segments(
-    doc: &Doc,
-    sigs: &[Vec<Signal>],
-    trans: &[Option<TransKind>],
-    claimed: &[bool],
-    z: usize,
-) -> Vec<Segment> {
-    if z == 0 {
-        return Vec::new();
-    }
-    // Leading headings (the chapter title) are never cut and never end the scan.
-    let mut first = 0usize;
-    while first < z && doc.blocks[first].is_heading {
-        first += 1;
-    }
-    if first >= z {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    match (first..z).find(|&i| doc.blocks[i].is_divider) {
-        Some(d) => {
-            let orphan = Some(d);
-            out.extend(bounded_run(doc, claimed, first, d, orphan));
-            out.extend(prefix_run(doc, sigs, trans, claimed, d + 1, z));
-        }
-        None => out.extend(prefix_run(doc, sigs, trans, claimed, first, z)),
+/// Letters and digits only, lowercased: quotes, punctuation, spacing and case drop out.
+fn compact(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+const ONES: [&str; 10] = [
+    "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+];
+const TEENS: [&str; 10] = [
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+const TENS: [&str; 10] = [
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+
+/// The forms a chapter number can take in a label: digits, and words up to ninety-nine.
+fn number_forms(k: usize) -> Vec<String> {
+    let mut out = vec![k.to_string()];
+    if (1..=99).contains(&k) {
+        let word = if k < 10 {
+            ONES[k].to_string()
+        } else if k < 20 {
+            TEENS[k - 10].to_string()
+        } else {
+            format!("{}{}", TENS[k / 10], ONES[k % 10])
+        };
+        out.push(word);
     }
     out
 }
 
-/// Segments at the bottom of a chapter, mirroring `head_segments`.
-fn tail_segments(
+/// Strips a leading "Chapter N", "Episode N" or "Part N" from compacted text, when a number follows.
+fn strip_number_label(c: &str) -> &str {
+    for label in ["chapter", "episode", "part"] {
+        let Some(rest) = c.strip_prefix(label) else {
+            continue;
+        };
+        let digits = rest.chars().take_while(|ch| ch.is_ascii_digit()).count();
+        if digits > 0 {
+            return &rest[digits..];
+        }
+        let best = (1..=99)
+            .flat_map(number_forms)
+            .filter(|w| !w.is_empty() && rest.starts_with(w.as_str()))
+            .max_by_key(|w| w.len());
+        if let Some(w) = best {
+            return &rest[w.len()..];
+        }
+    }
+    c
+}
+
+/// A block that only repeats the chapter heading: the title, the title without its
+/// leading "Chapter N", or just "Chapter N", "Episode N" or "Part N" with the
+/// chapter's own number (counted from 1 over the book).
+fn repeats_heading(text: &str, title: &str, chapter_number: usize) -> bool {
+    let block = compact(text);
+    if block.is_empty() {
+        return false;
+    }
+    let full = compact(title);
+    if block == full || block == strip_number_label(&full) {
+        return true;
+    }
+    ["chapter", "episode", "part"].iter().any(|label| {
+        block
+            .strip_prefix(*label)
+            .is_some_and(|rest| number_forms(chapter_number).iter().any(|f| f == rest))
+    })
+}
+
+/// Cuts lines at the top of a chapter that only repeat its heading. Only the first
+/// four non-heading blocks are looked at, and only whole blocks. A line that sits
+/// alone before a divider and a letter is left alone.
+fn chapter_label_segments(
+    doc: &Doc,
+    ctx: &ChapterCtx,
+    sigs: &[Vec<Signal>],
+    claimed: &mut [bool],
+) -> Vec<Segment> {
+    let n = doc.blocks.len();
+    let mut out = Vec::new();
+    let top: Vec<usize> = (0..n)
+        .filter(|&i| !doc.blocks[i].is_heading)
+        .take(4)
+        .collect();
+    for i in top {
+        if claimed[i] || !content(doc, i) {
+            continue;
+        }
+        if !repeats_heading(&doc.blocks[i].text, ctx.title, ctx.index + 1) {
+            continue;
+        }
+        if let Some(j) = (i + 1..n).find(|&j| content(doc, j) || doc.blocks[j].is_divider) {
+            if doc.blocks[j].is_divider {
+                let letter = (j + 1..n)
+                    .find(|&k| content(doc, k))
+                    .is_some_and(|k| sigs[k].iter().any(|s| s.family == "letter"));
+                if letter {
+                    continue;
+                }
+            }
+        }
+        let extra = vec![Signal {
+            family: "chapter-label",
+            weight: 5,
+            reason: "repeats the chapter heading".to_string(),
+            category: Category::ChapterLabel,
+            explicit: true,
+        }];
+        let seg = Segment {
+            blocks: vec![i],
+            span: None,
+            orphan: None,
+            extra,
+            mode: Mode {
+                forced: true,
+                ..PLAIN
+            },
+        };
+        mark(claimed, std::slice::from_ref(&seg));
+        out.push(seg);
+    }
+    out
+}
+
+/// Index of the first block after any leading headings, never past `z`.
+fn leading_heading_end(doc: &Doc, z: usize) -> usize {
+    let mut first = 0usize;
+    while first < z && doc.blocks[first].is_heading {
+        first += 1;
+    }
+    first
+}
+
+/// One past the last block that is not a trailing heading.
+fn trailing_content_end(doc: &Doc) -> usize {
+    let mut last = doc.blocks.len();
+    while last > 0 && doc.blocks[last - 1].is_heading {
+        last -= 1;
+    }
+    last
+}
+
+/// Maximal runs of unclaimed blocks in `from..to`.
+fn free_runs(claimed: &[bool], from: usize, to: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < to {
+        if claimed[i] {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        while i < to && !claimed[i] {
+            i += 1;
+        }
+        out.push((s, i));
+    }
+    out
+}
+
+fn mark(claimed: &mut [bool], segs: &[Segment]) {
+    for s in segs {
+        for &i in &s.blocks {
+            claimed[i] = true;
+        }
+    }
+}
+
+/// A content block (not a heading, divider or empty).
+fn content(doc: &Doc, i: usize) -> bool {
+    let b = &doc.blocks[i];
+    !b.is_heading && !b.is_divider && !b.text.is_empty()
+}
+
+/// Story text: tagged dialogue or third-person narration, with no note evidence.
+fn is_story(i: usize, sigs: &[Vec<Signal>]) -> bool {
+    !has_note(i, sigs)
+        && sigs[i]
+            .iter()
+            .any(|s| s.weight < 0 && matches!(s.family, "dialogue" | "narration"))
+}
+
+/// True when the first content block in `from..to` is story.
+fn story_resumes(doc: &Doc, sigs: &[Vec<Signal>], from: usize, to: usize) -> bool {
+    (from..to)
+        .find(|&j| content(doc, j))
+        .is_some_and(|j| is_story(j, sigs))
+}
+
+fn is_label_start(doc: &Doc, i: usize) -> bool {
+    content(doc, i) && rules::starts_with_note_label(&doc.blocks[i].text)
+}
+
+/// An explicit tail label: a note label, or a short "To be continued" ending with
+/// only note text after it.
+fn is_tail_label(doc: &Doc, sigs: &[Vec<Signal>], i: usize, last: usize) -> bool {
+    if !content(doc, i) {
+        return false;
+    }
+    if rules::starts_with_note_label(&doc.blocks[i].text) {
+        return true;
+    }
+    rules::tbc_marker(&doc.blocks[i].text)
+        && (i + 1..last).all(|j| !content(doc, j) || has_note(j, sigs))
+}
+
+/// Note labels in the head zone. The label's own block is always cut. Blocks
+/// after it join up to the next divider, stopping at story text. Without a divider
+/// only the label block is cut, and the rest is judged by the edge scan.
+fn head_label_segments(
+    doc: &Doc,
+    sigs: &[Vec<Signal>],
+    trans: &[Option<TransKind>],
+    claimed: &mut [bool],
+    first: usize,
+    z: usize,
+) -> Vec<Segment> {
+    let mut out = Vec::new();
+    let mut i = first;
+    while i < z {
+        if claimed[i] || !is_label_start(doc, i) {
+            i += 1;
+            continue;
+        }
+        let mut end = i + 1;
+        let mut orphan = None;
+        // A divider bounds the note only when everything before it can be the note.
+        // Otherwise it is a scene break further down, and the story starts first.
+        let divider = (i + 1..z)
+            .find(|&j| doc.blocks[j].is_divider)
+            .filter(|&d| note_reaches(doc, sigs, i + 1, d));
+        let limit = divider.unwrap_or(z);
+        let mut j = i + 1;
+        // With a divider, every block up to it joins. Without one, only note
+        // blocks or translation lines directly after the label join (a plain
+        // block ends the join, and the edge scan judges the rest).
+        while j < limit && !claimed[j] && !doc.blocks[j].is_heading && !is_story(j, sigs) {
+            let joins = divider.is_some()
+                || (content(doc, j) && (has_author_note(j, sigs) || trans[j].is_some()));
+            if !joins {
+                break;
+            }
+            j += 1;
+        }
+        end = end.max(j);
+        if divider.is_some() && end == limit {
+            orphan = divider;
+        }
+        let seg = forced_segment((i..end).collect(), orphan);
+        mark(claimed, std::slice::from_ref(&seg));
+        out.push(seg);
+        i = end;
+    }
+    out
+}
+
+/// How many plain blocks may sit between a head label and the divider below it.
+const MAX_PLAIN_AFTER_LABEL: usize = 3;
+
+/// True when the blocks in `from..to` can all belong to the note above them: no
+/// story, no quotation marks, and only a few blocks without author evidence.
+fn note_reaches(doc: &Doc, sigs: &[Vec<Signal>], from: usize, to: usize) -> bool {
+    let quoted = |i: usize| !rules::quoted_spans(&doc.blocks[i].text).is_empty();
+    let plain = (from..to).filter(|&i| !has_author_note(i, sigs)).count();
+    plain <= MAX_PLAIN_AFTER_LABEL
+        && (from..to).all(|i| has_author_note(i, sigs) || !(is_story(i, sigs) || quoted(i)))
+}
+
+/// Note evidence other than repetition, which story text can share.
+fn has_author_note(i: usize, sigs: &[Vec<Signal>]) -> bool {
+    sigs[i].iter().any(|s| s.weight > 0 && s.family != "repeat")
+}
+
+/// Note labels at the tail, within the last `window` blocks. The label's block
+/// through the end of the chapter is one segment, cut whatever the counters say.
+/// It stops before the next label (judged separately), or at a divider after
+/// which story resumes (that divider goes with the cut).
+fn tail_label_segments(
+    doc: &Doc,
+    sigs: &[Vec<Signal>],
+    claimed: &mut [bool],
+    from: usize,
+    last: usize,
+) -> Vec<Segment> {
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < last {
+        if claimed[i] || !is_tail_label(doc, sigs, i, last) {
+            i += 1;
+            continue;
+        }
+        let mut end = last;
+        let mut orphan = None;
+        for j in i + 1..last {
+            if claimed[j] || is_tail_label(doc, sigs, j, last) {
+                end = j;
+                break;
+            }
+            if doc.blocks[j].is_divider && story_resumes(doc, sigs, j + 1, last) {
+                end = j;
+                orphan = Some(j);
+                break;
+            }
+        }
+        let seg = forced_segment((i..end).collect(), orphan);
+        mark(claimed, std::slice::from_ref(&seg));
+        out.push(seg);
+        i = end;
+    }
+    out
+}
+
+/// Runs of blocks that each carry the repeat signal, in `from..to`. A run counts
+/// only if it starts at or before `start_max` and ends at or after `end_min`.
+fn repeat_runs(
+    doc: &Doc,
+    sigs: &[Vec<Signal>],
+    claimed: &mut [bool],
+    from: usize,
+    to: usize,
+    start_max: usize,
+    end_min: usize,
+) -> Vec<Segment> {
+    let rep = |i: usize, claimed: &[bool]| {
+        !claimed[i] && content(doc, i) && sigs[i].iter().any(|s| s.family == "repeat")
+    };
+    let mut out = Vec::new();
+    let mut i = from;
+    while i < to {
+        if !rep(i, claimed) {
+            i += 1;
+            continue;
+        }
+        let s = i;
+        while i < to && rep(i, claimed) {
+            i += 1;
+        }
+        if s <= start_max && i >= end_min {
+            let seg = Segment {
+                blocks: (s..i).collect(),
+                span: None,
+                orphan: None,
+                extra: Vec::new(),
+                mode: Mode {
+                    repeat_run: true,
+                    ..PLAIN
+                },
+            };
+            mark(claimed, std::slice::from_ref(&seg));
+            out.push(seg);
+        }
+    }
+    out
+}
+
+/// A repeated run is cut when a block has a strong author signal (other than the
+/// repeat itself and reader replies) and no veto counter. Otherwise it stays Review.
+fn repeat_verdict(seg: &Segment, sigs: &[Vec<Signal>]) -> Outcome {
+    let author = seg.blocks.iter().any(|&i| {
+        sigs[i]
+            .iter()
+            .any(|s| s.weight >= STRONG && !matches!(s.family, "repeat" | "replies"))
+    });
+    let veto = seg
+        .blocks
+        .iter()
+        .any(|&i| sigs[i].iter().any(rules::is_veto));
+    if author && !veto {
+        Outcome::Cut
+    } else {
+        Outcome::Review
+    }
+}
+
+/// Edge scan for a head range `from..to`. With a divider, the run before it is one
+/// bounded segment, and the range past the divider is scanned inward.
+fn head_in(
     doc: &Doc,
     sigs: &[Vec<Signal>],
     trans: &[Option<TransKind>],
     claimed: &[bool],
-    z: usize,
-    head_end: usize,
+    from: usize,
+    to: usize,
 ) -> Vec<Segment> {
-    let n = doc.blocks.len();
-    if z == 0 || n == 0 {
-        return Vec::new();
-    }
-    let zone_start = n.saturating_sub(z).max(head_end);
-    // Trailing headings are never cut and never end the scan.
-    let mut last = n;
-    while last > zone_start && doc.blocks[last - 1].is_heading {
-        last -= 1;
-    }
-    if last <= zone_start {
+    if from >= to {
         return Vec::new();
     }
     let mut out = Vec::new();
-    match (zone_start..last).rev().find(|&i| doc.blocks[i].is_divider) {
+    match (from..to).find(|&i| doc.blocks[i].is_divider) {
         Some(d) => {
-            out.extend(bounded_run(doc, claimed, d + 1, last, Some(d)));
-            if let Some(mut s) = suffix_run(doc, sigs, trans, claimed, zone_start, d) {
+            out.extend(bounded_run(doc, claimed, from, d, Some(d)));
+            out.extend(prefix_run(doc, sigs, trans, claimed, d + 1, to));
+        }
+        None => out.extend(prefix_run(doc, sigs, trans, claimed, from, to)),
+    }
+    out
+}
+
+/// Edge scan for a tail range `from..to`, mirroring `head_in`.
+fn tail_in(
+    doc: &Doc,
+    sigs: &[Vec<Signal>],
+    trans: &[Option<TransKind>],
+    claimed: &[bool],
+    from: usize,
+    to: usize,
+) -> Vec<Segment> {
+    if from >= to {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    match (from..to).rev().find(|&i| doc.blocks[i].is_divider) {
+        Some(d) => {
+            out.extend(bounded_run(doc, claimed, d + 1, to, Some(d)));
+            if let Some(mut s) = suffix_run(doc, sigs, trans, claimed, from, d) {
                 if d > 0 && !s.blocks.is_empty() {
                     s.orphan = Some(d);
                 }
                 out.push(s);
             }
         }
-        None => out.extend(suffix_run(doc, sigs, trans, claimed, zone_start, last)),
+        None => out.extend(suffix_run(doc, sigs, trans, claimed, from, to)),
     }
     out
 }
@@ -860,6 +1291,185 @@ mod tests {
         };
         let items = classify(&doc, &ctx).items;
         assert!(items.iter().all(|i| i.outcome != Outcome::Cut));
+    }
+
+    fn run_at(html: &str, title: &str, index: usize) -> Vec<Item> {
+        let doc = parse(html);
+        let answers = Answers::default();
+        let options = Options::default();
+        let repeated = HashSet::new();
+        let ctx = ChapterCtx {
+            index,
+            title,
+            src: html,
+            layout: Layout::Other,
+            repeated: &repeated,
+            answers: &answers,
+            options: &options,
+        };
+        classify(&doc, &ctx).items
+    }
+
+    fn cut_texts(items: &[Item]) -> Vec<String> {
+        items
+            .iter()
+            .filter(|i| i.outcome == Outcome::Cut)
+            .map(|i| i.text.clone())
+            .collect()
+    }
+
+    #[test]
+    fn chapter_heading_repeats_are_cut_as_chapter_label() {
+        // Chapter 3 (index 2): the chapter label and the quoted title are both cut.
+        let html = format!("<p>Chapter 3</p><p>\"Grey Mill\"</p>{}", story(20));
+        let items = run_at(&html, "Grey Mill", 2);
+        let labels: Vec<&Item> = items
+            .iter()
+            .filter(|i| i.category == Category::ChapterLabel)
+            .collect();
+        assert_eq!(labels.len(), 2, "{:?}", cut_texts(&items));
+        assert!(labels.iter().all(|i| i.outcome == Outcome::Cut));
+    }
+
+    #[test]
+    fn episode_label_with_the_right_number_is_cut() {
+        assert!(repeats_heading("Episode 25", "Ignored", 25));
+        assert!(repeats_heading("Episode5", "Ignored", 5));
+        assert!(repeats_heading("episode twenty-five", "Ignored", 25));
+        assert!(repeats_heading("Episode twenty five", "Ignored", 25));
+    }
+
+    #[test]
+    fn wrong_number_is_kept() {
+        assert!(!repeats_heading("Chapter 5", "Ignored", 2));
+        assert!(!repeats_heading("Episode 25, Part II", "Ignored", 26));
+    }
+
+    #[test]
+    fn near_miss_title_is_kept() {
+        assert!(!repeats_heading("Grey Mill, Part Two", "Grey Mill", 3));
+        assert!(!repeats_heading("The Grey Mill", "Grey Mill", 3));
+        // The title with its leading label removed still matches the bare title.
+        assert!(repeats_heading("Grey Mill", "Chapter 3: Grey Mill", 3));
+        assert!(repeats_heading("\"Grey Mill\"", "Grey Mill", 3));
+    }
+
+    #[test]
+    fn place_name_line_is_kept() {
+        assert!(!repeats_heading(
+            "Vellan Cross, where the ferry turned back",
+            "Grey Mill",
+            3
+        ));
+        assert!(!repeats_heading("Grey Mill Quay", "Grey Mill", 3));
+    }
+
+    #[test]
+    fn heading_label_before_a_divider_and_letter_is_kept() {
+        let html = format!(
+            "<p>Chapter 3</p><hr/><p>Dear Lily, I hope the winter is kind.</p>{}",
+            story(20)
+        );
+        let items = run_at(&html, "Grey Mill", 2);
+        assert!(items.iter().all(|i| i.category != Category::ChapterLabel));
+    }
+
+    #[test]
+    fn tbc_card_line_inside_a_story_is_kept() {
+        assert!(!rules::tbc_marker(
+            "To be continued, said the card on the screen."
+        ));
+        assert!(!rules::tbc_marker(
+            "To be continued by the sea, as the bells went on."
+        ));
+        assert!(rules::tbc_marker(
+            "The End of Part One. To be continued in Part Two"
+        ));
+        assert!(rules::tbc_marker("To be continued in Book 3, coming soon"));
+        assert!(!rules::tbc_marker("The End"));
+        assert!(!rules::tbc_marker("Fin"));
+    }
+
+    #[test]
+    fn tail_author_note_is_cut_despite_narration_and_dates() {
+        let html = format!(
+            "{}<p>AN1: On Saturday I cried, I was so tired, and she said the game was lost.</p><p>Thanks for reading.</p>",
+            story(20)
+        );
+        let items = run_at(&html, "Ch", 0);
+        assert!(cut_texts(&items).iter().any(|t| t.starts_with("AN1:")));
+        assert!(cut_texts(&items)
+            .iter()
+            .any(|t| t.contains("Thanks for reading")));
+    }
+
+    #[test]
+    fn scene_break_below_a_head_note_does_not_take_the_story_opening() {
+        let html = format!(
+            "<p>A/N: Sorry this took so long!</p><p>Neither of them took off their boots.</p>\
+             <p>Outside, the van idled with one light out.</p><p>Wren checked the straps again.</p>\
+             <p>\"Did you bring the map?\"</p><hr/>{}",
+            story(20)
+        );
+        let items = run_at(&html, "Ch", 0);
+        assert_eq!(cut_texts(&items).len(), 1);
+        assert!(cut_texts(&items)[0].starts_with("A/N"));
+    }
+
+    #[test]
+    fn story_resuming_after_a_mid_tail_note_is_kept() {
+        let html = format!(
+            "{}<p>AN: I could not finish the second half, sorry.</p><hr/>\
+             <p>\"Where did you go?\" she asked him quietly.</p><p>He did not answer her.</p>{}",
+            story(20),
+            story(3)
+        );
+        let items = run_at(&html, "Ch", 0);
+        let cut = cut_texts(&items);
+        assert!(cut.iter().any(|t| t.starts_with("AN: I could not")));
+        assert!(cut.iter().all(|t| !t.contains("Where did you go")));
+        assert!(cut.iter().all(|t| !t.contains("He did not answer")));
+    }
+
+    #[test]
+    fn repeated_run_with_author_signal_is_cut_and_repeat_alone_is_review() {
+        let doc = parse(&format!(
+            "<p>Ch</p><p>I do not own these characters, only the bad jokes.</p>\
+             <p>Rest assured they were fed and watered throughout.</p>{}",
+            story(20)
+        ));
+        let repeated: HashSet<usize> = [1, 2].into_iter().collect();
+        let answers = Answers::default();
+        let options = Options::default();
+        let ctx = ChapterCtx {
+            index: 0,
+            title: "Ch",
+            src: "",
+            layout: Layout::Other,
+            repeated: &repeated,
+            answers: &answers,
+            options: &options,
+        };
+        let sigs = rules::block_signals(&doc, &repeated);
+        let mut claimed = vec![false; doc.blocks.len()];
+        let runs = repeat_runs(&doc, &sigs, &mut claimed, 0, 12, 5, 0);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(repeat_verdict(&runs[0], &sigs), Outcome::Cut);
+        let _ = ctx;
+        // Without the disclaimer, the same repeated line stays Review.
+        assert_eq!(
+            repeat_verdict(
+                &Segment {
+                    blocks: vec![2],
+                    span: None,
+                    orphan: None,
+                    extra: Vec::new(),
+                    mode: PLAIN,
+                },
+                &sigs
+            ),
+            Outcome::Review
+        );
     }
 
     #[test]
