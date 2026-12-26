@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-accept-guesses"
+description = "Enables the accept_guesses command without any pre-configured scope."
+commands.allow = ["accept_guesses"]
+
+[[permission]]
+identifier = "deny-accept-guesses"
+description = "Denies the accept_guesses command without any pre-configured scope."
+commands.deny = ["accept_guesses"]

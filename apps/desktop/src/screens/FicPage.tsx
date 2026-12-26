@@ -1,0 +1,538 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { api } from '../api';
+import type { Decision, FicDetail, PassageItem, ReadingStatus } from '../api/types';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Cover } from '../components/Cover';
+import { Dialog } from '../components/Dialog';
+import { Loading } from '../components/Loading';
+import { Notice } from '../components/Notice';
+import { btnDangerText, btnLinkText, btnPrimary, btnSecondary, chipCls, fieldCls, selectCls } from '../components/ui';
+import { errorText } from '../lib/errors';
+import { exportFileName } from '../lib/fileName';
+import { formatNumber, plural, sentences } from '../lib/format';
+import { FIC_STATUS_LABEL, POSITION_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
+import { useLibrary } from '../state/LibraryContext';
+
+// Long chapter lists start at this many rows, on every size.
+const CHAPTERS_FIRST = 12;
+
+// One fic: its cover and facts, its reading status, and the actions on it.
+export function FicPage() {
+  const { id: idParam } = useParams();
+  const id = Number(idParam);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { fics } = useLibrary();
+  const [detail, setDetail] = useState<FicDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [cutsOpen, setCutsOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [allChapters, setAllChapters] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setDetail(await api.getFic(id));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorText(e, 'This fic could not be opened.'));
+    }
+  }, [id]);
+
+  // Reloads when the library changes, so counts and status stay true after an answer elsewhere.
+  useEffect(() => {
+    void load();
+  }, [load, fics]);
+
+  const back = () => {
+    if (location.key !== 'default') navigate(-1);
+    else navigate('/library');
+  };
+
+  const run = async (label: string, action: () => Promise<void>) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await action();
+      setNotice(label);
+      await load();
+    } catch (e) {
+      setActionError(errorText(e, 'That did not work. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setReading = (status: ReadingStatus) => run(`Marked ${READING_LABEL[status].toLowerCase()}.`, () => api.setReadingStatus([id], status));
+
+  const save = async () => {
+    if (!detail) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const path = await api.pickSavePath(exportFileName(detail.title, detail.author));
+      if (path) {
+        await api.exportFic(id, path);
+        setNotice('Saved a copy.');
+      }
+    } catch (e) {
+      setActionError(errorText(e, 'The copy could not be saved. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const open = () => run('', () => api.openFic(id));
+  const viewOnline = () => run('', () => api.openSource(id));
+
+  const remove = async () => {
+    setRemoving(false);
+    await run('Removed. You can put it back from All fics.', () => api.removeFic(id));
+  };
+
+  const putBack = () => run('Put back in the library.', () => api.putBackFic(id));
+
+  if (loadError && !detail) {
+    return (
+      <div className="flex flex-col gap-4 pt-6">
+        <Notice>{loadError}</Notice>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => void load()} className={btnSecondary}>
+            Try again
+          </button>
+          <Link to="/library" className={btnSecondary}>
+            Back to the library
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  if (!detail) return <Loading label="Loading the fic" />;
+
+  const fandoms = detail.fandoms.map((f) => f.name).join(' / ') || 'No fandom';
+  const shownChapters = allChapters ? detail.chapter_list : detail.chapter_list.slice(0, CHAPTERS_FIRST);
+  const sourceLabel = SITE_LABEL[detail.site];
+
+  return (
+    <article className="flex flex-col gap-10">
+      <button type="button" onClick={back} className={`${btnLinkText} w-fit`}>
+        Back
+      </button>
+
+      <div className="grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
+        <div className="mx-auto w-full max-w-[240px] lg:mx-0">
+          <Cover fic={detail} eager />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <header>
+            <h1 className="text-4xl font-semibold tracking-tight [overflow-wrap:anywhere] lg:text-5xl">{detail.title}</h1>
+            <p className="mt-2 text-base text-muted lg:text-lg">{detail.author}</p>
+          </header>
+
+          <p className="max-w-prose text-base text-text">
+            {detail.summary ?? <span className="text-muted">No summary saved.</span>}
+          </p>
+
+          {notice && (
+            <p role="status" className="text-sm text-mossLight lg:text-base">
+              {notice}
+            </p>
+          )}
+          {actionError && <Notice>{actionError}</Notice>}
+
+          {detail.removed ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-base">This fic is removed from the library.</p>
+              <button type="button" disabled={busy} onClick={() => void putBack()} className={btnPrimary}>
+                Put back
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" disabled={busy} onClick={() => void open()} className={btnPrimary}>
+                Open
+              </button>
+              <button type="button" disabled={busy} onClick={() => void save()} className={btnSecondary}>
+                Save a copy
+              </button>
+              <button type="button" disabled={busy} onClick={() => setEditing(true)} className={btnSecondary}>
+                Edit details
+              </button>
+              {detail.source_url && (
+                <button type="button" disabled={busy} onClick={() => void viewOnline()} className={btnSecondary}>
+                  View online
+                </button>
+              )}
+              <button type="button" disabled={busy} onClick={() => setRemoving(true)} className={btnDangerText}>
+                Remove
+              </button>
+            </div>
+          )}
+
+          <div>
+            <p id="reading-label" className="mb-2 text-sm text-muted lg:text-base">
+              Reading status
+            </p>
+            <div role="group" aria-labelledby="reading-label" className="flex flex-wrap gap-2">
+              {(['to_read', 'reading', 'read'] as ReadingStatus[]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={detail.reading_status === s}
+                  disabled={busy}
+                  onClick={() => void setReading(s)}
+                  className={chipCls}
+                >
+                  {READING_LABEL[s]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <dl className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
+            <Fact label="Pairing" value={detail.pairing ?? 'No pairing'} />
+            <Fact label="Status" value={FIC_STATUS_LABEL[detail.fic_status]} />
+            <Fact label="Source" value={sourceLabel} />
+            <Fact label="Fandom" value={fandoms} />
+            <Fact label="Words" value={formatNumber(detail.words)} />
+            <Fact label="Chapters" value={formatNumber(detail.chapters)} />
+          </dl>
+
+          <p className="text-base text-text">
+            {plural(detail.cut_count, 'note', 'notes')} cut
+            {detail.translation_count > 0 && <>, {plural(detail.translation_count, 'translation', 'translations')} kept</>}{' '}
+            <button type="button" onClick={() => setCutsOpen(true)} className={btnLinkText}>
+              See what was cut
+            </button>
+          </p>
+
+          {detail.problems.length > 0 && (
+            <ul className="flex flex-col gap-1 text-sm text-muted lg:text-base">
+              {detail.problems.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <section aria-labelledby="chapters-heading" className="rounded-2xl border border-line bg-surface p-5 lg:p-6">
+        <h2 id="chapters-heading" className="text-lg font-semibold tracking-tight lg:text-xl">
+          Chapters
+        </h2>
+        <ol className="mt-4 divide-y divide-line">
+          {shownChapters.map((c) => (
+            // Phones: the number and title share a line, and the words and marks sit under the title.
+            <li key={c.index} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-3 text-base">
+              <span className="w-8 shrink-0 tabular-nums text-muted">{c.index}</span>
+              <span className="min-w-0 flex-1">{c.title}</span>
+              <span className="flex basis-full flex-wrap gap-x-4 pl-12 sm:basis-auto sm:pl-0">
+                <span className="tabular-nums text-muted">{plural(c.words, 'word', 'words')}</span>
+                {c.cuts > 0 && <span className="text-sm text-muted">{plural(c.cuts, 'cut', 'cuts')}</span>}
+                {c.reviews > 0 && <span className="text-sm text-mossLight">{plural(c.reviews, 'part to review', 'parts to review')}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+        {detail.chapter_list.length > CHAPTERS_FIRST && (
+          <button type="button" onClick={() => setAllChapters((v) => !v)} aria-expanded={allChapters} className={`${btnLinkText} mt-3`}>
+            {allChapters ? 'Show fewer chapters' : `Show all ${formatNumber(detail.chapter_list.length)} chapters`}
+          </button>
+        )}
+      </section>
+
+      <EditSheet open={editing} detail={detail} onClose={() => setEditing(false)} onSaved={async (msg) => { setEditing(false); setNotice(msg); await load(); }} />
+      <WhatWasCut open={cutsOpen} ficId={id} onClose={() => setCutsOpen(false)} onChanged={load} />
+      <ConfirmDialog
+        open={removing}
+        title="Remove this fic?"
+        message="It leaves the library and the shelves. You can put it back from All fics, under Removed."
+        confirmLabel="Remove"
+        danger
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => setRemoving(false)}
+      />
+    </article>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-sm text-muted lg:text-base">{label}</dt>
+      <dd className="mt-1 [overflow-wrap:anywhere] text-base text-text">{value}</dd>
+    </div>
+  );
+}
+
+// Passages grouped by chapter. A cut can be put back, and a kept one cut again.
+function WhatWasCut({ open, ficId, onClose, onChanged }: { open: boolean; ficId: number; onClose: () => void; onChanged: () => Promise<void> }) {
+  const [items, setItems] = useState<PassageItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setItems(await api.listCuts(ficId));
+      setError(null);
+    } catch (e) {
+      setError(errorText(e, 'The cut notes could not be read. Try again.'));
+    }
+  }, [ficId]);
+
+  useEffect(() => {
+    if (open) void load();
+  }, [open, load]);
+
+  const answer = async (item: PassageItem, decision: Decision) => {
+    try {
+      await api.answer([{ fic_id: item.fic_id, id: item.id }], decision);
+      await load();
+      await onChanged();
+    } catch (e) {
+      setError(errorText(e, 'That change could not be saved. Try again.'));
+    }
+  };
+
+  const groups = new Map<string, PassageItem[]>();
+  for (const item of items ?? []) {
+    const list = groups.get(item.chapter) ?? [];
+    list.push(item);
+    groups.set(item.chapter, list);
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} title="What was cut" full>
+      {error && <Notice className="mb-4">{error}</Notice>}
+      {!items && !error && <p className="text-sm text-muted">Loading</p>}
+      {items && items.length === 0 && <p className="text-base text-muted">Nothing was cut from this fic.</p>}
+      <div className="flex flex-col gap-8">
+        {[...groups.entries()].map(([chapter, list]) => (
+          <section key={chapter} aria-label={chapter}>
+            <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-muted">{chapter}</h3>
+            <ul className="flex flex-col gap-3">
+              {list.map((item) => (
+                <li key={`${item.fic_id}:${item.id}`} className="rounded-lg border border-line p-4">
+                  <p className="text-base">{item.text}</p>
+                  <p className="mt-2 text-sm text-faint">
+                    {item.kind}, {POSITION_LABEL[item.position]}
+                    {item.why.length > 0 ? `. ${sentences(item.why).join(' ')}` : ''}
+                  </p>
+                  <div className="mt-3">
+                    {item.state === 'cut' ? (
+                      <button type="button" onClick={() => void answer(item, 'keep')} className={btnSecondary}>
+                        Put it back
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => void answer(item, 'cut')} className={btnSecondary}>
+                        Cut again
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+// Edit details: title, author, fandoms as removable chips with suggestions, pairing, fic status and summary.
+function EditSheet({
+  open,
+  detail,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  detail: FicDetail;
+  onClose: () => void;
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const [title, setTitle] = useState(detail.title);
+  const [author, setAuthor] = useState(detail.author);
+  const [fandoms, setFandoms] = useState<string[]>(detail.fandoms.map((f) => f.name));
+  const [fandomInput, setFandomInput] = useState('');
+  const [known, setKnown] = useState<string[]>([]);
+  const [pairing, setPairing] = useState(detail.pairing ?? '');
+  const [status, setStatus] = useState(detail.fic_status);
+  const [summary, setSummary] = useState(detail.summary ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Each time the sheet opens, it starts from what is stored.
+  useEffect(() => {
+    if (!open) return;
+    setTitle(detail.title);
+    setAuthor(detail.author);
+    setFandoms(detail.fandoms.map((f) => f.name));
+    setFandomInput('');
+    setPairing(detail.pairing ?? '');
+    setStatus(detail.fic_status);
+    setSummary(detail.summary ?? '');
+    setError(null);
+    api
+      .listFandoms()
+      .then((rows) => setKnown(rows.map((r) => r.name)))
+      .catch(() => setKnown([]));
+  }, [open, detail]);
+
+  const suggestions = known.filter(
+    (name) => !fandoms.some((f) => f.toLowerCase() === name.toLowerCase()) && name.toLowerCase().includes(fandomInput.trim().toLowerCase()),
+  );
+
+  const addFandom = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    if (!fandoms.some((f) => f.toLowerCase() === clean.toLowerCase())) setFandoms([...fandoms, clean]);
+    setFandomInput('');
+  };
+
+  const save = async () => {
+    if (!title.trim()) {
+      setError('A fic needs a title.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await api.updateFic(detail.id, {
+        title: title.trim(),
+        author: author.trim(),
+        fandoms,
+        pairing: pairing.trim() || null,
+        fic_status: status,
+        summary: summary.trim() || null,
+      });
+      await onSaved('Details saved.');
+    } catch (e) {
+      setError(errorText(e, 'The details could not be saved. Try again.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Edit details" full>
+      <form
+        className="flex flex-col gap-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        {error && <Notice>{error}</Notice>}
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-title" className="text-sm text-muted lg:text-base">
+            Title
+          </label>
+          <input id="ed-title" value={title} onChange={(e) => setTitle(e.target.value)} className={fieldCls} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-author" className="text-sm text-muted lg:text-base">
+            Author
+          </label>
+          <input id="ed-author" value={author} onChange={(e) => setAuthor(e.target.value)} className={fieldCls} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <span id="ed-fandoms-label" className="text-sm text-muted lg:text-base">
+            Fandoms
+          </span>
+          <ul aria-labelledby="ed-fandoms-label" className="flex flex-wrap gap-2">
+            {fandoms.map((name) => (
+              <li key={name}>
+                <button
+                  type="button"
+                  onClick={() => setFandoms(fandoms.filter((f) => f !== name))}
+                  aria-label={`Remove fandom ${name}`}
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line px-4 text-sm lg:text-base hover:bg-line"
+                >
+                  {name}
+                  <span aria-hidden="true" className="text-muted">
+                    ×
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <input
+            id="ed-fandom-input"
+            aria-label="Add a fandom"
+            placeholder="Add a fandom"
+            value={fandomInput}
+            onChange={(e) => setFandomInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addFandom(fandomInput);
+              }
+            }}
+            className={fieldCls}
+          />
+          {fandomInput.trim() && (
+            <ul aria-label="Fandom suggestions" className="flex flex-wrap gap-2">
+              {suggestions.slice(0, 6).map((name) => (
+                <li key={name}>
+                  <button type="button" onClick={() => addFandom(name)} className={chipCls}>
+                    {name}
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button type="button" onClick={() => addFandom(fandomInput)} className={chipCls}>
+                  Add “{fandomInput.trim()}”
+                </button>
+              </li>
+            </ul>
+          )}
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-pairing" className="text-sm text-muted lg:text-base">
+            Pairing
+          </label>
+          <input id="ed-pairing" value={pairing} onChange={(e) => setPairing(e.target.value)} className={fieldCls} placeholder="No pairing" />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-status" className="text-sm text-muted lg:text-base">
+            Fic status
+          </label>
+          <select id="ed-status" value={status} onChange={(e) => setStatus(e.target.value as FicDetail['fic_status'])} className={`${selectCls} w-full rounded-lg`}>
+            {(['finished', 'ongoing', 'abandoned', 'unknown'] as const).map((s) => (
+              <option key={s} value={s}>
+                {FIC_STATUS_LABEL[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-summary" className="text-sm text-muted lg:text-base">
+            Summary
+          </label>
+          <textarea
+            id="ed-summary"
+            rows={5}
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            className="w-full rounded-lg border border-fieldEdge bg-field px-3 py-2 text-base text-text focus:border-moss focus:outline-none"
+          />
+        </div>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" disabled={saving} className={btnPrimary}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+

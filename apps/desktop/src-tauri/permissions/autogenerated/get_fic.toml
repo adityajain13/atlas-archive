@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-fic"
+description = "Enables the get_fic command without any pre-configured scope."
+commands.allow = ["get_fic"]
+
+[[permission]]
+identifier = "deny-get-fic"
+description = "Denies the get_fic command without any pre-configured scope."
+commands.deny = ["get_fic"]

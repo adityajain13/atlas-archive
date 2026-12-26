@@ -1,0 +1,112 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import { ImportProvider } from '../state/ImportContext';
+import { LibraryProvider } from '../state/LibraryContext';
+import { AllFics } from './AllFics';
+
+function Address() {
+  const loc = useLocation();
+  return <output data-testid="address">{loc.search}</output>;
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <LibraryProvider>
+        <ImportProvider>
+        <Routes>
+          <Route
+            path="/all"
+            element={
+              <>
+                <AllFics />
+                <Address />
+              </>
+            }
+          />
+        </Routes>
+        </ImportProvider>
+      </LibraryProvider>
+    </MemoryRouter>,
+  );
+}
+
+const bodyRows = () => screen.getAllByRole('row').slice(1);
+
+describe('All fics: filters in the URL, sorting, search, selection', () => {
+  it('reads a filter from the address and lists only matching fics', async () => {
+    renderAt('/all?fandom=3');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    const titles = bodyRows().map((r) => within(r).getAllByRole('link')[0].textContent);
+    expect(titles).toEqual(expect.arrayContaining(['Borrowed Weather', 'Seven Winters at Hollow Keep', 'Salt and Iron']));
+    expect(titles).not.toContain('Tin Crown');
+    expect(screen.getByTestId('address').textContent).toBe('?fandom=3');
+  });
+
+  it('writes a filter change to the address, and Clear filters empties it', async () => {
+    const user = userEvent.setup();
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Site' }), 'ffnet');
+    expect(screen.getByTestId('address').textContent).toBe('?site=ffnet');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByTestId('address').textContent).toBe('');
+  });
+
+  it('search folds accents and case, and an empty result says so', async () => {
+    const user = userEvent.setup();
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    const search = screen.getByRole('searchbox', { name: 'Search fics' });
+    await user.type(search, 'ORRERY');
+    // The table and the phone list both hold the row in the DOM; the CSS picks one per width.
+    expect((await screen.findAllByText('An Orrery Shorter Than It Looks')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Tin Crown')).toBeNull();
+    await user.clear(search);
+    await user.type(search, 'qqqqzzzz');
+    const empty = (await screen.findByText('Nothing matches these filters.')).parentElement!;
+    // Clear filters appears in the toolbar and in the empty message; the message's one is the one under test.
+    await user.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+  });
+
+  it('a column header sorts, with aria-sort, and words sort largest first', async () => {
+    const user = userEvent.setup();
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    const words = screen.getByRole('columnheader', { name: /Words/ });
+    await user.click(within(words).getByRole('button'));
+    expect(words.getAttribute('aria-sort')).toBe('descending');
+    await user.click(within(words).getByRole('button'));
+    expect(words.getAttribute('aria-sort')).toBe('ascending');
+  });
+
+  it('selected rows change reading status together', async () => {
+    const user = userEvent.setup();
+    renderAt('/all?site=ao3');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    // The first row's box, not the "Select all shown fics" box in the header.
+    const first = screen.getAllByRole('checkbox', { name: /^Select (?!all )/ })[0];
+    await user.click(first);
+    const region = screen.getByRole('region', { name: 'Selected fics' });
+    expect(within(region).getByText('1 selected')).toBeTruthy();
+    await user.click(within(region).getByRole('button', { name: 'Mark read' }));
+    // The address helper is an output element, which has the status role too; find the notice by its words.
+    await waitFor(() => expect(screen.getByText(/marked read\.$/)).toBeTruthy());
+    expect(screen.queryByRole('region', { name: 'Selected fics' })).toBeNull();
+  });
+
+  it('the Removed chip shows only removed fics', async () => {
+    const user = userEvent.setup();
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    await user.click(screen.getByRole('button', { name: 'Removed' }));
+    expect(screen.getByTestId('address').textContent).toBe('?removed=1');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    // Every row shown is a removed fic, and the chip says it is on.
+    for (const row of bodyRows()) expect(within(row).getByText('Removed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Removed' }).getAttribute('aria-pressed')).toBe('true');
+  });
+});

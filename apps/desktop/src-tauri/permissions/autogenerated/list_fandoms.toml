@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-fandoms"
+description = "Enables the list_fandoms command without any pre-configured scope."
+commands.allow = ["list_fandoms"]
+
+[[permission]]
+identifier = "deny-list-fandoms"
+description = "Denies the list_fandoms command without any pre-configured scope."
+commands.deny = ["list_fandoms"]

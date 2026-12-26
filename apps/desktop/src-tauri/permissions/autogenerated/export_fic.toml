@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-fic"
+description = "Enables the export_fic command without any pre-configured scope."
+commands.allow = ["export_fic"]
+
+[[permission]]
+identifier = "deny-export-fic"
+description = "Denies the export_fic command without any pre-configured scope."
+commands.deny = ["export_fic"]

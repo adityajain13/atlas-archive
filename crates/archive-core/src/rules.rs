@@ -499,7 +499,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::label(
             "label",
             5,
-            "explicit label (A/N, Disclaimer, Beta, Prompt and similar)",
+            "starts with a label like A/N or Disclaimer",
             cat,
         ));
     }
@@ -507,7 +507,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::label(
             "ao3-link",
             5,
-            "AO3 link to the chapter's notes",
+            "links to the chapter's notes",
             Category::AuthorNote,
         ));
     }
@@ -515,7 +515,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::label(
             "label",
             5,
-            "to be continued marker on its own line",
+            "says 'to be continued' on its own line",
             Category::AuthorNote,
         ));
     }
@@ -523,7 +523,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::label(
             "label",
             5,
-            "'Important:' note about chapters or readers",
+            "an 'Important:' note to readers",
             Category::AuthorNote,
         ));
     }
@@ -531,7 +531,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::label(
             "recap",
             5,
-            "recap label (Previously, Last time, Recap)",
+            "starts with a recap label",
             Category::Recap,
         ));
     }
@@ -539,14 +539,14 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::label(
             "label-cw",
             5,
-            "content or trigger warning label",
+            "starts with a content warning label",
             Category::ContentWarning,
         ));
     } else if p.warning_weak.is_match(text) {
         sigs.push(Signal::note(
             "label-cw-weak",
             2,
-            "'Warning:' label (weak)",
+            "starts with 'Warning:'",
             Category::ContentWarning,
         ));
     }
@@ -554,7 +554,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::note(
             "label-weak",
             2,
-            "'Note:' label (weak, story text can use it too)",
+            "starts with 'Note:', which a story can do too",
             Category::AuthorNote,
         ));
     }
@@ -574,42 +574,42 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
             &p.disclaimer,
             "disclaimer",
             3,
-            "disclaimer about owning the characters or not profiting",
+            "says who owns the characters",
             Category::Disclaimer,
         ),
         (
             &p.disclaimer_weak,
             "disclaimer-weak",
             2,
-            "'belongs to' or 'I do not own' (weak)",
+            "says 'belongs to' or 'I do not own'",
             Category::Disclaimer,
         ),
         (
             &p.review_strong,
             "review",
             3,
-            "asks for reviews, kudos or R&R",
+            "asks for reviews or kudos",
             Category::ReviewRequest,
         ),
         (
             &p.platform,
             "platform",
             3,
-            "mentions an author platform or social link",
+            "mentions a social or support page",
             Category::AuthorNote,
         ),
         (
             &p.greeting,
             "greeting",
             3,
-            "greets readers directly",
+            "greets readers",
             Category::AuthorNote,
         ),
         (
             &p.chapter_talk,
             "chapter-talk",
             3,
-            "talks about chapters as chapters",
+            "talks about the chapters",
             Category::AuthorNote,
         ),
         (
@@ -623,21 +623,21 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
             &p.writing_term,
             "writing-term",
             2,
-            "fic jargon (canon, POV, OC, AU, fandom, one-shot)",
+            "uses fic words such as canon, POV or AU",
             Category::AuthorNote,
         ),
         (
             &p.update,
             "update",
             2,
-            "the word 'update'",
+            "mentions an update",
             Category::AuthorNote,
         ),
         (
             &p.chat,
             "chat",
             2,
-            "chat register (lol, emoticons, doubled marks)",
+            "written like a chat message",
             Category::AuthorNote,
         ),
         (
@@ -651,28 +651,22 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
             &p.schedule,
             "schedule",
             2,
-            "update schedule talk",
+            "talks about when chapters come out",
             Category::AuthorNote,
         ),
         (
             &p.thanks_reading,
             "thanks",
             3,
-            "thanks for reading",
+            "thanks readers for reading",
             Category::AuthorNote,
         ),
-        (
-            &p.signoff,
-            "signoff",
-            2,
-            "sign-off line before or after the story",
-            Category::AuthorNote,
-        ),
+        (&p.signoff, "signoff", 2, "signs off", Category::AuthorNote),
         (
             &p.chatter,
             "chatter",
             2,
-            "chapter N of M chatter",
+            "counts the chapters",
             Category::AuthorNote,
         ),
     ];
@@ -706,7 +700,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
             sigs.push(Signal::note(
                 "review-weak",
                 1,
-                "mentions reviews or kudos (weak)",
+                "mentions reviews or kudos",
                 Category::ReviewRequest,
             ));
         }
@@ -715,7 +709,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::note(
             "thanks-weak",
             1,
-            "thank you all (weak)",
+            "says thank you to everyone",
             Category::AuthorNote,
         ));
     }
@@ -723,7 +717,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::note(
             "signoff-weak",
             1,
-            "ends with 'enjoy!' (weak)",
+            "ends with 'enjoy!'",
             Category::AuthorNote,
         ));
     }
@@ -731,7 +725,7 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
         sigs.push(Signal::note(
             "repeat",
             3,
-            "same text appears in three or more chapters",
+            "the same text is in three or more chapters",
             Category::AuthorNote,
         ));
     }
@@ -739,63 +733,55 @@ fn block_level(b: &Block, repeated: &HashSet<usize>, p: &Patterns) -> Vec<Signal
     // Counter-signals (story evidence).
     let strong_positive = sigs.iter().any(|s| s.weight >= STRONG);
     if !spans.is_empty() && p.said_tag.is_match(text) {
-        sigs.push(Signal::counter(
-            "dialogue",
-            -4,
-            "quoted dialogue with a said-type tag",
-        ));
+        sigs.push(Signal::counter("dialogue", -4, "looks like dialogue"));
     }
     if quoted_author_phrase {
         sigs.push(Signal::counter(
             "quoted-phrase",
             -4,
-            "author-ish phrase sits inside quotation marks",
+            "the phrase is inside quotation marks",
         ));
     }
     if p.salutation.is_match(text) && !strong_positive {
         sigs.push(Signal::counter(
             "letter",
             -3,
-            "letter salutation with no other strong note signal",
+            "opens like a letter in the story",
         ));
     }
     if p.signed_letter.is_match(text) && !strong_positive {
         sigs.push(Signal::counter(
             "letter",
             -3,
-            "letter sign-off with no other strong note signal",
+            "ends like a letter in the story",
         ));
     }
     if p.narr_third.is_match(text) {
-        sigs.push(Signal::counter(
-            "narration",
-            -3,
-            "third-person narration (he or she said, thought, did)",
-        ));
+        sigs.push(Signal::counter("narration", -3, "reads like narration"));
     }
     if p.narr_writing.is_match(text) {
         sigs.push(Signal::counter(
             "narration-1p",
             -3,
-            "first-person narrator describing writing their own story",
+            "a narrator who writes, in the story",
         ));
     }
     if !has_label && !strong_positive && p.narr_first.is_match(text) {
         sigs.push(Signal::counter(
             "narration-1p",
             -3,
-            "first-person past-tense narration",
+            "reads like first-person narration",
         ));
     }
     if p.dated.is_match(text) {
-        sigs.push(Signal::counter(
-            "dated",
-            -3,
-            "a date, weekday or diary heading",
-        ));
+        sigs.push(Signal::counter("dated", -3, "a date or diary heading"));
     }
     if b.italic_only {
-        sigs.push(Signal::counter("italic", -2, "italic letter or diary text"));
+        sigs.push(Signal::counter(
+            "italic",
+            -2,
+            "looks like a letter or diary in the story",
+        ));
     }
     sigs
 }
@@ -852,7 +838,7 @@ fn add_reader_replies(blocks: &[Block], out: &mut [Vec<Signal>], p: &Patterns) {
             out[i].push(Signal::note(
                 "replies",
                 3,
-                "reader reply line next to another reply or to author-voice text",
+                "a reply to a reader",
                 Category::ReaderReplies,
             ));
         }

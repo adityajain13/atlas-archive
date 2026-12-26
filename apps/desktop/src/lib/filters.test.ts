@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { applyFilters, lengthBucket, parseFilters, serializeFilters, hasActiveFilter } from './filters';
+import { FIXTURE_FICS } from './fixtures';
+import type { FicSummary } from '../api/types';
+
+const params = (q: string) => new URLSearchParams(q);
+
+describe('URL filters', () => {
+  it('reads every filter from the address', () => {
+    const f = parseFilters(params('q=tide&fandom=1&pairing=none&reading=read&length=over200&finished=yes&site=ao3&removed=1&sort=words&dir=desc'));
+    expect(f).toMatchObject({ q: 'tide', fandom: '1', pairing: 'none', reading: 'read', length: 'over200', finished: 'yes', site: 'ao3', removed: true, sort: 'words', dir: 'desc' });
+  });
+
+  it('ignores values it does not know', () => {
+    const f = parseFilters(params('reading=bogus&length=huge&finished=maybe&site=gopher&sort=colour&dir=sideways'));
+    expect(f.reading).toBe('');
+    expect(f.length).toBe('');
+    expect(f.finished).toBe('');
+    expect(f.site).toBe('');
+    expect(f.sort).toBe('title');
+    expect(f.dir).toBe('asc');
+  });
+
+  it('writes only what differs from the defaults, so a plain list has a plain address', () => {
+    expect(serializeFilters(parseFilters(params('')))).toBeTruthy();
+    expect(serializeFilters(parseFilters(params('')))).toHaveProperty('size', 0);
+    const written = serializeFilters(parseFilters(params('sort=words&dir=desc&fandom=3')));
+    expect(written.get('sort')).toBe('words');
+    expect(written.get('dir')).toBe('desc');
+    expect(written.get('fandom')).toBe('3');
+  });
+
+  it('round-trips through the address', () => {
+    const input = 'q=lantern&pairing=Ines+%2F+Marlow&reading=to_read&length=50to100&removed=1&sort=author&dir=desc';
+    const once = serializeFilters(parseFilters(params(input)));
+    expect(serializeFilters(parseFilters(once))).toEqual(once);
+    expect(parseFilters(once).pairing).toBe('Ines / Marlow');
+  });
+
+  it('reports whether any filter is on', () => {
+    expect(hasActiveFilter(parseFilters(params('sort=words')))).toBe(false);
+    expect(hasActiveFilter(parseFilters(params('site=ao3')))).toBe(true);
+  });
+});
+
+describe('applying filters', () => {
+  const run = (q: string) => applyFilters(FIXTURE_FICS, parseFilters(params(q))).map((f) => f.id);
+
+  it('hides removed fics unless Removed is on', () => {
+    expect(run('')).not.toContain(8);
+    expect(run('removed=1')).toEqual([8]);
+  });
+
+  it('filters by fandom id, including crossovers', () => {
+    expect(run('fandom=3')).toEqual(expect.arrayContaining([3, 4]));
+    expect(run('fandom=4')).toEqual([4]);
+  });
+
+  it('filters by pairing, and "none" means no pairing', () => {
+    expect(run('pairing=none').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.pairing === null)).toBe(true);
+    expect(run('pairing=Sol%20%2F%20Tobias').sort()).toEqual([5, 6]);
+  });
+
+  it('filters by reading status, site and finished or not', () => {
+    expect(run('reading=read').sort()).toEqual([3, 7, 9]);
+    expect(run('site=ffnet')).toEqual([4]);
+    expect(run('finished=yes').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.fic_status === 'finished')).toBe(true);
+    expect(run('finished=no').sort()).toEqual([2, 4, 5]);
+  });
+
+  it('filters by length buckets with the stated edges', () => {
+    expect(lengthBucket(9_999)).toBe('under10');
+    expect(lengthBucket(10_000)).toBe('10to50');
+    expect(lengthBucket(49_999)).toBe('10to50');
+    expect(lengthBucket(50_000)).toBe('50to100');
+    expect(lengthBucket(99_999)).toBe('50to100');
+    expect(lengthBucket(100_000)).toBe('100to200');
+    expect(lengthBucket(199_999)).toBe('100to200');
+    expect(lengthBucket(200_000)).toBe('over200');
+    expect(run('length=over200')).toEqual([5]);
+    expect(run('length=50to100').sort()).toEqual([4, 6, 9]);
+  });
+
+  it('searches with the URL search', () => {
+    expect(run('q=ANGSTROM')).toEqual([9]);
+    // "lantern" matches a title, an author and a fandom; the words sort puts the largest first.
+    expect(run('q=lantern&sort=words&dir=desc')).toEqual([3, 6, 2]);
+    expect(run('q=lantern+tidewatch')).toEqual([]);
+  });
+
+  it('sorts as the URL asks', () => {
+    expect(run('sort=words&dir=desc')[0]).toBe(5);
+    expect(run('sort=words&dir=asc')[0]).toBe(2);
+  });
+});
+
+describe('performance with a large library', () => {
+  it('filters and sorts 2,000 fics well inside a frame budget', () => {
+    const big: FicSummary[] = Array.from({ length: 2000 }, (_, i) => ({
+      ...FIXTURE_FICS[i % FIXTURE_FICS.length],
+      id: i + 1,
+      title: `${FIXTURE_FICS[i % FIXTURE_FICS.length].title} ${i}`,
+      words: 1000 + ((i * 7919) % 300_000),
+    }));
+    const f = parseFilters(params('q=the&sort=words&dir=desc&site=ao3'));
+    const started = performance.now();
+    for (let i = 0; i < 20; i++) applyFilters(big, f);
+    const perRun = (performance.now() - started) / 20;
+    // A keystroke re-filters the list; 2,000 fics should take a few milliseconds, far under one 60fps frame.
+    expect(perRun).toBeLessThan(50);
+  });
+});

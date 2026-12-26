@@ -1,0 +1,627 @@
+// In-memory library for the browser and tests. Every title, name, author and passage here is invented.
+import type { Backend, DropEvent } from './backend';
+import type {
+  Decision,
+  FandomRef,
+  FandomRow,
+  FicDetail,
+  FicPatch,
+  FicStatus,
+  FicSummary,
+  ImportOutcome,
+  ImportProgress,
+  ItemRef,
+  LibraryInfo,
+  PassageItem,
+  ReadingStatus,
+  Site,
+} from './types';
+
+interface Fandom extends FandomRef {}
+
+const FANDOMS: Fandom[] = [
+  { id: 1, name: 'Tidewatch', colour: '#1d2f4a' },
+  { id: 2, name: 'Nine Lanterns', colour: '#4d2a45' },
+  { id: 3, name: 'Hollow Keep', colour: '#1c4a36' },
+  { id: 4, name: 'Saltroad', colour: '#3b2a57' },
+  { id: 5, name: 'Glasshouse', colour: '#215a5e' },
+  { id: 6, name: 'Orrery Lane', colour: '#1e5558' },
+  { id: 7, name: 'Kestrel Bay', colour: '#46305f' },
+];
+
+const AUTHORS = ['fernlark', 'marrowgate', 'oldchalk', 'quillfeather', 'brackenfold', 'inkandtide', 'saltmarsh_owl', 'ninth_lantern'];
+
+// Hand-written fixtures first, so the edge cases are always present: long titles, a crossover, no fandom, no pairing,
+// a removed fic, an abandoned fic, a site other than AO3 or FF.net.
+interface Seed {
+  title: string;
+  author: string;
+  fandoms: number[];
+  pairing: string | null;
+  words: number;
+  chapters: number;
+  reading: ReadingStatus;
+  status: FicStatus;
+  site: Site;
+  removed?: boolean;
+}
+
+const SEEDS: Seed[] = [
+  { title: 'The Salt Ledger Between Two Tides', author: 'saltmarsh_owl', fandoms: [1], pairing: 'Ines / Marlow', words: 187000, chapters: 32, reading: 'reading', status: 'finished', site: 'ao3' },
+  { title: 'A Reasonable Amount of Lanterns, Counted Twice Over, Under Protest', author: 'quillfeather', fandoms: [2], pairing: 'Petra / Sol', words: 54000, chapters: 9, reading: 'reading', status: 'ongoing', site: 'ffnet' },
+  { title: 'Borrowed Weather', author: 'ninth_lantern', fandoms: [3], pairing: 'Wren / Ines', words: 129000, chapters: 21, reading: 'reading', status: 'finished', site: 'ao3' },
+  { title: 'Tin Crown', author: 'marrowgate', fandoms: [4], pairing: null, words: 298000, chapters: 41, reading: 'reading', status: 'finished', site: 'ffnet' },
+  { title: 'Low Tide Letters', author: 'saltmarsh_owl', fandoms: [1], pairing: 'Petra / Sol', words: 46000, chapters: 12, reading: 'reading', status: 'finished', site: 'ao3' },
+  { title: 'Paper Harbour', author: 'inkandtide', fandoms: [2], pairing: null, words: 112000, chapters: 18, reading: 'reading', status: 'ongoing', site: 'ao3' },
+  { title: 'Seven Winters at Hollow Keep', author: 'brackenfold', fandoms: [3], pairing: 'Wren / Tobias', words: 212000, chapters: 27, reading: 'to_read', status: 'finished', site: 'ao3' },
+  { title: 'What the Cartographer Left Out', author: 'inkandtide', fandoms: [4], pairing: 'Ines / Marlow', words: 88000, chapters: 14, reading: 'to_read', status: 'finished', site: 'ffnet' },
+  { title: 'Second Bell, Third Year', author: 'oldchalk', fandoms: [2], pairing: null, words: 341000, chapters: 52, reading: 'to_read', status: 'abandoned', site: 'ffnet' },
+  { title: 'The Understudy', author: 'quillfeather', fandoms: [2], pairing: 'Sol / Tobias', words: 61000, chapters: 11, reading: 'to_read', status: 'finished', site: 'ao3' },
+  { title: 'Salt and Iron', author: 'brackenfold', fandoms: [3, 4], pairing: 'Wren / Marlow', words: 154000, chapters: 24, reading: 'to_read', status: 'finished', site: 'ao3' },
+  { title: 'Glasshouse Rules', author: 'inkandtide', fandoms: [5], pairing: 'Sol / Marlow', words: 39000, chapters: 8, reading: 'read', status: 'finished', site: 'ao3' },
+  { title: 'Every Door But One', author: 'oldchalk', fandoms: [4], pairing: null, words: 73000, chapters: 15, reading: 'read', status: 'abandoned', site: 'other' },
+  { title: 'Notes From a Kitchen That Never Closed Once in Forty Years, Mostly About Bread', author: 'fernlark', fandoms: [], pairing: null, words: 8200, chapters: 1, reading: 'to_read', status: 'finished', site: 'ao3' },
+  { title: 'An Orrery Shorter Than It Looks', author: 'fernlark', fandoms: [6], pairing: null, words: 9100, chapters: 1, reading: 'read', status: 'finished', site: 'ao3' },
+  { title: 'The Dinner Party Nobody Booked', author: 'marrowgate', fandoms: [], pairing: 'Wren / Petra', words: 15400, chapters: 3, reading: 'to_read', status: 'ongoing', site: 'ffnet' },
+  { title: 'Kestrel Bay, Off Season', author: 'brackenfold', fandoms: [7, 6], pairing: 'Tobias / Sol', words: 64000, chapters: 10, reading: 'to_read', status: 'ongoing', site: 'ao3' },
+  { title: 'A Draft Nobody Asked For', author: 'quillfeather', fandoms: [1], pairing: null, words: 4300, chapters: 2, reading: 'read', status: 'unknown', site: 'other', removed: true },
+];
+
+// A seeded generator so the rest of the library is the same on every load.
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const TITLE_WORDS = ['Lantern', 'Harbour', 'Winter', 'Ledger', 'Tide', 'Orchard', 'Kettle', 'Garden', 'Rope', 'Glass', 'Bell', 'Map', 'Harvest', 'Stair', 'Door', 'Quarry', 'Signal', 'Moth', 'Clock', 'Ferry'];
+const TITLE_FRAMES = ['The {a} Years', 'Under the {a}', 'A {a} for {b}', 'Where the {a} Stops', '{a} and {b}', 'Notes on a {a}'];
+const PAIRINGS = ['Ines / Marlow', 'Petra / Sol', 'Wren / Ines', 'Sol / Tobias', 'Wren / Tobias', null, null];
+
+function generated(count: number): Seed[] {
+  const r = rng(20261225);
+  const pick = <T,>(list: T[]): T => list[Math.floor(r() * list.length)];
+  const out: Seed[] = [];
+  for (let i = 0; i < count; i++) {
+    const frame = pick(TITLE_FRAMES);
+    const title = frame.replace('{a}', pick(TITLE_WORDS)).replace('{b}', pick(TITLE_WORDS));
+    const fandomCount = r() < 0.12 ? 0 : r() < 0.2 ? 2 : 1;
+    const fandoms = Array.from({ length: fandomCount }, () => 1 + Math.floor(r() * FANDOMS.length)).filter(
+      (v, idx, arr) => arr.indexOf(v) === idx,
+    );
+    const statusRoll = r();
+    const status: FicStatus = statusRoll < 0.6 ? 'finished' : statusRoll < 0.8 ? 'ongoing' : statusRoll < 0.92 ? 'abandoned' : 'unknown';
+    const chapters = 1 + Math.floor(r() * 40);
+    out.push({
+      title,
+      author: pick(AUTHORS),
+      fandoms,
+      pairing: pick(PAIRINGS),
+      words: 3000 + Math.floor(r() * 300000),
+      chapters,
+      reading: pick<ReadingStatus>(['to_read', 'reading', 'read']),
+      status,
+      site: pick<Site>(['ao3', 'ao3', 'ffnet', 'other']),
+      removed: r() < 0.03,
+    });
+  }
+  return out;
+}
+
+const WHY_BY_KIND: Record<string, string[][]> = {
+  "Author's note": [['Starts with "I"', 'Talks to readers, not to a character'], ['Says sorry for the delay']],
+  Disclaimer: [['Says who owns the characters'], ['Standard disclaimer wording']],
+  'Repeated chapter title': [['Same words as the chapter heading']],
+  'Thanks to a beta reader': [['Names a helper', 'Sits at the end of the chapter']],
+  'Reply to reviews': [['Answers named readers', 'Second person to the reviewer']],
+  Recap: [['Looks like a recap, but could be how the chapter opens']],
+  Translation: [['Looks like a translation, so it would normally stay']],
+};
+
+const CUT_TEXTS: [string, string][] = [
+  ["Author's note", 'Sorry this one took so long. School has been a lot, and I wanted to get the ferry scene right.'],
+  ['Disclaimer', 'I do not own these characters. No money is being made from this story.'],
+  ['Repeated chapter title', 'Chapter Seven: The Quiet Room'],
+  ['Thanks to a beta reader', 'Huge thanks to my beta for catching every comma I missed.'],
+  ['Reply to reviews', 'To the reader who asked about the bridge: yes, you were right about the bridge.'],
+];
+
+const KEEP_TEXTS: string[] = [
+  'The letter read: "Keep the lamp lit until the boats come in."',
+  'Hallo, fremder. The bells ring at nine.',
+];
+
+const CHAPTER_WORDS = ['The Ledger', 'Salt on the Stairs', 'A Door in the Lamp Room', 'Low Water', 'The Long Table', 'Rain on the Slates', 'Ferry Bell', 'The Map Room'];
+
+// The fic list, built once. ids start at 1.
+// How many fics the mock library holds. The default is the fixture set; the perf builds set VITE_MOCK_FICS, and
+// VITE_MOCK_EMPTY=1 gives an empty library. Both are read when the library is made, never in the shipped Tauri path.
+function fixtureSeeds(): Seed[] {
+  const env = import.meta.env;
+  const total = Number(env.VITE_MOCK_FICS ?? 45);
+  const extra = Math.max(0, (Number.isFinite(total) ? total : 45) - SEEDS.length);
+  return [...SEEDS, ...generated(extra)].slice(0, Math.max(0, Number.isFinite(total) ? total : 45));
+}
+const emptyLibrary = () => import.meta.env.VITE_MOCK_EMPTY === '1';
+
+interface Stored {
+  summary: FicSummary;
+  detail: FicDetail;
+  passages: PassageItem[];
+}
+
+// Five drawings for the lower half of a cover. Each fic gets one, by its id, so neighbours differ.
+function patternSvg(seed: number): string {
+  const stroke = 'stroke="#cfd8e0" stroke-opacity="0.35" fill="none" stroke-width="1.5"';
+  switch (seed % 5) {
+    case 0:
+      return `<path d="M0 190 Q 25 176 50 190 T 100 190 T 150 190 T 200 190 M0 210 Q 25 196 50 210 T 100 210 T 150 210 T 200 210" ${stroke}/>`;
+    case 1:
+      return [0, 1, 2, 3].map((i) => `<circle cx="150" cy="205" r="${14 + i * 13}" ${stroke}/>`).join('');
+    case 2:
+      return Array.from({ length: 9 }, (_, i) => `<line x1="${i * 28 - 40}" y1="300" x2="${i * 28 + 50}" y2="150" ${stroke}/>`).join('');
+    case 3:
+      return Array.from({ length: 14 }, (_, i) => `<line x1="${12 + i * 14}" y1="${262 - ((i * 37) % 80)}" x2="${12 + i * 14}" y2="262" ${stroke}/>`).join('');
+    default:
+      return Array.from({ length: 9 }, (_, i) => `<line x1="100" y1="300" x2="${i * 25}" y2="170" ${stroke}/>`).join('');
+  }
+}
+
+function coverFor(title: string, author: string, fandom: Fandom | undefined, words: number, seed: number): string {
+  const bg = fandom?.colour ?? '#33383a';
+  const lines = wrap(title, 13).slice(0, 4);
+  const titleSvg = lines.map((l, i) => `<text x="22" y="${92 + i * 25}" font-size="19" font-family="Inter,Arial,sans-serif" font-weight="600" fill="#ecebe6">${esc(l)}</text>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300" viewBox="0 0 200 300">
+<rect width="200" height="300" fill="${bg}"/>
+<text x="22" y="40" font-size="13" font-family="Inter,Arial,sans-serif" fill="#ecebe6">${esc(fandom?.name ?? '')}</text>
+${titleSvg}
+${patternSvg(seed)}
+<text x="22" y="268" font-size="13" font-family="Inter,Arial,sans-serif" fill="#ecebe6">${esc(author)}</text>
+<text x="22" y="286" font-size="13" font-family="Inter,Arial,sans-serif" fill="#ecebe6">${Math.round(words / 1000)}k words</text>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function esc(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function wrap(text: string, width: number): string[] {
+  const words = text.split(' ');
+  const lines: string[] = [];
+  let line = '';
+  for (const w of words) {
+    if ((line + ' ' + w).trim().length > width && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = (line + ' ' + w).trim();
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function buildStore(seeds: Seed[]): Stored[] {
+  return seeds.map((s, i) => {
+    const id = i + 1;
+    const fandoms = s.fandoms.map((f) => FANDOMS.find((x) => x.id === f)!).filter(Boolean);
+    const fandomRefs: FandomRef[] = fandoms.map(({ id: fid, name, colour }) => ({ id: fid, name, colour }));
+    const cover = coverFor(s.title, s.author, fandoms[0], s.words, id);
+    const chapterCount = Math.min(s.chapters, 40);
+    const chapterList = Array.from({ length: chapterCount }, (_, c) => {
+      const cuts = (id + c) % 3 === 0 ? 1 : 0;
+      return {
+        index: c + 1,
+        title: CHAPTER_WORDS[(id + c) % CHAPTER_WORDS.length],
+        words: Math.round(s.words / Math.max(1, s.chapters)) + ((id * 37 + c * 101) % 900) - 450,
+        cuts,
+        reviews: (id + c) % 5 === 0 ? 1 : 0,
+      };
+    });
+    const passages: PassageItem[] = [];
+    const cutCount = 2 + (id % 5);
+    for (let k = 0; k < cutCount; k++) {
+      const [kind, text] = CUT_TEXTS[(id + k) % CUT_TEXTS.length];
+      const chapter = (k % Math.max(1, chapterCount)) + 1;
+      passages.push({
+        id: `c${k}`,
+        fic_id: id,
+        fic_title: s.title,
+        chapter: `Chapter ${chapter}`,
+        position: k % 2 === 0 ? 'start' : 'end',
+        text,
+        kind,
+        why: WHY_BY_KIND[kind]?.[0] ?? ['Looks like a note'],
+        guess: 'cut',
+        state: 'cut',
+        answered: true,
+        before: 'The rain had stopped by the time the lamps were lit, and nobody on the quay said so.',
+        after: 'Petra counted the boats twice and got the same number both times, which she did not like.',
+      });
+    }
+    if (id % 4 === 0) {
+      passages.push({
+        id: 'k0',
+        fic_id: id,
+        fic_title: s.title,
+        chapter: 'Chapter 2',
+        position: 'other',
+        text: KEEP_TEXTS[id % KEEP_TEXTS.length],
+        kind: 'Translation',
+        why: WHY_BY_KIND.Translation[0],
+        guess: 'keep',
+        state: 'kept',
+        answered: true,
+        before: null,
+        after: null,
+      });
+    }
+    const summary: FicSummary = {
+      id,
+      title: s.title,
+      author: s.author,
+      fandoms: fandomRefs,
+      pairing: s.pairing,
+      words: s.words,
+      chapters: s.chapters,
+      reading_status: s.reading,
+      fic_status: s.status,
+      site: s.site,
+      review_count: 0,
+      added_at: new Date(Date.UTC(2026, 9, 1 + (id % 80))).toISOString(),
+      cover,
+      removed: s.removed ?? false,
+    };
+    const detail: FicDetail = {
+      ...summary,
+      summary:
+        id % 7 === 0
+          ? null
+          : 'Two rival keepers are ordered to share one lighthouse for the winter. One wants the job, the other wants whatever the last keeper hid there.',
+      source_url: s.site === 'ao3' ? `https://archiveofourown.org/works/${10000000 + id}` : s.site === 'ffnet' ? `https://www.fanfiction.net/s/${14000000 + id}` : null,
+      rating: 'Teen',
+      language: 'English',
+      characters: s.pairing ? s.pairing.split(' / ') : [],
+      tags: ['Slow burn', 'Invented setting'],
+      published: 'Oct 3, 2026',
+      updated: 'Nov 14, 2026',
+      chapter_list: chapterList,
+      cut_count: passages.filter((p) => p.state === 'cut').length,
+      translation_count: passages.filter((p) => p.state === 'kept').length,
+      problems: id % 11 === 0 ? ['Chapter 4 has two headings with the same name.'] : [],
+    };
+    return { summary, detail, passages };
+  });
+}
+
+// Review items: six unsure parts, invented text, some with a guess and some without.
+const REVIEW_SEED: { fic: number; chapter: string; position: PassageItem['position']; text: string; kind: string; guess: Decision | null; before: string | null; after: string | null }[] = [
+  { fic: 1, chapter: 'Chapter 9', position: 'start', text: 'Previously: Ines found the ledger under the stairs, and Marlow lied about who put it there.', kind: 'Recap', guess: 'cut', before: 'The stairs creaked under her weight, which was the first honest sound in the house since Tuesday.', after: 'Marlow said nothing for a long time, then asked for tea.' },
+  { fic: 9, chapter: 'Chapter 22', position: 'end', text: 'I wrote this one at four in the morning and I am not sorry.', kind: "Author's note", guess: 'cut', before: 'The last of the ferries left the harbour without them, and the rope went slack.', after: null },
+  { fic: 4, chapter: 'Chapter 31', position: 'start', text: 'To whoever finds this: the north gate was already open when we arrived.', kind: 'Letter in the story', guess: null, before: null, after: 'Nobody in the garrison would say who had left it that way.' },
+  { fic: 3, chapter: 'Chapter 3', position: 'start', text: 'Three weeks later. Thank you all for waiting.', kind: 'Time skip', guess: 'cut', before: 'The fever broke on the ninth night, and Wren slept through until noon.', after: 'The orchard had flowered in the meantime, which nobody had expected.' },
+  { fic: 11, chapter: 'Chapter 18', position: 'end', text: 'And that was the last good day any of them had.', kind: 'Narration after a divider', guess: 'keep', before: 'They walked back along the wall without speaking, the bell sounding behind them.', after: null },
+  { fic: 5, chapter: 'Chapter 6', position: 'end', text: '"Bonne nuit, mon capitaine" means "Good night, my captain."', kind: 'Translation', guess: 'keep', before: 'Sol said it to the empty deck, quietly, the way she said most things.', after: null },
+];
+
+function reviewItems(store: Stored[]): PassageItem[] {
+  return REVIEW_SEED.map((r, i) => {
+    const fic = store[r.fic - 1];
+    return {
+      id: `r${i}`,
+      fic_id: fic.summary.id,
+      fic_title: fic.summary.title,
+      chapter: r.chapter,
+      position: r.position,
+      text: r.text,
+      kind: r.kind,
+      why: WHY_BY_KIND[r.kind]?.[0] ?? ['Could be the author talking, or part of the story'],
+      guess: r.guess,
+      state: 'review',
+      answered: false,
+      before: r.before,
+      after: r.after,
+    };
+  });
+}
+
+// The mock library. Each call to createMockBackend starts fresh, so tests do not share state.
+export function createMockBackend(): Backend {
+  const store = buildStore(emptyLibrary() ? [] : fixtureSeeds());
+  let fandoms: Fandom[] = FANDOMS.map((f) => ({ ...f }));
+  const review = emptyLibrary() ? [] : reviewItems(store);
+  const listeners = new Set<() => void>();
+  const importListeners = new Set<(p: ImportProgress) => void>();
+  const undo: { key: string; prev: PassageItem; ficId: number }[][] = [];
+  let nextJob = 1;
+  const cancelled = new Set<number>();
+  const newerCopies = new Map<string, { fic_id: number; new_chapters: number }>();
+
+  // Passages for one fic: the stored cuts plus review items already answered.
+  const passagesOf = (ficId: number): PassageItem[] => [
+    ...byId(ficId).passages,
+    ...review.filter((r) => r.fic_id === ficId && r.state !== 'review'),
+  ];
+
+  const byId = (id: number): Stored => {
+    const s = store.find((x) => x.summary.id === id);
+    if (!s) throw new Error('That fic is not in the library any more.');
+    return s;
+  };
+
+  const recount = () => {
+    for (const s of store) {
+      const id = s.summary.id;
+      const pending = review.filter((r) => r.fic_id === id && r.state === 'review').length;
+      const all = passagesOf(id);
+      s.summary.review_count = pending;
+      s.detail.review_count = pending;
+      s.detail.cut_count = all.filter((p) => p.state === 'cut').length;
+      s.detail.translation_count = all.filter((p) => p.state === 'kept').length;
+    }
+  };
+
+  // Fandom and detail values are recomputed from the store, so a rename or a removal shows everywhere.
+  const fandomRows = (): FandomRow[] =>
+    fandoms.map((f) => ({ ...f, fics: store.filter((s) => !s.summary.removed && s.summary.fandoms.some((x) => x.id === f.id)).length }));
+
+  const syncFandomRefs = () => {
+    for (const s of store) {
+      s.summary.fandoms = s.summary.fandoms.map((x) => {
+        const f = fandoms.find((ff) => ff.id === x.id);
+        return f ? { id: f.id, name: f.name, colour: f.colour } : x;
+      });
+      s.detail.fandoms = s.summary.fandoms;
+    }
+  };
+
+  const emitLibrary = () => {
+    recount();
+    for (const cb of listeners) cb();
+  };
+
+  // Records the previous state of each item so undo can put it back.
+  const snapshot = (items: ItemRef[]): { key: string; prev: PassageItem; ficId: number }[] => {
+    const out: { key: string; prev: PassageItem; ficId: number }[] = [];
+    for (const ref of items) {
+      const r = review.find((x) => x.fic_id === ref.fic_id && x.id === ref.id);
+      const p = r ?? byId(ref.fic_id).passages.find((x) => x.id === ref.id);
+      if (p) out.push({ key: `${ref.fic_id}:${ref.id}`, prev: { ...p }, ficId: ref.fic_id });
+    }
+    return out;
+  };
+
+  const setState = (ref: ItemRef, decision: Decision) => {
+    const state = decision === 'cut' ? 'cut' : 'kept';
+    const ridx = review.findIndex((r) => r.fic_id === ref.fic_id && r.id === ref.id);
+    if (ridx >= 0) {
+      review[ridx] = { ...review[ridx], state, answered: true };
+      return;
+    }
+    const s = byId(ref.fic_id);
+    const pidx = s.passages.findIndex((p) => p.id === ref.id);
+    if (pidx >= 0) s.passages[pidx] = { ...s.passages[pidx], state };
+  };
+
+  return {
+    async listFics() {
+      recount();
+      return store.map((s) => ({ ...s.summary, fandoms: [...s.summary.fandoms] }));
+    },
+    async getFic(id) {
+      recount();
+      const s = byId(id);
+      return { ...s.detail, fandoms: [...s.detail.fandoms], chapter_list: [...s.detail.chapter_list] };
+    },
+    async updateFic(id, patch: FicPatch) {
+      const s = byId(id);
+      if (patch.title !== undefined) s.summary.title = s.detail.title = patch.title;
+      if (patch.author !== undefined) s.summary.author = s.detail.author = patch.author;
+      if (patch.pairing !== undefined) s.summary.pairing = s.detail.pairing = patch.pairing;
+      if (patch.reading_status !== undefined) s.summary.reading_status = s.detail.reading_status = patch.reading_status;
+      if (patch.fic_status !== undefined) s.summary.fic_status = s.detail.fic_status = patch.fic_status;
+      if (patch.summary !== undefined) s.detail.summary = patch.summary;
+      if (patch.fandoms !== undefined) {
+        const refs = patch.fandoms
+          .map((name) => fandoms.find((f) => f.name.toLowerCase() === name.toLowerCase()))
+          .filter((f): f is Fandom => Boolean(f))
+          .map(({ id: fid, name, colour }) => ({ id: fid, name, colour }));
+        s.summary.fandoms = s.detail.fandoms = refs;
+      }
+      emitLibrary();
+      return this.getFic(id);
+    },
+    async setReadingStatus(ids, status) {
+      for (const id of ids) {
+        byId(id).summary.reading_status = status;
+        byId(id).detail.reading_status = status;
+      }
+      emitLibrary();
+    },
+    async removeFic(id) {
+      byId(id).summary.removed = true;
+      byId(id).detail.removed = true;
+      emitLibrary();
+    },
+    async putBackFic(id) {
+      byId(id).summary.removed = false;
+      byId(id).detail.removed = false;
+      emitLibrary();
+    },
+    async listReview(ficId) {
+      return review.filter((r) => r.state === 'review' && (ficId === undefined || r.fic_id === ficId)).map((r) => ({ ...r }));
+    },
+    async listCuts(ficId) {
+      return passagesOf(ficId).map((p) => ({ ...p }));
+    },
+    async answer(items, decision) {
+      const batch = snapshot(items);
+      for (const ref of items) setState(ref, decision);
+      if (batch.length) undo.push(batch);
+      emitLibrary();
+    },
+    async acceptGuesses(items) {
+      // Each item takes its own guess. An item with no guess is left for a person to decide.
+      const decided = items
+        .map((ref) => ({ ref, guess: review.find((x) => x.fic_id === ref.fic_id && x.id === ref.id)?.guess ?? null }))
+        .filter((d): d is { ref: ItemRef; guess: Decision } => d.guess !== null);
+      const batch = snapshot(decided.map((d) => d.ref));
+      for (const d of decided) setState(d.ref, d.guess);
+      if (batch.length) undo.push(batch);
+      emitLibrary();
+    },
+    async undoLastAnswer() {
+      const batch = undo.pop();
+      if (!batch) return false;
+      for (const entry of batch) {
+        const ridx = review.findIndex((r) => `${r.fic_id}:${r.id}` === entry.key);
+        if (ridx >= 0) {
+          review[ridx] = entry.prev;
+        } else {
+          const s = byId(entry.ficId);
+          const pidx = s.passages.findIndex((p) => `${entry.ficId}:${p.id}` === entry.key);
+          if (pidx >= 0) s.passages[pidx] = entry.prev;
+        }
+      }
+      emitLibrary();
+      return true;
+    },
+    async listFandoms() {
+      return fandomRows();
+    },
+    async setFandomColour(id, colour) {
+      const f = fandoms.find((x) => x.id === id);
+      if (!f) throw new Error('That fandom is not in the library any more.');
+      f.colour = colour;
+      syncFandomRefs();
+      emitLibrary();
+    },
+    async renameFandom(id, name) {
+      const clean = name.trim();
+      const existing = fandoms.find((x) => x.id !== id && x.name.toLowerCase() === clean.toLowerCase());
+      if (existing) {
+        // Merge: every fic that had this fandom now has the existing one, and the old row goes.
+        for (const s of store) {
+          s.summary.fandoms = s.summary.fandoms.map((x) => (x.id === id ? { id: existing.id, name: existing.name, colour: existing.colour } : x));
+          s.summary.fandoms = s.summary.fandoms.filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i);
+        }
+        fandoms = fandoms.filter((x) => x.id !== id);
+      } else {
+        const f = fandoms.find((x) => x.id === id);
+        if (!f) throw new Error('That fandom is not in the library any more.');
+        f.name = clean;
+        syncFandomRefs();
+      }
+      emitLibrary();
+      return fandomRows();
+    },
+    async importPaths(paths) {
+      const job = nextJob++;
+      const total = paths.length;
+      const results: ImportOutcome[] = [];
+      // Every outcome kind appears in a run, so the summary can be checked against each one.
+      const kinds: ImportOutcome['kind'][] = ['added', 'added', 'already_here', 'pdf', 'newer_copy', 'failed', 'added'];
+      let done = 0;
+      const emit = (current: string | null, finished: boolean) => {
+        const p: ImportProgress = { job, done, total, current, finished, results: [...results] };
+        for (const cb of importListeners) cb(p);
+      };
+      const step = () => {
+        if (cancelled.has(job)) {
+          emit(null, true);
+          emitLibrary();
+          return;
+        }
+        if (done >= total) {
+          emit(null, true);
+          emitLibrary();
+          return;
+        }
+        const name = paths[done];
+        const kind = kinds[done % kinds.length];
+        const fic = store[(done * 3) % store.length];
+        let outcome: ImportOutcome;
+        if (kind === 'added') {
+          outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title, cut: 2 + (done % 4), review: done % 3 };
+        } else if (kind === 'already_here') {
+          outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title };
+        } else if (kind === 'newer_copy') {
+          const token = `token-${job}-${done}`;
+          newerCopies.set(token, { fic_id: fic.summary.id, new_chapters: fic.summary.chapters + 2 });
+          outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title, token, old_chapters: fic.summary.chapters, new_chapters: fic.summary.chapters + 2 };
+        } else if (kind === 'pdf') {
+          outcome = { kind, name };
+        } else {
+          outcome = { kind: 'failed', name, reason: 'This file could not be read. It may be damaged or not an EPUB.' };
+        }
+        results.push(outcome);
+        done += 1;
+        emit(done < total ? paths[done] : null, false);
+        setTimeout(step, 180);
+      };
+      setTimeout(step, 120);
+      return job;
+    },
+    async cancelImport(job) {
+      cancelled.add(job);
+    },
+    async useNewerCopy(token) {
+      const c = newerCopies.get(token);
+      if (!c) throw new Error('That copy is no longer waiting. Add the file again.');
+      const s = byId(c.fic_id);
+      s.summary.chapters = s.detail.chapters = c.new_chapters;
+      newerCopies.delete(token);
+      emitLibrary();
+    },
+    async discardNewerCopy(token) {
+      newerCopies.delete(token);
+    },
+    async exportFic(id) {
+      byId(id);
+    },
+    async openFic(id) {
+      byId(id);
+    },
+    async openSource(id) {
+      const s = byId(id);
+      if (!s.detail.source_url) throw new Error('This fic has no web page saved.');
+    },
+    async libraryInfo(): Promise<LibraryInfo> {
+      return { folder: 'Sample library folder', fics: store.filter((s) => !s.summary.removed).length, version: '0.1.0' };
+    },
+    async onImportProgress(cb) {
+      importListeners.add(cb);
+      return () => {
+        importListeners.delete(cb);
+      };
+    },
+    async onLibraryChanged(cb) {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+    async pickFiles() {
+      return Array.from({ length: 12 }, (_, i) => `Sample file ${String(i + 1).padStart(2, '0')}.epub`);
+    },
+    async pickFolder() {
+      return ['Sample library folder'];
+    },
+    async pickSavePath(suggestedName) {
+      return suggestedName;
+    },
+    async onFileDrop() {
+      // The browser drop comes from the window's own drag events in the Add fics sheet, not from this backend.
+      return () => {};
+    },
+    assetUrl: (path) => path,
+  };
+}
+
+export const MOCK_FANDOMS = FANDOMS;

@@ -1,0 +1,203 @@
+//! Reads from the database: rows, fandoms, stored reports and saved answers.
+
+use crate::error::Result;
+use crate::files::Layout;
+use crate::types::{FandomRef, FicStatus, FicSummary, ReadingStatus, Site};
+use archive_core::report::Report;
+use archive_core::{Answers, Decision as CoreDecision};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+
+/// The report kept for a book, with the story words of each chapter.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredReport {
+    pub report: Report,
+    pub chapter_words: BTreeMap<String, i64>,
+}
+
+/// One row of `fics`, as stored.
+#[derive(Debug, Clone)]
+pub struct FicRow {
+    pub id: i64,
+    pub site: Site,
+    pub seed: String,
+    pub title: String,
+    pub author: String,
+    pub pairing: Option<String>,
+    pub words: i64,
+    pub chapters: i64,
+    pub reading_status: ReadingStatus,
+    pub fic_status: FicStatus,
+    pub summary: Option<String>,
+    pub source_url: Option<String>,
+    pub rating: Option<String>,
+    pub language: Option<String>,
+    pub characters: Vec<String>,
+    pub tags: Vec<String>,
+    pub published: Option<String>,
+    pub updated: Option<String>,
+    pub added_at: String,
+    pub removed: bool,
+    pub cover_version: String,
+    pub review_count: i64,
+    pub cut_count: i64,
+    pub translation_count: i64,
+}
+
+const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count";
+
+fn row_to_fic(r: &Row<'_>) -> rusqlite::Result<FicRow> {
+    let json_list = |s: String| -> Vec<String> { serde_json::from_str(&s).unwrap_or_default() };
+    Ok(FicRow {
+        id: r.get(0)?,
+        site: Site::parse(&r.get::<_, String>(1)?),
+        seed: r.get(3)?,
+        title: r.get(4)?,
+        author: r.get(5)?,
+        pairing: r.get(6)?,
+        words: r.get(7)?,
+        chapters: r.get(8)?,
+        reading_status: ReadingStatus::parse(&r.get::<_, String>(9)?)
+            .unwrap_or(ReadingStatus::ToRead),
+        fic_status: FicStatus::parse(&r.get::<_, String>(10)?).unwrap_or(FicStatus::Unknown),
+        summary: r.get(11)?,
+        source_url: r.get(12)?,
+        rating: r.get(13)?,
+        language: r.get(14)?,
+        characters: json_list(r.get(15)?),
+        tags: json_list(r.get(16)?),
+        published: r.get(17)?,
+        updated: r.get(18)?,
+        added_at: r.get(19)?,
+        removed: r.get::<_, i64>(20)? != 0,
+        cover_version: r.get(21)?,
+        review_count: r.get(22)?,
+        cut_count: r.get(23)?,
+        translation_count: r.get(24)?,
+    })
+}
+
+pub fn fic(conn: &Connection, id: i64) -> Result<Option<FicRow>> {
+    let sql = format!("SELECT {FIC_COLUMNS} FROM fics WHERE id = ?1");
+    Ok(conn.query_row(&sql, params![id], row_to_fic).optional()?)
+}
+
+pub fn all_fics(conn: &Connection) -> Result<Vec<FicRow>> {
+    let sql = format!("SELECT {FIC_COLUMNS} FROM fics ORDER BY added_at, id");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], row_to_fic)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn fandoms_of(conn: &Connection, fic_id: i64) -> Result<Vec<FandomRef>> {
+    let mut stmt = conn.prepare(
+        "SELECT f.id, f.name, f.colour FROM fic_fandoms ff JOIN fandoms f ON f.id = ff.fandom_id WHERE ff.fic_id = ?1 ORDER BY ff.position",
+    )?;
+    let rows = stmt.query_map(params![fic_id], |r| {
+        Ok(FandomRef {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            colour: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn summary(layout: &Layout, conn: &Connection, row: &FicRow) -> Result<FicSummary> {
+    let cover = layout
+        .cover(row.id, &row.cover_version, true)
+        .to_string_lossy()
+        .into_owned();
+    Ok(FicSummary {
+        id: row.id,
+        title: row.title.clone(),
+        author: row.author.clone(),
+        fandoms: fandoms_of(conn, row.id)?,
+        pairing: row.pairing.clone(),
+        words: row.words,
+        chapters: row.chapters,
+        reading_status: row.reading_status,
+        fic_status: row.fic_status,
+        site: row.site,
+        review_count: row.review_count,
+        added_at: row.added_at.clone(),
+        cover,
+        removed: row.removed,
+    })
+}
+
+pub fn report(conn: &Connection, fic_id: i64) -> Result<Option<StoredReport>> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT json FROM reports WHERE fic_id = ?1",
+            params![fic_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(match json {
+        Some(j) => serde_json::from_str(&j).ok(),
+        None => None,
+    })
+}
+
+/// The current original's sha256 for a book.
+pub fn current_sha(conn: &Connection, fic_id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT sha256 FROM originals WHERE fic_id = ?1 AND current = 1",
+            params![fic_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Saved answers for one book. The latest batch wins for each key.
+pub fn answers(conn: &Connection, fic_id: i64) -> Result<Answers> {
+    let mut stmt =
+        conn.prepare("SELECT key, decision FROM answers WHERE fic_id = ?1 ORDER BY batch, id")?;
+    let rows = stmt.query_map(params![fic_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut out = Answers::default();
+    for row in rows {
+        let (key, decision) = row?;
+        let d = if decision == "cut" {
+            CoreDecision::Cut
+        } else {
+            CoreDecision::Keep
+        };
+        out.0.insert(key, d);
+    }
+    Ok(out)
+}
+
+pub fn answered_keys(conn: &Connection, fic_id: i64) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT DISTINCT key FROM answers WHERE fic_id = ?1")?;
+    let rows = stmt.query_map(params![fic_id], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
+}
+
+pub fn edited_fields(conn: &Connection, fic_id: i64) -> Result<HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT field FROM edits WHERE fic_id = ?1")?;
+    let rows = stmt.query_map(params![fic_id], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
+}
+
+/// Canonical name and colour of a fandom, found without regard to case.
+pub fn fandom_by_name(conn: &Connection, name: &str) -> Result<Option<(String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT name, colour FROM fandoms WHERE name = ?1 COLLATE NOCASE",
+            params![name],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Colours in use, so a new fandom can get one that stands apart.
+pub fn fandom_colours(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT colour FROM fandoms")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}

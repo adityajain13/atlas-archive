@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "The main window only. Commands it may call; file dialogs and opening files run in Rust.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:default",
+    "allow-list-fics",
+    "allow-get-fic",
+    "allow-update-fic",
+    "allow-set-reading-status",
+    "allow-remove-fic",
+    "allow-put-back-fic",
+    "allow-list-review",
+    "allow-list-cuts",
+    "allow-answer",
+    "allow-accept-guesses",
+    "allow-undo-last-answer",
+    "allow-list-fandoms",
+    "allow-set-fandom-colour",
+    "allow-rename-fandom",
+    "allow-import-paths",
+    "allow-cancel-import",
+    "allow-use-newer-copy",
+    "allow-discard-newer-copy",
+    "allow-export-fic",
+    "allow-open-fic",
+    "allow-open-source",
+    "allow-library-info",
+    "allow-pick-import-paths",
+    "allow-pick-export-path"
+  ]
+}

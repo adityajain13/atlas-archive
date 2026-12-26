@@ -1,0 +1,31 @@
+fn main() {
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "list_fics",
+            "get_fic",
+            "update_fic",
+            "set_reading_status",
+            "remove_fic",
+            "put_back_fic",
+            "list_review",
+            "list_cuts",
+            "answer",
+            "accept_guesses",
+            "undo_last_answer",
+            "list_fandoms",
+            "set_fandom_colour",
+            "rename_fandom",
+            "import_paths",
+            "cancel_import",
+            "use_newer_copy",
+            "discard_newer_copy",
+            "export_fic",
+            "open_fic",
+            "open_source",
+            "library_info",
+            "pick_import_paths",
+            "pick_export_path",
+        ]),
+    ))
+    .expect("failed to run the Tauri build script");
+}

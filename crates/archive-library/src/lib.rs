@@ -1,0 +1,280 @@
+//! The Atlas Archive library: one folder holding the database, the original and
+//! clean EPUBs, and the covers. No Tauri and no network. Compiles for desktop and
+//! (later) Android.
+//!
+//! Locking: `work` serialises every change to the library. `db` is held only for
+//! short reads and commits, so long work (cleaning, rendering, reading files)
+//! never blocks reads from the UI.
+
+mod build;
+mod colour;
+mod cover;
+mod edit;
+mod error;
+mod files;
+mod import;
+mod rebuild;
+mod review;
+mod schema;
+mod source;
+mod store;
+pub mod types;
+
+use files::Layout;
+use rusqlite::Connection;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+pub use error::{Error, Result};
+pub use types::*;
+
+/// Atlas Archive's own cleaner version, reported by `library_info`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct Library {
+    pub(crate) layout: Layout,
+    pub(crate) db: Mutex<Connection>,
+    pub(crate) work: Mutex<()>,
+}
+
+impl Library {
+    /// Opens (or creates) the library in `folder`. Any clean EPUB or cover that is
+    /// missing is rebuilt from its original, and stray temp files are removed.
+    pub fn open(folder: impl AsRef<Path>) -> Result<Library> {
+        let layout = Layout {
+            root: folder.as_ref().to_path_buf(),
+        };
+        layout.create_dirs().map_err(|e| {
+            Error::Open(format!(
+                "{} could not be created: {e}",
+                layout.root.display()
+            ))
+        })?;
+        let conn = schema::open(&layout.db())?;
+        let lib = Library {
+            layout,
+            db: Mutex::new(conn),
+            work: Mutex::new(()),
+        };
+        files::sweep_temp(&[
+            lib.layout.root.clone(),
+            lib.layout.root.join("originals"),
+            lib.layout.root.join("clean"),
+            lib.layout.covers_dir(),
+        ]);
+        lib.repair()?;
+        Ok(lib)
+    }
+
+    pub(crate) fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn repair(&self) -> Result<()> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let rows = {
+            let conn = self.conn();
+            store::all_fics(&conn)?
+        };
+        let mut keep: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+        for row in &rows {
+            let big = self.layout.cover(row.id, &row.cover_version, false);
+            let small = self.layout.cover(row.id, &row.cover_version, true);
+            keep.insert(big.clone());
+            keep.insert(small.clone());
+            let missing = row.cover_version.is_empty()
+                || !big.exists()
+                || !small.exists()
+                || !self.layout.clean(row.id).exists();
+            if missing {
+                // A book whose original is gone cannot be rebuilt; it stays as it is.
+                let _ = self.rebuild_locked(row.id, None);
+            }
+        }
+        // Covers from versions no book uses any more, left by an interrupted change.
+        if let Ok(rd) = fs::read_dir(self.layout.covers_dir()) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                let current = self.current_cover_paths(&rows);
+                if !current.contains(&p)
+                    && !keep.contains(&p)
+                    && p.extension().is_some_and(|e| e == "png")
+                {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn current_cover_paths(&self, rows: &[store::FicRow]) -> std::collections::HashSet<PathBuf> {
+        let mut out = std::collections::HashSet::new();
+        for row in rows {
+            out.insert(self.layout.cover(row.id, &row.cover_version, false));
+            out.insert(self.layout.cover(row.id, &row.cover_version, true));
+        }
+        out
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.layout.root
+    }
+
+    pub fn library_info(&self) -> Result<LibraryInfo> {
+        let conn = self.conn();
+        let fics: i64 = conn.query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))?;
+        Ok(LibraryInfo {
+            folder: self.layout.root.to_string_lossy().into_owned(),
+            fics,
+            version: VERSION.to_string(),
+        })
+    }
+
+    pub fn list_fics(&self) -> Result<Vec<FicSummary>> {
+        let conn = self.conn();
+        let rows = store::all_fics(&conn)?;
+        rows.iter()
+            .map(|r| store::summary(&self.layout, &conn, r))
+            .collect()
+    }
+
+    pub fn get_fic(&self, id: i64) -> Result<FicDetail> {
+        let conn = self.conn();
+        let row = store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
+        let summary = store::summary(&self.layout, &conn, &row)?;
+        let stored = store::report(&conn, id)?;
+        let mut chapter_list = Vec::new();
+        let mut problems = Vec::new();
+        if let Some(s) = &stored {
+            problems = s.report.problems.clone();
+            for ch in s.report.chapters.iter().filter(|c| !c.dropped) {
+                let Some(words) = s.chapter_words.get(&ch.path).copied() else {
+                    continue;
+                };
+                let items: Vec<_> = s
+                    .report
+                    .items
+                    .iter()
+                    .filter(|i| i.chapter_index == ch.index)
+                    .collect();
+                chapter_list.push(ChapterRow {
+                    index: chapter_list.len() as i64 + 1,
+                    title: source::chapter_label(&ch.title),
+                    words,
+                    cuts: items
+                        .iter()
+                        .filter(|i| {
+                            i.outcome == archive_core::report::Outcome::Cut
+                                && !matches!(
+                                    i.category,
+                                    archive_core::report::Category::InfoPage
+                                        | archive_core::report::Category::ChapterLabel
+                                )
+                        })
+                        .count() as i64,
+                    reviews: items
+                        .iter()
+                        .filter(|i| i.outcome == archive_core::report::Outcome::Review)
+                        .count() as i64,
+                });
+            }
+        }
+        Ok(FicDetail {
+            fic: summary,
+            summary: row.summary.clone(),
+            source_url: row.source_url.clone(),
+            rating: row.rating.clone(),
+            language: row.language.clone(),
+            characters: row.characters.clone(),
+            tags: row.tags.clone(),
+            published: row.published.clone(),
+            updated: row.updated.clone(),
+            chapter_list,
+            cut_count: row.cut_count,
+            translation_count: row.translation_count,
+            problems,
+        })
+    }
+
+    pub fn list_fandoms(&self) -> Result<Vec<FandomRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT f.id, f.name, f.colour, COUNT(ff.fic_id) FROM fandoms f LEFT JOIN fic_fandoms ff ON ff.fandom_id = f.id GROUP BY f.id ORDER BY f.name COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(FandomRow {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                colour: r.get(2)?,
+                fics: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Path of the clean EPUB, for opening in the system's default app.
+    pub fn clean_path(&self, id: i64) -> Result<PathBuf> {
+        let conn = self.conn();
+        store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
+        let p = self.layout.clean(id);
+        if !p.exists() {
+            return Err(Error::Io("the clean copy of this book is missing".into()));
+        }
+        Ok(p)
+    }
+
+    /// Puts a copy of the clean EPUB in the `open` folder under a readable name and
+    /// returns it. The reading app holds that copy, never the library's own file.
+    pub fn reading_copy(&self, id: i64) -> Result<PathBuf> {
+        let bytes = fs::read(self.clean_path(id)?)?;
+        let (title, author) = {
+            let conn = self.conn();
+            let row = store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
+            (row.title, row.author)
+        };
+        let dir = self.layout.root.join("open");
+        let name = files::safe_name(&format!("{title} - {author}"));
+        for n in 1..=20 {
+            let file = if n == 1 {
+                format!("{name}.epub")
+            } else {
+                format!("{name} ({n}).epub")
+            };
+            let p = dir.join(file);
+            // Same book as last time: use it, even if an app has it open.
+            if fs::read(&p).is_ok_and(|old| old == bytes) {
+                return Ok(p);
+            }
+            if files::write_atomic(&p, &bytes).is_ok() {
+                return Ok(p);
+            }
+        }
+        Err(Error::Io("the book could not be made ready to open".into()))
+    }
+
+    /// The web page a book came from, only when it is an https link on one of the two sites.
+    pub fn source_url(&self, id: i64) -> Result<Option<String>> {
+        let conn = self.conn();
+        let row = store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
+        Ok(row.source_url.filter(|u| source::is_allowed_source(u)))
+    }
+
+    /// Copies the clean EPUB to `dest`.
+    pub fn export_fic(&self, id: i64, dest: impl AsRef<Path>) -> Result<()> {
+        let src = self.clean_path(id)?;
+        let bytes = fs::read(src)?;
+        files::write_atomic(dest.as_ref(), &bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Library>();
+    }
+}

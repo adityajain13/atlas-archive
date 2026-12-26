@@ -1,0 +1,254 @@
+//! Rebuilds everything derived from one book: the clean EPUB, the report, the
+//! metadata and the cover. Every change to a book goes through here, so answers,
+//! edits and re-imports all end in the same state.
+//!
+//! Locking: the caller holds the work lock. The database lock is held only for
+//! the short reads and the final commit, never while cleaning or rendering.
+
+use crate::build::{self, ExportMeta, Prepared};
+use crate::colour;
+use crate::cover::{self, CoverInput};
+use crate::error::{Error, Result};
+use crate::files::{remove_if_there, write_atomic, Layout};
+use crate::store::{self, FicRow, StoredReport};
+use crate::Library;
+use archive_core::report::Outcome;
+use archive_core::Options;
+use rusqlite::params;
+use std::collections::HashSet;
+use std::fs;
+
+/// What a rebuild needs from the database, read in one short lock.
+pub(crate) struct Snapshot {
+    pub row: FicRow,
+    pub sha: Option<String>,
+    pub answers: archive_core::Answers,
+    pub options: Options,
+    pub edits: HashSet<String>,
+    pub fandom_names: Vec<String>,
+}
+
+pub(crate) fn snapshot(conn: &rusqlite::Connection, id: i64) -> Result<Snapshot> {
+    let row = store::fic(conn, id)?.ok_or(Error::NoFic(id))?;
+    let options = store::report(conn, id)?
+        .map(|s| s.report.options)
+        .unwrap_or_default();
+    let fandom_names = store::fandoms_of(conn, id)?
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    Ok(Snapshot {
+        sha: store::current_sha(conn, id)?,
+        answers: store::answers(conn, id)?,
+        options,
+        edits: store::edited_fields(conn, id)?,
+        fandom_names,
+        row,
+    })
+}
+
+impl Library {
+    /// Rebuilds one book from its original. `pre` skips the clean step when the
+    /// caller has just done it (a new import).
+    pub(crate) fn rebuild_locked(&self, id: i64, pre: Option<Prepared>) -> Result<()> {
+        let layout: Layout = self.layout.clone();
+        let snap = {
+            let conn = self.conn();
+            snapshot(&conn, id)?
+        };
+        let prepared = match pre {
+            Some(p) => p,
+            None => {
+                let sha = snap.sha.clone().ok_or_else(|| {
+                    Error::Invalid(
+                        "The original copy of this book is missing from the library.".into(),
+                    )
+                })?;
+                let bytes = fs::read(layout.original(&sha))?;
+                build::prepare(&bytes, &snap.options, &snap.answers)?
+            }
+        };
+
+        // Values a person has changed stay; everything else follows the book.
+        let edits = &snap.edits;
+        let title = if edits.contains("title") {
+            snap.row.title.clone()
+        } else {
+            prepared.title.clone()
+        };
+        let author = if edits.contains("author") {
+            snap.row.author.clone()
+        } else {
+            prepared.author.clone()
+        };
+        let pairing = if edits.contains("pairing") {
+            snap.row.pairing.clone()
+        } else {
+            prepared.pairing.clone()
+        };
+        let summary = if edits.contains("summary") {
+            snap.row.summary.clone()
+        } else {
+            prepared.summary.clone()
+        };
+        let fic_status = if edits.contains("fic_status") {
+            snap.row.fic_status
+        } else {
+            prepared.fic_status
+        };
+        let fandom_names: Vec<String> = if edits.contains("fandoms") {
+            snap.fandom_names.clone()
+        } else if prepared.fandom_names.is_empty() {
+            vec!["No fandom yet".to_string()]
+        } else {
+            prepared.fandom_names.clone()
+        };
+
+        // Colours: an existing fandom keeps its stored name and colour.
+        let mut fandoms: Vec<(String, String)> = Vec::new();
+        {
+            let conn = self.conn();
+            for name in &fandom_names {
+                let found = store::fandom_by_name(&conn, name)?;
+                fandoms.push(match found {
+                    Some((n, c)) => (n, c),
+                    None => {
+                        let mut used = store::fandom_colours(&conn)?;
+                        used.extend(fandoms.iter().map(|(_, c)| c.clone()));
+                        (name.clone(), colour::pick_for(name, &used).to_string())
+                    }
+                });
+            }
+        }
+        let input = CoverInput {
+            fandoms: fandoms.clone(),
+            title: title.clone(),
+            author: author.clone(),
+            words: prepared.words,
+            seed: snap.row.seed.clone(),
+        };
+        let version = cover::version(&input);
+        let big_path = layout.cover(id, &version, false);
+        let small_path = layout.cover(id, &version, true);
+        let need_render =
+            version != snap.row.cover_version || !big_path.exists() || !small_path.exists();
+        let (big, small) = if need_render {
+            let (b, s) = cover::render_pair(&input)?;
+            (Some(b), Some(s))
+        } else {
+            (None, None)
+        };
+        let big_bytes = match &big {
+            Some(b) => b.clone(),
+            None => fs::read(&big_path)?,
+        };
+
+        let export_meta = ExportMeta {
+            title: title.clone(),
+            author: author.clone(),
+            fandoms: fandoms.iter().map(|(n, _)| n.clone()).collect(),
+            source_url: prepared.identity.source_url.clone(),
+        };
+        let clean_out = build::export(&prepared.clean, &export_meta, &big_bytes)?;
+
+        let report = &prepared.report;
+        let review_count = report.count(Outcome::Review) as i64;
+        let cut_count = build::note_cut_count(report);
+        let translation_count = report
+            .items
+            .iter()
+            .filter(|i| {
+                i.outcome == Outcome::Keep
+                    && i.category == archive_core::report::Category::Translation
+            })
+            .count() as i64;
+        let stored = StoredReport {
+            report: prepared.report.clone(),
+            chapter_words: prepared.chapter_words.clone(),
+        };
+        let json = serde_json::to_string(&stored)?;
+
+        // The old clean copy goes first. If anything below is interrupted, the missing
+        // file is what tells the next start to build it again, so it is never out of date.
+        remove_if_there(&layout.clean(id))?;
+
+        // Database: one transaction for every row that changes.
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let mut fandom_ids: Vec<i64> = Vec::new();
+            for (name, colour_hex) in &fandoms {
+                let existing: Option<i64> = tx
+                    .query_row(
+                        "SELECT id FROM fandoms WHERE name = ?1 COLLATE NOCASE",
+                        params![name],
+                        |r| r.get(0),
+                    )
+                    .ok();
+                let fid = match existing {
+                    Some(f) => f,
+                    None => {
+                        tx.execute(
+                            "INSERT INTO fandoms (name, colour, colour_set_by_user) VALUES (?1, ?2, 0)",
+                            params![name, colour_hex],
+                        )?;
+                        tx.last_insert_rowid()
+                    }
+                };
+                fandom_ids.push(fid);
+            }
+            tx.execute("DELETE FROM fic_fandoms WHERE fic_id = ?1", params![id])?;
+            for (pos, fid) in fandom_ids.iter().enumerate() {
+                // A fandom listed twice would break the key; the first position wins.
+                tx.execute(
+                    "INSERT OR IGNORE INTO fic_fandoms (fic_id, fandom_id, position) VALUES (?1, ?2, ?3)",
+                    params![id, fid, pos as i64],
+                )?;
+            }
+            let version_now = version.clone();
+            tx.execute(
+                "UPDATE fics SET title = ?2, author = ?3, pairing = ?4, words = ?5, chapters = ?6, fic_status = ?7, summary = ?8, source_url = ?9, rating = ?10, language = ?11, characters = ?12, tags = ?13, published = ?14, updated = ?15, cover_version = ?16, review_count = ?17, cut_count = ?18, translation_count = ?19 WHERE id = ?1",
+                params![
+                    id,
+                    title,
+                    author,
+                    pairing,
+                    prepared.words,
+                    prepared.chapters,
+                    fic_status.as_str(),
+                    summary,
+                    prepared.identity.source_url,
+                    prepared.rating,
+                    prepared.language,
+                    serde_json::to_string(&prepared.characters)?,
+                    serde_json::to_string(&prepared.tags)?,
+                    prepared.published,
+                    prepared.updated,
+                    version_now,
+                    review_count,
+                    cut_count,
+                    translation_count,
+                ],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO reports (fic_id, json) VALUES (?1, ?2)",
+                params![id, json],
+            )?;
+            tx.commit()?;
+        }
+
+        // Files last. A crash before these lands is repaired when the library opens.
+        write_atomic(&layout.clean(id), &clean_out)?;
+        if let (Some(b), Some(s)) = (&big, &small) {
+            write_atomic(&big_path, b)?;
+            write_atomic(&small_path, s)?;
+        }
+        if snap.row.cover_version != version && !snap.row.cover_version.is_empty() {
+            let old_big = layout.cover(id, &snap.row.cover_version, false);
+            let old_small = layout.cover(id, &snap.row.cover_version, true);
+            let _ = fs::remove_file(old_big);
+            let _ = fs::remove_file(old_small);
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,406 @@
+//! Import: files and folders in, clean books out. One file at a time, so a bad
+//! file only fails itself.
+
+use crate::build::{self, Prepared};
+use crate::error::{Error, Result};
+use crate::files::{self, sha256_hex, write_atomic};
+use crate::source::Identity;
+use crate::types::{ImportOutcome, ImportProgress, Site};
+use crate::Library;
+use archive_core::report::Outcome;
+use archive_core::{Answers, Options};
+use rusqlite::{params, OptionalExtension};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const NOT_A_BOOK: &str = "This file is damaged or is not really an EPUB.";
+
+/// Largest file we will read.
+pub const MAX_BYTES: u64 = 200 * 1024 * 1024;
+
+/// Epub and PDF files under the given paths. Folders are walked recursively;
+/// symlinks and hidden entries are skipped. Other files are ignored.
+pub fn collect(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for p in paths {
+        walk(p, true, &mut out);
+    }
+    out
+}
+
+fn walk(path: &Path, top: bool, out: &mut Vec<PathBuf>) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    if !top && is_hidden(path) {
+        return;
+    }
+    if meta.is_dir() {
+        let Ok(rd) = fs::read_dir(path) else {
+            return;
+        };
+        let mut children: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        children.sort();
+        for c in children {
+            walk(&c, false, out);
+        }
+    } else if meta.is_file() {
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if ext == "epub" || ext == "pdf" {
+            out.push(path.to_path_buf());
+        }
+    }
+}
+
+fn is_hidden(path: &Path) -> bool {
+    path.file_name()
+        .map(|n| n.to_string_lossy().starts_with('.'))
+        .unwrap_or(false)
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+/// Adding a book again brings it back when it had been removed.
+fn put_back(conn: &rusqlite::Connection, fic_id: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE fics SET removed = 0 WHERE id = ?1", params![fic_id])?;
+    Ok(())
+}
+
+/// Site, number and the seed that draws a book's pattern.
+fn seed_for(identity: &Identity, title: &str, author: &str) -> String {
+    match &identity.number {
+        Some(n) => sha256_hex(format!("{}:{n}", identity.site.as_str()).as_bytes()),
+        None => {
+            sha256_hex(format!("{}|{}", title.to_lowercase(), author.to_lowercase()).as_bytes())
+        }
+    }
+}
+
+impl Library {
+    /// Imports the paths. Progress goes to `progress` at most about ten times a second,
+    /// and always once more at the end. Stops early when `cancel` is set.
+    pub fn import(
+        &self,
+        job: u64,
+        paths: &[PathBuf],
+        progress: &mut dyn FnMut(ImportProgress),
+        cancel: &AtomicBool,
+    ) -> Vec<ImportOutcome> {
+        // The library's own files are never a source, even inside a folder that was picked.
+        let own: Vec<PathBuf> = ["originals", "clean", "covers", "open"]
+            .iter()
+            .filter_map(|d| fs::canonicalize(self.layout.root.join(d)).ok())
+            .collect();
+        let files: Vec<PathBuf> = collect(paths)
+            .into_iter()
+            .filter(|p| match fs::canonicalize(p) {
+                Ok(p) => !own.iter().any(|o| p.starts_with(o)),
+                Err(_) => true,
+            })
+            .collect();
+        let total = files.len();
+        let mut results: Vec<ImportOutcome> = Vec::new();
+        // Said once before the first file, so a long first book still shows as started.
+        progress(ImportProgress {
+            job,
+            done: 0,
+            total,
+            current: files.first().map(|p| file_name(p)),
+            finished: false,
+            results: Vec::new(),
+        });
+        let mut last_emit: Option<Instant> = None;
+        for (i, path) in files.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            // The lock is taken per file, so answers and edits still go through while a
+            // big import runs.
+            let outcome = {
+                let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+                let run = std::panic::AssertUnwindSafe(|| self.import_one(path));
+                std::panic::catch_unwind(run).unwrap_or_else(|_| ImportOutcome::Failed {
+                    name: file_name(path),
+                    reason: "Something in this file could not be handled, so it was skipped."
+                        .into(),
+                })
+            };
+            results.push(outcome);
+            let done = i + 1;
+            if last_emit.is_none_or(|t| t.elapsed() >= Duration::from_millis(100)) || done == total
+            {
+                progress(ImportProgress {
+                    job,
+                    done,
+                    total,
+                    current: Some(file_name(path)),
+                    finished: false,
+                    results: results.clone(),
+                });
+                last_emit = Some(Instant::now());
+            }
+        }
+        progress(ImportProgress {
+            job,
+            done: results.len(),
+            total,
+            current: None,
+            finished: true,
+            results: results.clone(),
+        });
+        results
+    }
+
+    fn import_one(&self, path: &Path) -> ImportOutcome {
+        let name = file_name(path);
+        let is_pdf = path
+            .extension()
+            .map(|e| e.to_string_lossy().eq_ignore_ascii_case("pdf"))
+            .unwrap_or(false);
+        if is_pdf {
+            return ImportOutcome::Pdf { name };
+        }
+        match self.import_epub(path) {
+            Ok(o) => o,
+            Err(reason) => ImportOutcome::Failed { name, reason },
+        }
+    }
+
+    fn import_epub(&self, path: &Path) -> std::result::Result<ImportOutcome, String> {
+        let meta = fs::metadata(path).map_err(|e| format!("It could not be read: {e}."))?;
+        if meta.len() > MAX_BYTES {
+            return Err("It is larger than 200 MB, so it was skipped.".into());
+        }
+        let bytes = fs::read(path).map_err(|e| format!("It could not be read: {e}."))?;
+        let sha = sha256_hex(&bytes);
+
+        // Same bytes as a book already here.
+        {
+            let conn = self.conn();
+            // (book, title, chapters, waiting token when this copy was offered but not answered)
+            type Found = (i64, String, i64, Option<String>);
+            let found: Option<Found> = conn
+                .query_row(
+                    "SELECT f.id, f.title, f.chapters, p.token FROM originals o JOIN fics f ON f.id = o.fic_id LEFT JOIN pending_copies p ON p.sha256 = o.sha256 WHERE o.sha256 = ?1",
+                    params![sha],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some((fic_id, title, old_chapters, token)) = found {
+                put_back(&conn, fic_id).map_err(|e| e.to_string())?;
+                drop(conn);
+                let Some(token) = token else {
+                    return Ok(ImportOutcome::AlreadyHere { fic_id, title });
+                };
+                // Offered before and never answered, so it is offered again.
+                let again = build::prepare(&bytes, &Options::default(), &Answers::default())
+                    .map_err(|_| NOT_A_BOOK.to_string())?;
+                return Ok(ImportOutcome::NewerCopy {
+                    fic_id,
+                    title,
+                    token,
+                    old_chapters,
+                    new_chapters: again.chapters,
+                });
+            }
+        }
+
+        let prepared = build::prepare(&bytes, &Options::default(), &Answers::default())
+            .map_err(|_| NOT_A_BOOK.to_string())?;
+        let identity = prepared.identity.clone();
+        let existing = self
+            .find_same_book(&identity, &prepared)
+            .map_err(|e| e.to_string())?;
+
+        if let Some((fic_id, old_title, old_chapters)) = existing {
+            put_back(&self.conn(), fic_id).map_err(|e| e.to_string())?;
+            return self
+                .stage_newer_copy(
+                    fic_id,
+                    &old_title,
+                    old_chapters,
+                    &sha,
+                    &bytes,
+                    prepared.chapters,
+                )
+                .map_err(|e| e.to_string());
+        }
+        self.add_new_book(&sha, &bytes, prepared)
+            .map_err(|e| e.to_string())
+    }
+
+    /// A book with the same site and number, or with no number and the same title
+    /// and author, returns its id, title and chapter count.
+    fn find_same_book(
+        &self,
+        identity: &Identity,
+        prepared: &Prepared,
+    ) -> Result<Option<(i64, String, i64)>> {
+        let conn = self.conn();
+        let found = match &identity.number {
+            Some(n) if identity.site != Site::Other => conn
+                .query_row(
+                    "SELECT id, title, chapters FROM fics WHERE site = ?1 AND site_number = ?2 ORDER BY id LIMIT 1",
+                    params![identity.site.as_str(), n],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?,
+            // Two books that both lack a name are not the same book.
+            _ if prepared.title == build::NO_TITLE || prepared.author == build::NO_AUTHOR => None,
+            _ => conn
+                .query_row(
+                    "SELECT id, title, chapters FROM fics WHERE lower(title) = lower(?1) AND lower(author) = lower(?2) ORDER BY id LIMIT 1",
+                    params![prepared.title, prepared.author],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?,
+        };
+        Ok(found)
+    }
+
+    /// Keeps the new original and a pending token. Nothing else changes until the
+    /// person chooses to use it.
+    fn stage_newer_copy(
+        &self,
+        fic_id: i64,
+        title: &str,
+        old_chapters: i64,
+        sha: &str,
+        bytes: &[u8],
+        new_chapters: i64,
+    ) -> Result<ImportOutcome> {
+        write_atomic(&self.layout.original(sha), bytes)?;
+        let token = files::unique_token(sha);
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 0)",
+            params![fic_id, sha, files::now_rfc3339()],
+        )?;
+        tx.execute(
+            "INSERT INTO pending_copies (token, fic_id, sha256) VALUES (?1, ?2, ?3)",
+            params![token, fic_id, sha],
+        )?;
+        tx.commit()?;
+        Ok(ImportOutcome::NewerCopy {
+            fic_id,
+            title: title.to_string(),
+            token,
+            old_chapters,
+            new_chapters,
+        })
+    }
+
+    fn add_new_book(&self, sha: &str, bytes: &[u8], prepared: Prepared) -> Result<ImportOutcome> {
+        write_atomic(&self.layout.original(sha), bytes)?;
+        let title = prepared.title.clone();
+        let identity = prepared.identity.clone();
+        let seed = seed_for(&identity, &prepared.title, &prepared.author);
+        let fic_id = {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT INTO fics (site, site_number, seed, title, author, added_at, reading_status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'to_read')",
+                params![
+                    identity.site.as_str(),
+                    identity.number,
+                    seed,
+                    prepared.title,
+                    prepared.author,
+                    files::now_rfc3339()
+                ],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 1)",
+                params![id, sha, files::now_rfc3339()],
+            )?;
+            tx.commit()?;
+            id
+        };
+        let cut = build::note_cut_count(&prepared.report) as usize;
+        let review = prepared.report.count(Outcome::Review);
+        if let Err(e) = self.rebuild_locked(fic_id, Some(prepared)) {
+            // Leave no half-made book behind. The original file stays: it is never deleted.
+            let conn = self.conn();
+            let _ = conn.execute("DELETE FROM fics WHERE id = ?1", params![fic_id]);
+            return Err(e);
+        }
+        Ok(ImportOutcome::Added {
+            fic_id,
+            title,
+            cut,
+            review,
+        })
+    }
+
+    /// Applies a pending copy: same id, answers, edits and status; new original.
+    pub fn use_newer_copy(&self, token: &str) -> Result<()> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let fic_id = {
+            let mut conn = self.conn();
+            let found: Option<(i64, String)> = conn
+                .query_row(
+                    "SELECT fic_id, sha256 FROM pending_copies WHERE token = ?1",
+                    params![token],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let (fic_id, sha) = found.ok_or(Error::NoPendingCopy)?;
+            let tx = conn.transaction()?;
+            tx.execute(
+                "UPDATE originals SET current = 0 WHERE fic_id = ?1",
+                params![fic_id],
+            )?;
+            tx.execute(
+                "UPDATE originals SET current = 1 WHERE sha256 = ?1",
+                params![sha],
+            )?;
+            tx.execute(
+                "DELETE FROM pending_copies WHERE token = ?1",
+                params![token],
+            )?;
+            tx.commit()?;
+            fic_id
+        };
+        self.rebuild_locked(fic_id, None)
+    }
+
+    /// Drops a pending copy. Its original file stays on disk.
+    pub fn discard_newer_copy(&self, token: &str) -> Result<()> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let mut conn = self.conn();
+        let found: Option<(i64, String)> = conn
+            .query_row(
+                "SELECT fic_id, sha256 FROM pending_copies WHERE token = ?1",
+                params![token],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (fic_id, sha) = found.ok_or(Error::NoPendingCopy)?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM originals WHERE fic_id = ?1 AND sha256 = ?2 AND current = 0",
+            params![fic_id, sha],
+        )?;
+        tx.execute(
+            "DELETE FROM pending_copies WHERE token = ?1",
+            params![token],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+}

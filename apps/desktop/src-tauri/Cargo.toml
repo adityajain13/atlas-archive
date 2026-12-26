@@ -1,0 +1,26 @@
+[package]
+name = "atlas-archive"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Atlas Archive desktop app: a library for fanfic EPUBs"
+
+# Own workspace root. The repo root excludes apps/.
+[workspace]
+
+[[bin]]
+name = "atlas-archive"
+path = "src/main.rs"
+
+[dependencies]
+archive-library = { path = "../../../crates/archive-library" }
+tauri = { version = "2.13", features = ["custom-protocol", "protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }

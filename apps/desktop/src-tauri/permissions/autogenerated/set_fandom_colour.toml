@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-fandom-colour"
+description = "Enables the set_fandom_colour command without any pre-configured scope."
+commands.allow = ["set_fandom_colour"]
+
+[[permission]]
+identifier = "deny-set-fandom-colour"
+description = "Denies the set_fandom_colour command without any pre-configured scope."
+commands.deny = ["set_fandom_colour"]

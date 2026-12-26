@@ -1,0 +1,97 @@
+// Wire types, serde snake_case. Mirrors spec-app-contract.md; keep in step with the Rust side.
+export type ReadingStatus = 'to_read' | 'reading' | 'read';
+export type FicStatus = 'finished' | 'ongoing' | 'abandoned' | 'unknown';
+export type Site = 'ao3' | 'ffnet' | 'other';
+export interface FandomRef {
+  id: number;
+  name: string;
+  colour: string; // "#rrggbb"
+}
+export interface FicSummary {
+  id: number;
+  title: string;
+  author: string;
+  fandoms: FandomRef[];
+  pairing: string | null;
+  words: number;
+  chapters: number;
+  reading_status: ReadingStatus;
+  fic_status: FicStatus;
+  site: Site;
+  review_count: number;
+  added_at: string;
+  cover: string; // absolute path of the small png, or a data URL in the mock
+  removed: boolean;
+}
+export interface ChapterRow {
+  index: number;
+  title: string;
+  words: number;
+  cuts: number;
+  reviews: number;
+}
+export interface FicDetail extends FicSummary {
+  summary: string | null;
+  source_url: string | null;
+  rating: string | null;
+  language: string | null;
+  characters: string[];
+  tags: string[];
+  published: string | null;
+  updated: string | null;
+  chapter_list: ChapterRow[];
+  cut_count: number;
+  translation_count: number;
+  problems: string[];
+}
+export type Decision = 'cut' | 'keep';
+export interface PassageItem {
+  id: string;
+  fic_id: number;
+  fic_title: string;
+  chapter: string;
+  position: 'start' | 'end' | 'whole chapter' | 'other';
+  text: string;
+  kind: string;
+  why: string[];
+  guess: Decision | null;
+  state: 'review' | 'cut' | 'kept';
+  answered: boolean;
+  before: string | null;
+  after: string | null;
+}
+export interface FicPatch {
+  title?: string;
+  author?: string;
+  fandoms?: string[];
+  pairing?: string | null;
+  reading_status?: ReadingStatus;
+  fic_status?: FicStatus;
+  summary?: string | null;
+}
+export interface FandomRow extends FandomRef {
+  fics: number;
+}
+export type ImportOutcome =
+  | { kind: 'added'; fic_id: number; title: string; cut: number; review: number }
+  | { kind: 'already_here'; fic_id: number; title: string }
+  | { kind: 'newer_copy'; fic_id: number; title: string; token: string; old_chapters: number; new_chapters: number }
+  | { kind: 'pdf'; name: string }
+  | { kind: 'failed'; name: string; reason: string };
+export interface ImportProgress {
+  job: number;
+  done: number;
+  total: number;
+  current: string | null;
+  finished: boolean;
+  results: ImportOutcome[];
+}
+export interface ItemRef {
+  fic_id: number;
+  id: string;
+}
+export interface LibraryInfo {
+  folder: string;
+  fics: number;
+  version: string;
+}

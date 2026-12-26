@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discard-newer-copy"
+description = "Enables the discard_newer_copy command without any pre-configured scope."
+commands.allow = ["discard_newer_copy"]
+
+[[permission]]
+identifier = "deny-discard-newer-copy"
+description = "Denies the discard_newer_copy command without any pre-configured scope."
+commands.deny = ["discard_newer_copy"]
