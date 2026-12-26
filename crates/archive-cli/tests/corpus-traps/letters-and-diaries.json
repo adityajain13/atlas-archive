@@ -1,0 +1,592 @@
+{
+ "name": "traps",
+ "site": "other",
+ "chapters": [
+  {
+   "title": "1",
+   "blocks": [
+    {
+     "html": "<p><i>Dear Maud,</i></p>",
+     "label": "story"
+    },
+    {
+     "html": "<p><i>By the time you read this I will have crossed the border. Please forgive the handwriting.</i></p>",
+     "label": "story"
+    },
+    {
+     "html": "<p><i>Yours, Elias</i></p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The rain had not let up since the ferry docked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin counted the lamps along the quay and stopped at nine.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"You're late,\" said Maud.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He put the parcel on the counter and waited for her to look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>She did not look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"It was open when I got it,\" he said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud wiped her hands and turned the sign on the door.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Upstairs, somebody dragged a chair across the floor.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Who else is here?\" Corin asked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Nobody you know.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He sat down anyway. The stool rocked on its short leg.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The parcel had been tied with green string, and the knot was wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud cut it with the bread knife.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Inside was a glove, a child's, and a ticket stub from the winter fair.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"That closed ten years ago,\" she said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin turned the stub over. The date had been scratched out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The chair upstairs scraped again, and then the footsteps started down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud put the glove in her apron pocket.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Say you came about the roof,\" she told him.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The door at the foot of the stairs opened.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>I should explain something about my brother before I go on.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "2",
+   "blocks": [
+    {
+     "html": "<p>Previously, she had only ever seen the harbour from the hill.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>She did not look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"It was open when I got it,\" he said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud wiped her hands and turned the sign on the door.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Upstairs, somebody dragged a chair across the floor.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Who else is here?\" Corin asked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Nobody you know.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He sat down anyway. The stool rocked on its short leg.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The parcel had been tied with green string, and the knot was wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud cut it with the bread knife.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Inside was a glove, a child's, and a ticket stub from the winter fair.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"That closed ten years ago,\" she said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin turned the stub over. The date had been scratched out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The chair upstairs scraped again, and then the footsteps started down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud put the glove in her apron pocket.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Say you came about the roof,\" she told him.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The door at the foot of the stairs opened.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The rain had not let up since the ferry docked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin counted the lamps along the quay and stopped at nine.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"You're late,\" said Maud.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He put the parcel on the counter and waited for her to look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Note: the cellar key is under the third brick. Do not tell Corin.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "3",
+   "blocks": [
+    {
+     "html": "<p>I am not a good writer, and this is not a good story, but it happened to me and I want it written down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>My name is Corin Vale and I was nineteen that winter.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Who else is here?\" Corin asked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Nobody you know.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He sat down anyway. The stool rocked on its short leg.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The parcel had been tied with green string, and the knot was wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud cut it with the bread knife.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Inside was a glove, a child's, and a ticket stub from the winter fair.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"That closed ten years ago,\" she said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin turned the stub over. The date had been scratched out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The chair upstairs scraped again, and then the footsteps started down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud put the glove in her apron pocket.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Say you came about the roof,\" she told him.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The door at the foot of the stairs opened.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The rain had not let up since the ferry docked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin counted the lamps along the quay and stopped at nine.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"You're late,\" said Maud.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He put the parcel on the counter and waited for her to look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>She did not look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"It was open when I got it,\" he said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud wiped her hands and turned the sign on the door.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Upstairs, somebody dragged a chair across the floor.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Please review the ledger before the next update,\" said the clerk, and he shut the window.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "4",
+   "blocks": [
+    {
+     "html": "<p>Three weeks later.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<hr/>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"You're late,\" said Maud.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He put the parcel on the counter and waited for her to look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>She did not look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"It was open when I got it,\" he said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud wiped her hands and turned the sign on the door.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Upstairs, somebody dragged a chair across the floor.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Who else is here?\" Corin asked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Nobody you know.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He sat down anyway. The stool rocked on its short leg.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The parcel had been tied with green string, and the knot was wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud cut it with the bread knife.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Inside was a glove, a child's, and a ticket stub from the winter fair.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"That closed ten years ago,\" she said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin turned the stub over. The date had been scratched out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The chair upstairs scraped again, and then the footsteps started down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud put the glove in her apron pocket.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Say you came about the roof,\" she told him.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The door at the foot of the stairs opened.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The rain had not let up since the ferry docked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin counted the lamps along the quay and stopped at nine.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>To be continued, said the card on the cinema screen, and the lights came up.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "5",
+   "blocks": [
+    {
+     "html": "<p><b>October 9.</b> No word from the mainland. I am writing this by candle.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p><b>October 10.</b> Still nothing. Thank you, whoever left the bread.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The parcel had been tied with green string, and the knot was wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud cut it with the bread knife.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Inside was a glove, a child's, and a ticket stub from the winter fair.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"That closed ten years ago,\" she said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin turned the stub over. The date had been scratched out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The chair upstairs scraped again, and then the footsteps started down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud put the glove in her apron pocket.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Say you came about the roof,\" she told him.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The door at the foot of the stairs opened.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The rain had not let up since the ferry docked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin counted the lamps along the quay and stopped at nine.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"You're late,\" said Maud.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He put the parcel on the counter and waited for her to look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>She did not look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"It was open when I got it,\" he said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud wiped her hands and turned the sign on the door.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Upstairs, somebody dragged a chair across the floor.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Who else is here?\" Corin asked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Nobody you know.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He sat down anyway. The stool rocked on its short leg.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>I do not own this house, she thought. It has never once felt like mine.</p>",
+     "label": "story"
+    }
+   ]
+  },
+  {
+   "title": "6",
+   "blocks": [
+    {
+     "html": "<p>Maud's followers wanted an update, so she turned on the camera. \"Hi everyone, sorry I've been away.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin counted the lamps along the quay and stopped at nine.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"You're late,\" said Maud.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He put the parcel on the counter and waited for her to look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>She did not look at it.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"It was open when I got it,\" he said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud wiped her hands and turned the sign on the door.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Upstairs, somebody dragged a chair across the floor.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Who else is here?\" Corin asked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Nobody you know.\"</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He sat down anyway. The stool rocked on its short leg.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The parcel had been tied with green string, and the knot was wrong.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud cut it with the bread knife.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Inside was a glove, a child's, and a ticket stub from the winter fair.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"That closed ten years ago,\" she said.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Corin turned the stub over. The date had been scratched out.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The chair upstairs scraped again, and then the footsteps started down.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>Maud put the glove in her apron pocket.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>\"Say you came about the roof,\" she told him.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The door at the foot of the stairs opened.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>The rain had not let up since the ferry docked.</p>",
+     "label": "story"
+    },
+    {
+     "html": "<p>He signed it at the bottom: with thanks to all who read this far, E.</p>",
+     "label": "story"
+    }
+   ]
+  }
+ ]
+}

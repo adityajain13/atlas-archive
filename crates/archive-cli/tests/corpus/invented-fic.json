@@ -1,0 +1,46 @@
+{
+  "name": "Invented Fic One",
+  "site": "other",
+  "chapters": [
+    {
+      "title": "Chapter 1",
+      "blocks": [
+        {"html": "<h2>Chapter 1</h2>", "label": "story"},
+        {"html": "<p>A/N: Hello again, sorry for the wait, exams ate my month.</p>", "label": "note"},
+        {"html": "<p>\"Mon ami\" means \"my friend\" in the old tongue of the harbour.</p>", "label": "translation"},
+        {"html": "<p>Mara counted the boats along the quay while the bells rang out over the water.</p>", "label": "story"},
+        {"html": "<p>Dora waved from the stern and shouted that the tide was turning.</p>", "label": "story"},
+        {"html": "<p>The lanterns came on one by one until the whole harbour glowed.</p>", "label": "story"},
+        {"html": "<p>\"Thank you all for coming tonight,\" said Harry, and the room went quiet.</p>", "label": "story"},
+        {"html": "<p>Sam: you are so right about the ending!</p>", "label": "note"},
+        {"html": "<p>Kit: yes, your guess about the bridge was good.</p>", "label": "note"},
+        {"html": "<p>The bridge groaned under the weight of the cart as it crossed.</p>", "label": "story"},
+        {"html": "<p>Thanks for reading! Please leave a review, I do not own them.</p>", "label": "note"}
+      ]
+    },
+    {
+      "title": "Chapter 2",
+      "blocks": [
+        {"html": "<h2>Chapter 2</h2>", "label": "story"},
+        {"html": "<p>Dear Lily, I hope the winter is kind to you and the boats are home.</p>", "label": "story"},
+        {"html": "<p>She walked to the market and bought bread, then went home before dark.</p>", "label": "story"},
+        {"html": "<p>The next morning the frost lay thick across the field.</p>", "label": "story"},
+        {"html": "<p>Previously, she had walked the long road home through the rain.</p>", "label": "story"},
+        {"html": "<p>Note: the door was locked from the inside, and the key was gone.</p>", "label": "story"},
+        {"html": "<p>Morning came slowly over the hills and the birds began to sing.</p>", "label": "story"},
+        {"html": "<p>Thanks for reading, reviews are love. Enjoy the rest of your week!</p>", "label": "note"}
+      ]
+    },
+    {
+      "title": "Chapter 3",
+      "blocks": [
+        {"html": "<h2>Chapter 3</h2>", "label": "story"},
+        {"html": "<p>I was tired of waiting by the water, so I thought you would like the walk.</p>", "label": "story"},
+        {"html": "<p>Sam: this chapter was so good, you need to write more!</p>", "label": "note"},
+        {"html": "<p>Kit: agreed, your ending for the bridge was perfect.</p>", "label": "note"},
+        {"html": "<p>The night ferry slid into the dock with its lamps still burning.</p>", "label": "story"},
+        {"html": "<p>Please review the next chapter, I do not own the characters.</p>", "label": "note"}
+      ]
+    }
+  ]
+}
