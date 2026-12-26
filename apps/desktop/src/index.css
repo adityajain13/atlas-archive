@@ -8,6 +8,12 @@
     color: #ecebe6;
     font-feature-settings: 'tnum' 0;
     -webkit-text-size-adjust: 100%;
+    /* No pull-to-refresh or bounce past the top and bottom of a phone page. */
+    overscroll-behavior-y: none;
+  }
+  /* A tap is not highlighted in a colour; the pressed control shows its own state. */
+  * {
+    -webkit-tap-highlight-color: transparent;
   }
   body {
     min-height: 100vh;
@@ -78,5 +84,21 @@
   .atlas-check:focus-visible {
     outline: 2px solid #a9bd5f;
     outline-offset: 2px;
+  }
+}
+
+/* A long press on a cover or the bottom bar must not open the image menu or select text. */
+.no-callout {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* Shortcuts are for a keyboard. A phone with no mouse or fine pointer does not show them. */
+.keyboard-hint {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .keyboard-hint {
+    display: block;
   }
 }

@@ -2,8 +2,9 @@ export const fieldCls =
   'h-11 w-full rounded-lg border border-fieldEdge bg-field px-3 text-base text-text placeholder:text-faint focus:border-moss focus:outline-none';
 
 // The filter selects above the fic table and in the review list.
+// 16px on every screen, so a phone does not zoom in on it.
 export const selectCls =
-  'h-11 max-w-full rounded-full border border-fieldEdge bg-field px-4 text-sm lg:text-base text-text focus:border-moss focus:outline-none';
+  'h-11 max-w-full rounded-full border border-fieldEdge bg-field px-4 text-base text-text focus:border-moss focus:outline-none';
 
 // A warning or error line on a screen (the role="alert" box). A caller adds its own margin.
 export const noticeCls = 'rounded-lg border border-warn px-3 py-2 text-sm lg:text-base text-warnLight';

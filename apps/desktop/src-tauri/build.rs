@@ -25,6 +25,8 @@ fn main() {
             "library_info",
             "pick_import_paths",
             "pick_export_path",
+            "take_incoming",
+            "make_copy",
         ]),
     ))
     .expect("failed to run the Tauri build script");

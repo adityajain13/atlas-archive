@@ -35,8 +35,12 @@ export interface Backend {
   cancelImport(job: number): Promise<void>;
   useNewerCopy(token: string): Promise<void>;
   discardNewerCopy(token: string): Promise<void>;
-  exportFic(id: number, destPath: string): Promise<void>;
+  // Writes a clean copy. Resolves false when the person cancels the save. The desktop asks for a path; the phone
+  // shows its own save screen.
+  saveCopy(id: number, suggestedName: string): Promise<boolean>;
   openFic(id: number): Promise<void>;
+  // Phone only: the share sheet. The desktop never shows the Share button, so this is never called there.
+  shareFic(id: number): Promise<void>;
   openSource(id: number): Promise<void>;
   libraryInfo(): Promise<LibraryInfo>;
   onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void>;
@@ -44,7 +48,6 @@ export interface Backend {
   // Dialogs and drops. In the browser these come from the mock.
   pickFiles(): Promise<string[] | null>;
   pickFolder(): Promise<string[] | null>;
-  pickSavePath(suggestedName: string): Promise<string | null>;
   onFileDrop(cb: (event: DropEvent) => void): Promise<() => void>;
   assetUrl(path: string): string;
 }

@@ -21,7 +21,7 @@ export function Cover({ fic, className = '', eager = false }: CoverProps) {
         aria-label={alt}
         // The fandom colour is data from the library, so it is set inline and not through a class.
         style={{ backgroundColor: colour }}
-        className={`flex aspect-[2/3] w-full flex-col justify-between rounded-lg p-4 text-text ${className}`}
+        className={`no-callout flex aspect-[2/3] w-full flex-col justify-between rounded-lg p-4 text-text ${className}`}
       >
         <span className="text-xs">{fic.fandoms[0]?.name ?? ''}</span>
         <span className="text-base font-semibold leading-tight">{fic.title}</span>
@@ -35,7 +35,7 @@ export function Cover({ fic, className = '', eager = false }: CoverProps) {
       alt={alt}
       loading={eager ? 'eager' : 'lazy'}
       onError={() => setFailed(true)}
-      className={`aspect-[2/3] w-full rounded-lg object-cover ${className}`}
+      className={`no-callout aspect-[2/3] w-full rounded-lg object-cover ${className}`}
     />
   );
 }

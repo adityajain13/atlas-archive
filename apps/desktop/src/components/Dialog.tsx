@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { registerBack } from '../lib/backStack';
 
 // Nested dialogs share one scroll lock, so closing the inner one does not unlock the page under the outer one.
 let lockCount = 0;
@@ -79,6 +80,12 @@ export function Dialog({ open, onClose, title, children, full = false, alert = f
       unlock();
       if (returnTo && document.contains(returnTo)) returnTo.focus();
     };
+  }, [open, dismissable]);
+
+  // The Android back button closes a dismissable dialog, the same as Escape does.
+  useEffect(() => {
+    if (!open || !dismissable) return;
+    return registerBack(() => onCloseRef.current());
   }, [open, dismissable]);
 
   if (!open) return null;

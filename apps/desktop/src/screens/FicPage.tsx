@@ -74,11 +74,8 @@ export function FicPage() {
     setBusy(true);
     setActionError(null);
     try {
-      const path = await api.pickSavePath(exportFileName(detail.title, detail.author));
-      if (path) {
-        await api.exportFic(id, path);
-        setNotice('Saved a copy.');
-      }
+      const saved = await api.saveCopy(id, exportFileName(detail.title, detail.author));
+      if (saved) setNotice('Saved a copy.');
     } catch (e) {
       setActionError(errorText(e, 'The copy could not be saved. Try again.'));
     } finally {
@@ -87,6 +84,7 @@ export function FicPage() {
   };
 
   const open = () => run('', () => api.openFic(id));
+  const share = () => run('', () => api.shareFic(id));
   const viewOnline = () => run('', () => api.openSource(id));
 
   const remove = async () => {
@@ -160,6 +158,11 @@ export function FicPage() {
               <button type="button" disabled={busy} onClick={() => void save()} className={btnSecondary}>
                 Save a copy
               </button>
+              {api.canShare && (
+                <button type="button" disabled={busy} onClick={() => void share()} className={btnSecondary}>
+                  Share
+                </button>
+              )}
               <button type="button" disabled={busy} onClick={() => setEditing(true)} className={btnSecondary}>
                 Edit details
               </button>

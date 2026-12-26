@@ -6,6 +6,7 @@ import { Notice } from '../components/Notice';
 import { btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import type { FicSummary, ReadingStatus } from '../api/types';
 import { formatNumber, plural } from '../lib/format';
+import { isAndroid } from '../lib/platform';
 import { useColumns } from '../lib/useColumns';
 import { useRestoreScroll } from '../lib/useRestoreScroll';
 import { sortFics } from '../lib/sortFics';
@@ -70,7 +71,9 @@ function Welcome() {
     <section className="mx-auto mt-12 max-w-md text-center lg:mt-20">
       <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Welcome to Atlas Archive</h1>
       <p className="mt-4 text-base text-muted lg:text-lg">
-        Add your fics to start. Files or folders can be dropped anywhere in this window, a Calibre library folder included.
+        {isAndroid()
+          ? 'Add your fics to start. You can also share an EPUB to Atlas Archive from another app.'
+          : 'Add your fics to start. Files or folders can be dropped anywhere in this window, a Calibre library folder included.'}
       </p>
       <div className="mt-8">
         <button type="button" onClick={openSheet} className={btnPrimary}>

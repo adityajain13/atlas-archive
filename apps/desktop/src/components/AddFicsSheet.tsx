@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { ImportOutcome } from '../api/types';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural } from '../lib/format';
+import { isAndroid } from '../lib/platform';
 import { useImport } from '../state/ImportContext';
 import { Dialog } from './Dialog';
 import { Notice } from './Notice';
@@ -145,7 +146,7 @@ function Results({ results }: { results: ImportOutcome[] }) {
 
 // Add fics: choose files or a folder, watch the progress, read the results. Closing it does not stop an import.
 export function AddFicsSheet() {
-  const { sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults } = useImport();
+  const { sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, copying, queued } = useImport();
   const [pickError, setPickError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
 
@@ -173,9 +174,19 @@ export function AddFicsSheet() {
       {pickError && <Notice className="mb-4">{pickError}</Notice>}
       {error && <Notice className="mb-4">{error}</Notice>}
 
-      {!running && !results && (
+      {!running && !results && copying !== null && (
+        <p className="text-base" aria-live="polite">
+          Copying files, {formatNumber(copying)} so far
+        </p>
+      )}
+
+      {!running && !results && copying === null && (
         <div className="flex flex-col gap-6">
-          <p className="text-base text-muted lg:text-base">Files or folders can also be dropped anywhere in this window, a Calibre library folder included.</p>
+          <p className="text-base text-muted lg:text-base">
+            {isAndroid()
+              ? 'You can also share an EPUB to Atlas Archive from another app.'
+              : 'Files or folders can also be dropped anywhere in this window, a Calibre library folder included.'}
+          </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             <button type="button" disabled={picking} onClick={() => choose('files')} className={btnPrimary}>
               Choose files
@@ -203,6 +214,7 @@ export function AddFicsSheet() {
             <div className="h-full bg-moss" style={{ width: `${fraction}%` }} />
           </div>
           <p className="truncate text-sm text-muted lg:text-base">{progress.current ?? 'Finishing'}</p>
+          {queued > 0 && <p className="text-sm text-muted lg:text-base">{plural(queued, 'more batch', 'more batches')} waiting after this one.</p>}
           <div className="flex flex-col gap-3 pt-2 sm:flex-row">
             <button type="button" onClick={cancel} className={btnSecondary}>
               Cancel

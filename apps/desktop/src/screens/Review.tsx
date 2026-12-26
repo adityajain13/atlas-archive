@@ -320,7 +320,7 @@ export function Review() {
             </button>
           </p>
         )}
-        {count > 0 && <p>Up and down move. C cuts, K keeps, Z undoes.</p>}
+        {count > 0 && <p className="keyboard-hint">Up and down move. C cuts, K keeps, Z undoes.</p>}
       </div>
 
       {error && items && <Notice className="mt-4">{error}</Notice>}

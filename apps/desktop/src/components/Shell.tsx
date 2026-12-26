@@ -101,7 +101,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink lg:hidden">
+      <nav aria-label="Main" className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink lg:hidden">
         <ul className="mx-auto flex max-w-[480px] justify-around px-2 pb-[env(safe-area-inset-bottom)]">
           {NAV.map((item) => (
             <li key={item.to} className="flex-1">

@@ -582,7 +582,11 @@ export function createMockBackend(): Backend {
     async discardNewerCopy(token) {
       newerCopies.delete(token);
     },
-    async exportFic(id) {
+    async saveCopy(id) {
+      byId(id);
+      return true;
+    },
+    async shareFic(id) {
       byId(id);
     },
     async openFic(id) {
@@ -612,9 +616,6 @@ export function createMockBackend(): Backend {
     },
     async pickFolder() {
       return ['Sample library folder'];
-    },
-    async pickSavePath(suggestedName) {
-      return suggestedName;
     },
     async onFileDrop() {
       // The browser drop comes from the window's own drag events in the Add fics sheet, not from this backend.

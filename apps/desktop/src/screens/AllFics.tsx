@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { FicSummary, ReadingStatus } from '../api/types';
@@ -7,6 +7,7 @@ import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
 import { errorText } from '../lib/errors';
+import { registerBack } from '../lib/backStack';
 import { FIC_STATUS_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { formatNumber, plural } from '../lib/format';
 import { firstDirection, type SortDir, type SortKey } from '../lib/sortFics';
@@ -47,7 +48,8 @@ function fandomText(fic: FicSummary): string {
 function FicTitle({ fic }: { fic: FicSummary }) {
   return (
     <span className="flex min-w-0 max-w-full items-center gap-2">
-      <Link to={`/fic/${fic.id}`} title={fic.title} className="min-w-0 truncate font-medium text-text hover:underline">
+      {/* On a phone the link's tap area is 44px tall. The extra padding is cancelled by the margin, so the row does not change. */}
+      <Link to={`/fic/${fic.id}`} title={fic.title} className="min-w-0 truncate font-medium text-text hover:underline max-lg:-my-2.5 max-lg:py-2.5">
         {fic.title}
       </Link>
       {fic.removed && <span className="rounded-full border border-edgeWarn px-2 text-xs text-mutedWarn">Removed</span>}
@@ -67,6 +69,11 @@ export function AllFics() {
   const [notice, setNotice] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const desktop = useIsDesktop();
+  // On a phone the filters are a panel that the back button closes. On a desktop they are always shown.
+  useEffect(() => {
+    if (!filtersOpen || desktop) return;
+    return registerBack(() => setFiltersOpen(false));
+  }, [filtersOpen, desktop]);
   const resultsRef = useRef<HTMLDivElement>(null);
   useRestoreScroll(fics !== null);
 

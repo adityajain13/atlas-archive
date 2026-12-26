@@ -25,7 +25,15 @@ export function createBackend(): Backend {
     cancelImport: (job) => invoke('cancel_import', { job }),
     useNewerCopy: (token) => invoke('use_newer_copy', { token }),
     discardNewerCopy: (token) => invoke('discard_newer_copy', { token }),
-    exportFic: (id, destPath) => invoke('export_fic', { id, destPath }),
+    async saveCopy(id, suggestedName) {
+      const destPath = await invoke<string | null>('pick_export_path', { suggested: suggestedName });
+      if (!destPath) return false;
+      await invoke('export_fic', { id, destPath });
+      return true;
+    },
+    shareFic: async () => {
+      throw new Error('Sharing is only on the phone.');
+    },
     openFic: (id) => invoke('open_fic', { id }),
     openSource: (id) => invoke('open_source', { id }),
     libraryInfo: () => invoke('library_info'),
@@ -33,7 +41,6 @@ export function createBackend(): Backend {
     onLibraryChanged: async (cb) => listen('library-changed', () => cb()),
     pickFiles: () => invoke('pick_import_paths', { folder: false }),
     pickFolder: () => invoke('pick_import_paths', { folder: true }),
-    pickSavePath: (suggestedName) => invoke('pick_export_path', { suggested: suggestedName }),
     async onFileDrop(cb) {
       return getCurrentWebview().onDragDropEvent((event) => {
         const p = event.payload;

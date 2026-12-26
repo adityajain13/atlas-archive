@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from '../api';
 import type { ImportOutcome, ImportProgress } from '../api/types';
 import { errorText } from '../lib/errors';
+import { ImportQueue } from '../lib/importQueue';
+import { hasNativeShell } from '../lib/platform';
 import { useLibrary } from './LibraryContext';
 
 interface ImportState {
@@ -16,13 +18,16 @@ interface ImportState {
   cancel: () => void;
   dismissResults: () => void;
   dragging: boolean;
+  // Files the phone is still copying in, before any import starts. Null when no copy is going on.
+  copying: number | null;
+  // Batches that arrived while an import ran and start when it ends.
+  queued: number;
 }
 
 const ImportCtx = createContext<ImportState | null>(null);
 
-const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-
-// One import at a time. It keeps running when its sheet is closed, and its state is shown in the top bar.
+// One import at a time. It keeps running when its sheet is closed, and its state is shown in the top bar. A batch
+// that arrives while one runs waits in a queue, and its results join the ones already shown.
 export function ImportProvider({ children }: { children: ReactNode }) {
   const { reload } = useLibrary();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -31,8 +36,39 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const [results, setResults] = useState<ImportOutcome[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [copying, setCopying] = useState<number | null>(null);
+  const [queued, setQueued] = useState(0);
   const job = useRef<number | null>(null);
   const runningRef = useRef(false);
+  const waiting = useRef(new ImportQueue());
+  // Results of the batches that have finished in the current chain, shown together when the chain ends.
+  const carried = useRef<ImportOutcome[]>([]);
+
+  const begin = useCallback(async (paths: string[], chained: boolean) => {
+    runningRef.current = true;
+    job.current = null;
+    setRunning(true);
+    setCopying(null);
+    setProgress({ job: 0, done: 0, total: paths.length, current: paths[0], finished: false, results: [] });
+    if (!chained) setResults(null);
+    setError(null);
+    try {
+      const id = await api.importPaths(paths);
+      if (job.current === null) job.current = id;
+    } catch (e) {
+      runningRef.current = false;
+      setRunning(false);
+      setProgress(null);
+      // A failed start ends the chain: what waits is dropped, and what already finished is still shown.
+      waiting.current.clear();
+      setQueued(0);
+      setError(errorText(e, 'The files could not be added. Try again.'));
+      if (carried.current.length > 0) {
+        setResults(carried.current);
+        carried.current = [];
+      }
+    }
+  }, []);
 
   const onProgress = useCallback(
     (p: ImportProgress) => {
@@ -40,14 +76,21 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       if (job.current === null) job.current = p.job;
       if (p.job !== job.current) return;
       setProgress(p);
-      if (p.finished) {
-        runningRef.current = false;
-        setRunning(false);
-        setResults(p.results);
-        void reload();
+      if (!p.finished) return;
+      runningRef.current = false;
+      setRunning(false);
+      void reload();
+      const next = waiting.current.next();
+      setQueued(waiting.current.size);
+      if (next) {
+        carried.current = [...carried.current, ...p.results];
+        void begin(next, true);
+        return;
       }
+      setResults([...carried.current, ...p.results]);
+      carried.current = [];
     },
-    [reload],
+    [reload, begin],
   );
 
   useEffect(() => {
@@ -58,24 +101,21 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     return () => unlisten?.();
   }, [onProgress]);
 
-  const start = useCallback(async (paths: string[]) => {
-    if (runningRef.current || paths.length === 0) return;
-    runningRef.current = true;
-    job.current = null;
-    setRunning(true);
-    setProgress({ job: 0, done: 0, total: paths.length, current: paths[0], finished: false, results: [] });
-    setResults(null);
-    setError(null);
-    try {
-      const id = await api.importPaths(paths);
-      if (job.current === null) job.current = id;
-    } catch (e) {
-      runningRef.current = false;
-      setRunning(false);
-      setProgress(null);
-      setError(errorText(e, 'The files could not be added. Try again.'));
-    }
-  }, []);
+  // A batch that arrives during an import waits for it to end, so nothing dropped or picked is lost.
+  const start = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      // Files have arrived, so any copy in progress is over.
+      setCopying(null);
+      if (runningRef.current) {
+        waiting.current.push(paths);
+        setQueued(waiting.current.size);
+        return;
+      }
+      await begin(paths, false);
+    },
+    [begin],
+  );
 
   const cancel = useCallback(() => {
     if (job.current !== null) void api.cancelImport(job.current);
@@ -86,9 +126,20 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     setProgress(null);
   }, []);
 
-  // Drops: Tauri reports the file paths itself. In a browser only the file names are known, and the mock takes those.
+  // The phone shell reports how many files it has copied so far. The sheet opens to show it.
+  useEffect(() => {
+    const onCopying = (e: Event) => {
+      setCopying(Number((e as CustomEvent<unknown>).detail) || 0);
+      setSheetOpen(true);
+    };
+    window.addEventListener('atlas-copying', onCopying);
+    return () => window.removeEventListener('atlas-copying', onCopying);
+  }, []);
+
+  // Drops: a native shell reports the file paths itself. In a browser only the file names are known, and the mock takes those.
   useEffect(() => {
     let unlisten: (() => void) | null = null;
+    let disposed = false;
     let depth = 0;
     const onDragEnter = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
@@ -113,7 +164,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
         void start(names);
       }
     };
-    if (inTauri) {
+    if (hasNativeShell()) {
       void api
         .onFileDrop((event) => {
           if (event.kind === 'enter') setDragging(true);
@@ -127,7 +178,8 @@ export function ImportProvider({ children }: { children: ReactNode }) {
           }
         })
         .then((u) => {
-          unlisten = u;
+          if (disposed) u();
+          else unlisten = u;
         });
     } else {
       window.addEventListener('dragenter', onDragEnter);
@@ -136,6 +188,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       window.addEventListener('drop', onDrop);
     }
     return () => {
+      disposed = true;
       unlisten?.();
       window.removeEventListener('dragenter', onDragEnter);
       window.removeEventListener('dragleave', onDragLeave);
@@ -157,8 +210,10 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       cancel,
       dismissResults,
       dragging,
+      copying,
+      queued,
     }),
-    [sheetOpen, running, progress, results, error, start, cancel, dismissResults, dragging],
+    [sheetOpen, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued],
   );
 
   return <ImportCtx.Provider value={value}>{children}</ImportCtx.Provider>;

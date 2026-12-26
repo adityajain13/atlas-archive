@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -63,5 +63,35 @@ describe('Dialog focus and keys', () => {
     expect(document.body.style.overflow).toBe('hidden');
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(document.body.style.overflow).toBe('');
+  });
+});
+
+describe('Dialog and the Android back button', () => {
+  it('closes an open dialog when the back button is pressed, and says so', () => {
+    const onClose = vi.fn();
+    render(<Harness onClose={onClose} />);
+    fireEvent.click(screen.getByText('Open it'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    let handled = false;
+    act(() => {
+      handled = window.__atlasBack?.() ?? false;
+    });
+
+    expect(handled).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('is not registered once closed, so a later press passes through to the page', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText('Open it'));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    let handled = true;
+    act(() => {
+      handled = window.__atlasBack?.() ?? true;
+    });
+    expect(handled).toBe(false);
   });
 });
