@@ -1,0 +1,42 @@
+name: link-test
+
+on:
+  push:
+    paths:
+      - "apps/link-test/**"
+      - "crates/archive-core/**"
+      - ".github/workflows/link-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        working-directory: apps/link-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/link-test/target
+          key: ${{ runner.os }}-cargo-link-test-${{ hashFiles('apps/link-test/Cargo.lock', 'crates/archive-core/Cargo.toml') }}
+
+      - name: Build the release executable
+        run: cargo build --release --locked
+
+      - name: Upload the executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-archive-link-test
+          path: apps/link-test/target/release/atlas-archive-link-test.exe
+          retention-days: 14
