@@ -170,7 +170,7 @@ export function AddFicsSheet() {
   const finishedAll = !running && results !== null;
 
   return (
-    <Dialog open={sheetOpen} onClose={closeSheet} title="Add fics" full={running || results !== null} testId="add-fics">
+    <Dialog open={sheetOpen} onClose={closeSheet} title="Add fics" full={running || (results !== null && results.length > 6)} testId="add-fics">
       {pickError && <Notice className="mb-4">{pickError}</Notice>}
       {error && <Notice className="mb-4">{error}</Notice>}
 

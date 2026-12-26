@@ -126,6 +126,13 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     setProgress(null);
   }, []);
 
+  // Closing the finished sheet is the same as Done, so the next Add fics starts fresh. Results that still hold a
+  // question (use the new copy or not) stay until they are answered or dismissed.
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    if (!runningRef.current && results && !results.some((r) => r.kind === 'newer_copy')) dismissResults();
+  }, [results, dismissResults]);
+
   // The phone shell reports how many files it has copied so far. The sheet opens to show it.
   useEffect(() => {
     const onCopying = (e: Event) => {
@@ -201,7 +208,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     () => ({
       sheetOpen,
       openSheet: () => setSheetOpen(true),
-      closeSheet: () => setSheetOpen(false),
+      closeSheet,
       running,
       progress,
       results,
@@ -213,7 +220,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       copying,
       queued,
     }),
-    [sheetOpen, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued],
+    [sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued],
   );
 
   return <ImportCtx.Provider value={value}>{children}</ImportCtx.Provider>;
