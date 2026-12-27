@@ -64,13 +64,15 @@ function ImportStatus() {
 
 export function Shell({ children }: { children: ReactNode }) {
   useScrollMemory();
-  const { reviewCount } = useLibrary();
+  const { reviewCount, typosCount } = useLibrary();
   const { openSheet } = useImport();
 
   const desktop = showsWindowControls();
   // The window's own state drives the edge line: it is drawn only when the window is not maximised.
   const [maximised, setMaximised] = useState(false);
-  const reviewLabel = reviewCount > 0 ? `Review ${reviewCount.toLocaleString('en-US')}` : 'Review';
+  // The Review number counts both the notes and the typos to look at.
+  const reviewTotal = reviewCount + typosCount;
+  const reviewLabel = reviewTotal > 0 ? `Review ${reviewTotal.toLocaleString('en-US')}` : 'Review';
 
   return (
     <div className="min-h-screen bg-ink text-text">

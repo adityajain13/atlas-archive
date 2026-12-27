@@ -108,6 +108,25 @@ pub struct FicState {
     /// When chapters were last added, in ms; 0 when never.
     #[serde(default)]
     pub last_added_at: i64,
+    /// The reader's own changes, removed ones included. Older versions do not send them.
+    #[serde(default)]
+    pub edits: Vec<EditState>,
+}
+
+/// A change the person made in the reader, as the other side has it. A removed change
+/// stays as a row, so the removal can reach devices that never saw the change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditState {
+    pub id: String,
+    pub everywhere: bool,
+    pub chapter: i64,
+    pub nth: i64,
+    pub old: String,
+    pub new: String,
+    pub made_at: i64,
+    pub at: i64,
+    #[serde(default)]
+    pub removed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +179,21 @@ fn stamped_wins(local: &Stamped, remote: &Stamped) -> bool {
         return remote.at > local.at;
     }
     remote.value > local.value
+}
+
+/// Whether the other side's version of a reader change wins. The newer stamp wins; on a tie
+/// a removal wins, then the larger new text, so both sides agree.
+fn edit_wins(remote: &EditState, local: Option<&EditState>) -> bool {
+    let Some(l) = local else {
+        return true;
+    };
+    if remote.at != l.at {
+        return remote.at > l.at;
+    }
+    if remote.removed != l.removed {
+        return remote.removed;
+    }
+    remote.new > l.new
 }
 
 /// Ties between two spots with the same stamp go to the larger place, so both sides agree.
@@ -439,6 +473,20 @@ impl Library {
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
+        let edits = store::edits_of(conn, id)?
+            .into_iter()
+            .map(|e| EditState {
+                id: e.id,
+                everywhere: e.everywhere,
+                chapter: e.chapter,
+                nth: e.nth,
+                old: e.old,
+                new: e.new,
+                made_at: e.made_at,
+                at: e.at,
+                removed: e.removed,
+            })
+            .collect();
         let (checked_at, new_chapters, gone, last_added_at): (i64, i64, i64, i64) = conn
             .query_row(
                 "SELECT checked_at, new_chapters, gone, last_added_at FROM checks WHERE fic_id = ?1",
@@ -473,6 +521,7 @@ impl Library {
             new_chapters,
             gone: gone != 0,
             last_added_at,
+            edits,
         })
     }
 
@@ -1065,6 +1114,32 @@ impl Library {
                 )?;
                 changed = true;
             }
+        }
+
+        // The reader's changes. A newer version of a change replaces the local one; the
+        // text is rebuilt by the caller when anything here changed.
+        for re in &rf.edits {
+            let local_edit = local.edits.iter().find(|e| e.id == re.id);
+            if !edit_wins(re, local_edit) {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO text_edits (id, fic_id, everywhere, chapter, nth, old, new, made_at, at, removed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    re.id,
+                    id,
+                    re.everywhere as i64,
+                    re.chapter,
+                    re.nth,
+                    re.old,
+                    re.new,
+                    re.made_at,
+                    re.at,
+                    re.removed as i64
+                ],
+            )?;
+            changed = true;
         }
 
         if rf.uid < local.uid {

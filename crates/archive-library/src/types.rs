@@ -116,6 +116,10 @@ pub struct FicSummary {
     pub new_chapters: i64,
     /// The book was not found on its site at the last look.
     pub gone: bool,
+    /// Typo fixes still waiting for an answer.
+    pub typos_unsure: i64,
+    /// Typo fixes applied without asking that the person has not looked at yet.
+    pub typos_new: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -404,4 +408,57 @@ pub struct LiveBook {
     pub clean: std::path::PathBuf,
     /// Changes when the book's text or cover changes, so the sync knows to copy it again.
     pub version: String,
+}
+
+/// One row of the Review list for typo fixes, and for the reader's own changes (kind
+/// "mine"). For "mine", `key` is the change's id and `places` is how many places it changes now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FixItem {
+    pub key: String,
+    pub fic_id: i64,
+    pub fic_title: String,
+    /// The chapter's label, as the fic page shows it.
+    pub chapter: String,
+    /// "doubled", "misspelt", "stuck", "spacing", "spelling" or "mine".
+    pub kind: String,
+    /// "fixed", "undone" or "unsure".
+    pub state: String,
+    pub sure: bool,
+    pub answered: bool,
+    pub old: String,
+    pub new: String,
+    pub before: String,
+    pub after: String,
+    pub places: i64,
+}
+
+/// The sentence around a place in the reader, and the word at that place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditSentence {
+    pub sentence: String,
+    pub word: String,
+    /// Where the word starts in the sentence, in code points.
+    pub word_start: usize,
+}
+
+/// Offered after a small edit when the same words may be changed everywhere in the book.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditOffer {
+    pub old: String,
+    pub new: String,
+    /// Whole-word matches of `old` in the book, not counting the place just edited.
+    pub places: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditSaved {
+    pub changed: bool,
+    pub offer: Option<EditOffer>,
+}
+
+/// One typo fix to answer, named by its book and its key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FixRef {
+    pub fic_id: i64,
+    pub key: String,
 }

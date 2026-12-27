@@ -12,6 +12,7 @@ mod kobo;
 mod reader;
 mod site;
 mod syncing;
+mod typos;
 mod wanted;
 
 use archive_library::{
@@ -400,6 +401,27 @@ async fn make_copy(app: AppHandle, state: State<'_, AppState>, id: i64) -> Resul
     .await
 }
 
+/// Makes old books' typo fixes again under the current rules, a little after start so the
+/// window is up first. The page is told at most every 5 seconds while it runs, and at the end.
+fn start_fix_refresh(app: AppHandle, lib: Arc<Library>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let cancel = AtomicBool::new(false);
+        let last = std::cell::Cell::new(None::<std::time::Instant>);
+        let tell = |_done: usize, _total: usize| {
+            let due = last.get().is_none_or(|t| t.elapsed().as_secs() >= 5);
+            if due {
+                changed(&app);
+                last.set(Some(std::time::Instant::now()));
+            }
+        };
+        if let Err(e) = lib.refresh_fixes(&cancel, &tell) {
+            eprintln!("Typo fixes could not be refreshed: {e}");
+        }
+        changed(&app);
+    });
+}
+
 fn start_import_worker(
     app: AppHandle,
     lib: Arc<Library>,
@@ -514,6 +536,7 @@ pub fn run() {
             let kobo = kobo::Shared::new();
             #[cfg(desktop)]
             kobo::start_watch(app.handle().clone(), lib.clone(), kobo.clone());
+            start_fix_refresh(app.handle().clone(), lib.clone());
             app.manage(AppState {
                 lib,
                 jobs,
@@ -615,6 +638,12 @@ pub fn run() {
             wanted::wanted_remove,
             wanted::wanted_retry,
             wanted::open_url,
+            typos::fixes_list,
+            typos::fixes_answer,
+            typos::edit_sentence_at,
+            typos::edit_save,
+            typos::edit_everywhere,
+            typos::edit_remove,
             #[cfg(desktop)]
             kobo::kobo_state,
             #[cfg(desktop)]

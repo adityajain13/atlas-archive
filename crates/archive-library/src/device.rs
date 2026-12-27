@@ -20,10 +20,12 @@ fn rank(s: ReadingStatus) -> u8 {
 impl Library {
     /// Every book that is not removed, with what a device copy needs.
     pub fn live_books(&self) -> Result<Vec<LiveBook>> {
-        let rows: Vec<(i64, String, String, String, String, Option<String>)> = {
+        // id, uid, title, author, cover version, current original, text version.
+        type Row = (i64, String, String, String, String, Option<String>, String);
+        let rows: Vec<Row> = {
             let conn = self.conn();
             let mut stmt = conn.prepare(
-                "SELECT f.id, f.uid, f.title, f.author, f.cover_version, o.sha256
+                "SELECT f.id, f.uid, f.title, f.author, f.cover_version, o.sha256, f.text_version
                  FROM fics f LEFT JOIN originals o ON o.fic_id = f.id AND o.current = 1
                  WHERE f.removed = 0 ORDER BY f.id",
             )?;
@@ -35,6 +37,7 @@ impl Library {
                     r.get(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get(6)?,
                 ))
             })?;
             let mut out = Vec::new();
@@ -44,7 +47,7 @@ impl Library {
             out
         };
         let mut books = Vec::with_capacity(rows.len());
-        for (fic_id, uid, title, author, cover_version, sha) in rows {
+        for (fic_id, uid, title, author, cover_version, sha, text_version) in rows {
             let fandoms = {
                 let conn = self.conn();
                 store::fandoms_of(&conn, fic_id)?
@@ -52,6 +55,13 @@ impl Library {
                     .map(|f| f.name)
                     .collect()
             };
+            // The text version is added only when typo fixes or edits change the text, so a
+            // book with none keeps the version it had before.
+            let mut version = format!("{}-{}", sha.unwrap_or_default(), cover_version);
+            if !text_version.is_empty() {
+                version.push('-');
+                version.push_str(&text_version);
+            }
             books.push(LiveBook {
                 fic_id,
                 uid,
@@ -59,7 +69,7 @@ impl Library {
                 author,
                 fandoms,
                 clean: self.layout.clean(fic_id),
-                version: format!("{}-{}", sha.unwrap_or_default(), cover_version),
+                version,
             });
         }
         Ok(books)

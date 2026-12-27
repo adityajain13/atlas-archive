@@ -140,6 +140,7 @@ dependencies = [
 name = "archive-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "quick-xml",
  "regex",
  "serde",

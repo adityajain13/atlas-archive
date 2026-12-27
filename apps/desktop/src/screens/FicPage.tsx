@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import type { Decision, FicDetail, PassageItem, ReadingStatus } from '../api/types';
+import type { Decision, FicDetail, FixItem, PassageItem, ReadingStatus } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Cover } from '../components/Cover';
 import { Dialog } from '../components/Dialog';
@@ -39,6 +39,8 @@ export function FicPage() {
   const [checkBusy, setCheckBusy] = useState(false);
   const [checkWords, setCheckWords] = useState<string | null>(null);
   const [allChapters, setAllChapters] = useState(false);
+  // The typo fixes of this fic (spec-typos.md). Read again whenever the counts change.
+  const [fixes, setFixes] = useState<FixItem[] | null>(null);
   // Where the reader last was, in words the button can show. Only asked for a fic that has been opened.
   const [resume, setResume] = useState<string | null>(null);
 
@@ -55,6 +57,27 @@ export function FicPage() {
   useEffect(() => {
     void load();
   }, [load, fics]);
+
+  const loadFixes = useCallback(async () => {
+    try {
+      setFixes((await api.fixesList(id)).filter((f) => f.kind !== 'mine'));
+    } catch {
+      setFixes([]);
+    }
+  }, [id]);
+  useEffect(() => {
+    void loadFixes();
+  }, [loadFixes, fics, detail?.typos_new, detail?.typos_unsure]);
+
+  const answerFix = async (f: FixItem, apply: boolean) => {
+    setActionError(null);
+    try {
+      await api.fixesAnswer([{ fic_id: f.fic_id, key: f.key }], apply);
+    } catch (e) {
+      setActionError(errorText(e, 'That change could not be saved. Try again.'));
+    }
+    await Promise.all([loadFixes(), load()]);
+  };
 
   const progress = detail?.progress ?? null;
   const chapterTotal = detail?.chapters ?? 0;
@@ -313,6 +336,42 @@ export function FicPage() {
               See what was cut
             </button>
           </p>
+
+          {fixes && fixes.length > 0 && (
+            <section aria-labelledby="fic-typos" className="flex flex-col gap-1">
+              <h3 id="fic-typos" className="text-sm font-medium uppercase tracking-wider text-muted">
+                Typos
+              </h3>
+              {detail.typos_new + detail.typos_unsure > 0 ? (
+                <p className="text-base text-text">
+                  {formatNumber(detail.typos_new)} fixed, {formatNumber(detail.typos_unsure)} to look at.{' '}
+                  <Link to={`/review?tab=typos&fic=${id}`} className={btnLinkText}>
+                    Look at them
+                  </Link>
+                </p>
+              ) : (
+                // All answered: the list is here, with the ones put back, so each can still be changed.
+                <ul className="flex flex-col gap-2">
+                  {fixes.map((f) => (
+                    <li key={f.key} className="flex flex-wrap items-center justify-between gap-3 text-base">
+                      <span>
+                        “{f.old}” to “{f.new}”{' '}
+                        <span className="text-sm text-muted">{f.state === 'undone' ? 'Left as it was' : 'Fixed'}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className={btnSecondary}
+                        disabled={busy}
+                        onClick={() => void answerFix(f, f.state === 'undone')}
+                      >
+                        {f.state === 'undone' ? 'Fix it' : 'Undo'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
 
           {detail.problems.length > 0 && (
             <ul className="flex flex-col gap-1 text-sm text-muted lg:text-base">

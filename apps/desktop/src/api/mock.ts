@@ -6,6 +6,7 @@ import { createMockReader } from './mockReader';
 import { createMockCurrent } from './mockCurrent';
 import type {
   Decision,
+  EditOffer,
   FandomRef,
   FetchStep,
   SiteRead,
@@ -15,16 +16,28 @@ import type {
   FicPatch,
   FicStatus,
   FicSummary,
+  EditSaved,
+  FixItem,
+  FixKind,
+  FixRef,
+  FixState,
   ImportOutcome,
   ImportProgress,
   ItemRef,
   LibraryInfo,
   PassageItem,
   ReadingStatus,
+  SentenceAt,
   Site,
+  SpotPlace,
 } from './types';
 
 interface Fandom extends FandomRef {}
+
+// One of the person's edits in the reader. everywhere: the word or words are changed in the whole book.
+interface MockEdit extends FixItem {
+  everywhere: boolean;
+}
 
 const FANDOMS: Fandom[] = [
   { id: 1, name: 'Tidewatch', colour: '#1d2f4a' },
@@ -281,6 +294,8 @@ function buildStore(seeds: Seed[]): Stored[] {
       fic_status: s.status,
       site: s.site,
       review_count: 0,
+      typos_unsure: 0,
+      typos_new: 0,
       added_at: new Date(Date.UTC(2026, 9, 1 + (id % 80))).toISOString(),
       cover,
       removed: s.removed ?? false,
@@ -344,6 +359,32 @@ function reviewItems(store: Stored[]): PassageItem[] {
   });
 }
 
+// Typos: a few invented fixes of every kind, on the first fics. sure fixes are applied at once; unsure ones wait for an
+// answer. The words are made up (no text from a real fic).
+interface FixSeed {
+  fic: number;
+  kind: FixKind;
+  sure: boolean;
+  state: FixState;
+  answered: boolean;
+  chapter: string;
+  old: string;
+  new: string;
+  before: string;
+  after: string;
+}
+const FIX_SEED: FixSeed[] = [
+  { fic: 1, kind: 'doubled', sure: true, state: 'fixed', answered: false, chapter: 'Chapter 2', old: 'the the', new: 'the', before: 'Mara carried the lantern down to the the quay before anyone woke.', after: 'Nobody asked her where she had been.' },
+  { fic: 1, kind: 'stuck', sure: true, state: 'fixed', answered: false, chapter: 'Chapter 4', old: 'offthe', new: 'off the', before: 'Quay pushed the boat offthe sand with one foot.', after: 'The tide did the rest.' },
+  { fic: 1, kind: 'spacing', sure: true, state: 'fixed', answered: false, chapter: 'Chapter 5', old: 'boats .', new: 'boats.', before: 'Three boats were tied up under the wall', after: 'and none of them had lamps lit.' },
+  { fic: 1, kind: 'misspelt', sure: true, state: 'undone', answered: true, chapter: 'Chapter 6', old: 'recieve', new: 'receive', before: 'Ines asked the harbour clerk to recieve the ledger.', after: 'He said he would think about it.' },
+  { fic: 1, kind: 'spelling', sure: false, state: 'unsure', answered: false, chapter: 'Chapter 7', old: 'grey', new: 'gray', before: 'The sky over the quay was grey and low.', after: 'Sol wrote the hour down anyway.' },
+  { fic: 2, kind: 'stuck', sure: false, state: 'unsure', answered: false, chapter: 'Chapter 3', old: 'lanternto', new: 'lantern to', before: 'Brandt went back for the lanternto and forgot the rope.', after: 'Wren laughed at him from the boathouse door.' },
+  { fic: 2, kind: 'misspelt', sure: true, state: 'fixed', answered: false, chapter: 'Chapter 8', old: 'definately', new: 'definitely', before: 'It was definately the same bell as before.', after: 'Nobody rang it twice.' },
+  { fic: 3, kind: 'doubled', sure: true, state: 'fixed', answered: false, chapter: 'Chapter 1', old: 'was was', new: 'was', before: 'The ferry was was late again, and the wind had turned.', after: 'Marlow counted the crates twice.' },
+  { fic: 4, kind: 'spacing', sure: true, state: 'fixed', answered: true, chapter: 'Chapter 2', old: 'the  lamp', new: 'the lamp', before: 'Ila set the  lamp on the rail and went below.', after: 'Nobody came up until morning.' },
+];
+
 // The mock library. Each call to createMockBackend starts fresh, so tests do not share state.
 export function createMockBackend(): Backend {
   const store = buildStore(emptyLibrary() ? [] : fixtureSeeds());
@@ -351,7 +392,90 @@ export function createMockBackend(): Backend {
   const review = emptyLibrary() ? [] : reviewItems(store);
   const listeners = new Set<() => void>();
   const importListeners = new Set<(p: ImportProgress) => void>();
-  const undo: { key: string; prev: PassageItem; ficId: number }[][] = [];
+  // Each answer or batch of answers is one step; a step is the list of functions that put its parts back.
+  const undo: (() => void)[][] = [];
+  // The typo fixes of every fic, and the person's own edits in the reader (kind "mine").
+  const fixes: FixItem[] = FIX_SEED.map((f, i) => ({
+    key: `t:fx${i}`,
+    fic_id: f.fic,
+    fic_title: store[f.fic - 1]?.summary.title ?? '',
+    chapter: f.chapter,
+    kind: f.kind,
+    state: f.state,
+    sure: f.sure,
+    answered: f.answered,
+    old: f.old,
+    new: f.new,
+    before: f.before,
+    after: f.after,
+    places: 1,
+  }));
+  // The person's edits, in order. The reader serves the text with them applied.
+  let edits: MockEdit[] = [];
+  let nextEdit = 1;
+  const mockEdit = (ficId: number, everywhere: boolean, old: string, next: string, places: number): MockEdit => ({
+    key: `e${nextEdit++}`,
+    fic_id: ficId,
+    fic_title: byId(ficId).summary.title,
+    chapter: 'Chapter 1',
+    kind: 'mine',
+    state: 'fixed',
+    sure: true,
+    answered: false,
+    old,
+    new: next,
+    before: '',
+    after: '',
+    places,
+    everywhere,
+  });
+  // The chapter text as the reader gets it: the mock's text with the person's edits applied, in order.
+  const editedText = (ficId: number, html: string): string => {
+    let out = html;
+    for (const e of edits) {
+      if (e.fic_id !== ficId) continue;
+      if (e.everywhere) {
+        out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(e.old)}(?![\\p{L}\\p{N}])`, 'gu'), e.new);
+      } else {
+        out = out.replace(e.old, e.new);
+      }
+    }
+    return out;
+  };
+  // How many places a word is in the fic's text now, counted in every chapter.
+  const countWord = async (ficId: number, word: string): Promise<number> => {
+    const chapters = byId(ficId).detail.chapters;
+    let total = 0;
+    for (let c = 0; c < Math.min(chapters, 40); c += 1) {
+      const text = plainText(await reader.readerChapter(ficId, c));
+      total += (text.match(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(word)}(?![\\p{L}\\p{N}])`, 'gu')) ?? []).length;
+    }
+    return total;
+  };
+  // The sentence and the word around a place in a block, as the backend gives them.
+  const sentenceAt = async (ficId: number, spot: SpotPlace): Promise<SentenceAt | null> => {
+    const html = await reader.readerChapter(ficId, spot.chapter);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const block = doc.querySelector(`[data-b="${spot.block}"]`);
+    const cps = Array.from(block?.textContent ?? '');
+    if (cps.length === 0) return null;
+    const at = Math.min(Math.max(0, spot.char), cps.length - 1);
+    const isWord = (ch: string) => /[\p{L}\p{N}'’-]/u.test(ch);
+    let ws = at;
+    while (ws > 0 && isWord(cps[ws - 1])) ws -= 1;
+    let we = at;
+    while (we < cps.length && isWord(cps[we])) we += 1;
+    if (we === ws) return null;
+    let start = at;
+    while (start > 0 && !/[.!?]/.test(cps[start - 1])) start -= 1;
+    let end = at;
+    while (end < cps.length && !/[.!?]/.test(cps[end])) end += 1;
+    if (end < cps.length) end += 1;
+    const lead = cps.slice(start, end).findIndex((ch) => !/\s/.test(ch));
+    const from = start + Math.max(0, lead);
+    const sentence = cps.slice(from, end).join('').trimEnd();
+    return { sentence, word: cps.slice(ws, we).join(''), word_start: ws - from };
+  };
   let nextJob = 1;
   const cancelled = new Set<number>();
   const newerCopies = new Map<string, { fic_id: number; new_chapters: number }>();
@@ -380,6 +504,11 @@ export function createMockBackend(): Backend {
       const all = passagesOf(id);
       s.summary.review_count = pending;
       s.detail.review_count = pending;
+      const mine = fixes.filter((f) => f.fic_id === id);
+      s.summary.typos_unsure = mine.filter((f) => f.state === 'unsure' && !f.answered).length;
+      s.summary.typos_new = mine.filter((f) => f.sure && f.state === 'fixed' && !f.answered).length;
+      s.detail.typos_unsure = s.summary.typos_unsure;
+      s.detail.typos_new = s.summary.typos_new;
       s.detail.cut_count = all.filter((p) => p.state === 'cut').length;
       s.detail.translation_count = all.filter((p) => p.state === 'kept').length;
     }
@@ -404,13 +533,26 @@ export function createMockBackend(): Backend {
     for (const cb of listeners) cb();
   };
 
-  // Records the previous state of each item so undo can put it back.
-  const snapshot = (items: ItemRef[]): { key: string; prev: PassageItem; ficId: number }[] => {
-    const out: { key: string; prev: PassageItem; ficId: number }[] = [];
+  // Records how each item was before, so undo can put it back.
+  const snapshot = (items: ItemRef[]): (() => void)[] => {
+    const out: (() => void)[] = [];
     for (const ref of items) {
-      const r = review.find((x) => x.fic_id === ref.fic_id && x.id === ref.id);
-      const p = r ?? byId(ref.fic_id).passages.find((x) => x.id === ref.id);
-      if (p) out.push({ key: `${ref.fic_id}:${ref.id}`, prev: { ...p }, ficId: ref.fic_id });
+      const ridx = review.findIndex((x) => x.fic_id === ref.fic_id && x.id === ref.id);
+      if (ridx >= 0) {
+        const prev = review[ridx];
+        out.push(() => {
+          review[ridx] = prev;
+        });
+        continue;
+      }
+      const s = byId(ref.fic_id);
+      const pidx = s.passages.findIndex((x) => x.id === ref.id);
+      if (pidx >= 0) {
+        const prev = s.passages[pidx];
+        out.push(() => {
+          s.passages[pidx] = prev;
+        });
+      }
     }
     return out;
   };
@@ -426,6 +568,14 @@ export function createMockBackend(): Backend {
     const pidx = s.passages.findIndex((p) => p.id === ref.id);
     if (pidx >= 0) s.passages[pidx] = { ...s.passages[pidx], state };
   };
+
+  const reader = createMockReader({
+    find: (id) => {
+      const s = byId(id);
+      return { summary: s.summary, detail: s.detail };
+    },
+    changed: () => emitLibrary(),
+  });
 
   return {
     async listFics() {
@@ -484,6 +634,62 @@ export function createMockBackend(): Backend {
       if (batch.length) undo.push(batch);
       emitLibrary();
     },
+    async fixesList(ficId) {
+      const typos = fixes.filter((f) => ficId === undefined || f.fic_id === ficId);
+      const mine = edits.filter((e) => ficId === undefined || e.fic_id === ficId);
+      return [...typos, ...mine.map(({ everywhere: _everywhere, ...e }) => e)].map((f) => ({ ...f }));
+    },
+    async fixesAnswer(items: FixRef[], apply: boolean) {
+      const batch: (() => void)[] = [];
+      for (const ref of items) {
+        const f = fixes.find((x) => x.fic_id === ref.fic_id && x.key === ref.key);
+        if (!f) continue;
+        const prev = { ...f };
+        batch.push(() => Object.assign(f, prev));
+        f.answered = true;
+        f.state = apply ? 'fixed' : 'undone';
+      }
+      if (batch.length) undo.push(batch);
+      emitLibrary();
+    },
+    async editSentenceAt(ficId, spot: SpotPlace): Promise<SentenceAt> {
+      byId(ficId);
+      const at = await sentenceAt(ficId, spot);
+      if (!at) throw new Error('There is no word at that place.');
+      return at;
+    },
+    async editSave(ficId, spot: SpotPlace, sentenceOld, sentenceNew): Promise<EditSaved> {
+      byId(ficId);
+      if (sentenceOld === sentenceNew) return { changed: false, offer: null };
+      edits.push({ ...mockEdit(ficId, false, sentenceOld, sentenceNew, 1) });
+      // A single word split or joined (the same word in other places): offer to change those too.
+      const a = sentenceOld.split(' ');
+      const b = sentenceNew.split(' ');
+      let p = 0;
+      while (p < a.length && p < b.length && a[p] === b[p]) p += 1;
+      let q = 0;
+      while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q += 1;
+      const oldMid = a.slice(p, a.length - q);
+      const newMid = b.slice(p, b.length - q);
+      let offer: EditOffer | null = null;
+      if (oldMid.length === 1 && newMid.length >= 1 && newMid.length <= 2) {
+        const places = await countWord(ficId, oldMid[0]);
+        if (places > 0) offer = { old: oldMid[0], new: newMid.join(' '), places };
+      }
+      emitLibrary();
+      return { changed: true, offer };
+    },
+    async editEverywhere(ficId, old, next) {
+      byId(ficId);
+      const places = await countWord(ficId, old);
+      edits.push({ ...mockEdit(ficId, true, old, next, places) });
+      emitLibrary();
+      return places;
+    },
+    async editRemove(ficId, id) {
+      edits = edits.filter((e) => !(e.fic_id === ficId && e.key === id));
+      emitLibrary();
+    },
     async acceptGuesses(items) {
       // Each item takes its own guess. An item with no guess is left for a person to decide.
       const decided = items
@@ -497,16 +703,7 @@ export function createMockBackend(): Backend {
     async undoLastAnswer() {
       const batch = undo.pop();
       if (!batch) return false;
-      for (const entry of batch) {
-        const ridx = review.findIndex((r) => `${r.fic_id}:${r.id}` === entry.key);
-        if (ridx >= 0) {
-          review[ridx] = entry.prev;
-        } else {
-          const s = byId(entry.ficId);
-          const pidx = s.passages.findIndex((p) => `${entry.ficId}:${p.id}` === entry.key);
-          if (pidx >= 0) s.passages[pidx] = entry.prev;
-        }
-      }
+      for (const put of batch.reverse()) put();
       emitLibrary();
       return true;
     },
@@ -728,13 +925,8 @@ export function createMockBackend(): Backend {
       pdfToFic: () => 0,
       changed: () => emitLibrary(),
     }),
-    ...createMockReader({
-      find: (id) => {
-        const s = byId(id);
-        return { summary: s.summary, detail: s.detail };
-      },
-      changed: () => emitLibrary(),
-    }),
+    ...reader,
+    readerChapter: async (id, chapter) => editedText(id, await reader.readerChapter(id, chapter)),
     ...createMockSync({
       ficSummary: (id) => {
         const s = store.find((x) => x.summary.id === id);
@@ -749,6 +941,14 @@ export function createMockBackend(): Backend {
       },
     }),
   };
+}
+
+// Text of an HTML chapter with its tags taken out, for counting words.
+function plainText(html: string): string {
+  return new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
+}
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Fake fics on a fake site. Each key is an invented work or story: pages is how many pages it has; check is how many

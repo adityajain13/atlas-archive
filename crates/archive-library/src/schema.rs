@@ -184,6 +184,31 @@ CREATE TABLE checks (
 );
 "#;
 
+/// Version 4: typo fixes and the reader's word edits. Only adds things. `made_at` is the
+/// order the edits are applied in; `at` is the sync stamp of the last change to a row.
+const V4_SQL: &str = r#"
+CREATE TABLE text_edits (
+    id TEXT PRIMARY KEY,
+    fic_id INTEGER NOT NULL REFERENCES fics(id) ON DELETE CASCADE,
+    everywhere INTEGER NOT NULL,
+    chapter INTEGER NOT NULL,
+    nth INTEGER NOT NULL,
+    old TEXT NOT NULL,
+    new TEXT NOT NULL,
+    made_at INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    removed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX text_edits_fic ON text_edits(fic_id);
+
+ALTER TABLE fics ADD COLUMN typos_unsure INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE fics ADD COLUMN typos_new INTEGER NOT NULL DEFAULT 0;
+-- The typo rules version this book was last built with; older books are built again.
+ALTER TABLE fics ADD COLUMN typo_rules INTEGER NOT NULL DEFAULT 0;
+-- Changes when the applied fixes or edits change, so devices copy the book again.
+ALTER TABLE fics ADD COLUMN text_version TEXT NOT NULL DEFAULT '';
+"#;
+
 /// Fills what version 2 needs from the rows already here. Runs in the same transaction
 /// as `V2_SQL`, so a failure leaves the library exactly as it was.
 fn migrate_v2_rows(conn: &Connection) -> Result<()> {
@@ -265,6 +290,12 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", 3)?;
         tx.commit()?;
     }
+    if version < 4 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(V4_SQL)?;
+        tx.pragma_update(None, "user_version", 4)?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -303,7 +334,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         let fics: i64 = conn
             .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
             .unwrap();
@@ -383,7 +414,8 @@ mod tests {
         assert_eq!(uids, uids_again);
     }
 
-    /// A version 2 library keeps its rows when version 3 is added, and gets the reader tables.
+    /// A version 2 library keeps its rows when versions 3 and 4 are added, and gets the reader
+    /// tables and the typo tables.
     #[test]
     fn version_two_library_gains_reader_tables_and_keeps_rows() {
         let conn = Connection::open_in_memory().unwrap();
@@ -394,7 +426,10 @@ mod tests {
             .unwrap();
         conn.pragma_update(None, "user_version", 2).unwrap();
         conn.execute_batch(
-            "DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;",
+            "DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;
+             DROP TABLE text_edits;
+             ALTER TABLE fics DROP COLUMN typos_unsure; ALTER TABLE fics DROP COLUMN typos_new;
+             ALTER TABLE fics DROP COLUMN typo_rules; ALTER TABLE fics DROP COLUMN text_version;",
         )
         .unwrap();
 
@@ -402,7 +437,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM answers", [], |r| r.get(0))
             .unwrap();
@@ -424,6 +459,14 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 0, "{table} starts empty");
         }
+        let edits: i64 = conn
+            .query_row("SELECT COUNT(*) FROM text_edits", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(edits, 0, "text_edits starts empty");
+        let rules: i64 = conn
+            .query_row("SELECT typo_rules FROM fics WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rules, 0, "every book is built again for the typo rules");
     }
 
     #[test]

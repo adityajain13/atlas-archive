@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import type { Bookmark, FicDetail, FontRow, ReaderBook, ReadingStatus, SearchHit, Spot } from '../api/types';
+import type { Bookmark, FicDetail, FontRow, ReaderBook, ReadingStatus, SearchHit, Spot, SpotPlace } from '../api/types';
 import { BottomBar, HitBar, ProgressLine, TopBar, TopStrip } from '../components/reader/Chrome';
 import { ContentsPanel, SearchPanel, SettingsPanel } from '../components/reader/Panels';
+import { FixSheet } from '../components/reader/FixSheet';
 import { Surface, type Hit, type Move, type SurfaceHandle } from '../components/reader/Surface';
 import '../components/reader/reader.css';
 import { useSync } from '../state/SyncContext';
@@ -72,6 +73,8 @@ function ReaderFor({ id }: { id: number }) {
   const [fontProblems, setFontProblems] = useState<string[]>([]);
   const [barsOn, setBarsOn] = useState(true);
   const [panel, setPanel] = useState<Panel | null>(null);
+  // The word held for the fix sheet ("Fix this line"), or null when it is shut.
+  const [fixAt, setFixAt] = useState<SpotPlace | null>(null);
   const panelRef = useRef<Panel | null>(null);
   panelRef.current = panel;
   const [contentsTab, setContentsTab] = useState<'chapters' | 'bookmarks'>('chapters');
@@ -596,6 +599,10 @@ function ReaderFor({ id }: { id: number }) {
         onMove={onMove}
         onTap={onTap}
         onNotice={onSurfaceNotice}
+        onHold={(spot) => {
+          // A held word opens the sheet only when no other panel is open over the text.
+          if (panel === null) setFixAt({ chapter: spot.chapter, block: spot.block, char: spot.char });
+        }}
       />
 
       {barsOn && (
@@ -714,6 +721,20 @@ function ReaderFor({ id }: { id: number }) {
           spreadAvailable={wide}
           wide={wide}
           onClose={() => setPanel(null)}
+        />
+      )}
+
+      {fixAt && (
+        <FixSheet
+          ficId={id}
+          spot={fixAt}
+          wide={wide}
+          onClose={() => setFixAt(null)}
+          onChanged={() => surface.current?.reload()}
+          onDone={(message) => {
+            setFixAt(null);
+            showNotice(message);
+          }}
         />
       )}
 

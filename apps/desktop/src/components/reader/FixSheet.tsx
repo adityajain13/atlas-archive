@@ -1,0 +1,169 @@
+// The "Fix this line" sheet: the sentence around a held word, in a text field, with the word selected. Saving changes
+// the clean copy only; the original file is never touched. When the same word is in other places, it offers to change
+// those too.
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../../api';
+import type { EditOffer, SentenceAt, SpotPlace } from '../../api/types';
+import { errorText } from '../../lib/errors';
+import { plural } from '../../lib/format';
+import { wordRange } from '../../lib/reader/hold';
+import { btnPrimary } from '../ui';
+import { PanelShell } from './Panels';
+
+interface Props {
+  ficId: number;
+  spot: SpotPlace;
+  wide: boolean;
+  onClose(): void;
+  // The text changed: the open chapters are read again.
+  onChanged(): void;
+  // Done: the sheet closes and the message is shown once.
+  onDone(message: string): void;
+}
+
+const outlineBtn = 'inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-sans';
+
+export function FixSheet({ ficId, spot, wide, onClose, onChanged, onDone }: Props) {
+  const [read, setRead] = useState<SentenceAt | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [offer, setOffer] = useState<EditOffer | null>(null);
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+  const offerRef = useRef<HTMLButtonElement>(null);
+  const selected = useRef(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .editSentenceAt(ficId, spot)
+      .then((s) => {
+        if (!live) return;
+        setRead(s);
+        setDraft(s.sentence);
+      })
+      .catch((e: unknown) => {
+        if (live) setLoadError(errorText(e, 'This line could not be read.'));
+      });
+    return () => {
+      live = false;
+    };
+    // The place is the same for the life of the sheet; a new hold opens a new sheet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ficId, spot.chapter, spot.block, spot.char]);
+
+  // Once the text is in the field, the held word is selected and the field has the focus.
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!el || !read || selected.current) return;
+    selected.current = true;
+    const r = wordRange(read.sentence, read.word_start, read.word);
+    el.focus();
+    el.setSelectionRange(r.start, r.end);
+  }, [read]);
+
+  useEffect(() => {
+    if (offer) offerRef.current?.focus();
+  }, [offer]);
+
+  const changed = read !== null && draft !== read.sentence;
+
+  const save = async () => {
+    if (!read || !changed || busy) return;
+    setBusy(true);
+    setSaveError(null);
+    try {
+      const saved = await api.editSave(ficId, spot, read.sentence, draft);
+      if (!saved.changed) {
+        setSaveError('Nothing was changed.');
+        return;
+      }
+      onChanged();
+      if (saved.offer) setOffer(saved.offer);
+      else onDone('Saved.');
+    } catch (e) {
+      setSaveError(errorText(e, 'That change could not be saved. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeAll = async () => {
+    if (!offer || busy) return;
+    setBusy(true);
+    setSaveError(null);
+    try {
+      await api.editEverywhere(ficId, offer.old, offer.new);
+      onChanged();
+      onDone('Saved.');
+    } catch (e) {
+      setSaveError(errorText(e, 'The other places could not be changed. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const textStyle = { background: 'transparent', color: 'var(--r-text)', borderColor: 'var(--r-muted)', fontSize: 16 };
+  const outlineStyle = { borderColor: 'var(--r-muted)', color: 'var(--r-text)' };
+
+  return (
+    <PanelShell title="Fix this line" wide={wide} onClose={onClose} fit>
+      {loadError && (
+        <p role="alert" className="text-sm font-sans" style={{ color: 'var(--r-text)' }}>
+          {loadError}
+        </p>
+      )}
+      {!loadError && !read && <p className="text-sm font-sans" style={{ color: 'var(--r-muted)' }}>Opening</p>}
+
+      {read && !offer && (
+        <div className="flex flex-col gap-4 font-sans">
+          <textarea
+            ref={areaRef}
+            data-autofocus
+            aria-label="The line"
+            value={draft}
+            rows={4}
+            onChange={(e) => setDraft(e.target.value)}
+            className="w-full resize-none rounded-lg border px-3 py-2 leading-6 outline-none"
+            style={textStyle}
+          />
+          {saveError && (
+            <p role="alert" className="text-sm" style={{ color: 'var(--r-text)' }}>
+              {saveError}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={onClose} className={outlineBtn} style={outlineStyle}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => void save()} disabled={!changed || busy} className={btnPrimary}>
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      {read && offer && (
+        <div className="flex flex-col gap-4 font-sans">
+          <p className="text-base" style={{ color: 'var(--r-text)' }}>
+            Change “{offer.old}” to “{offer.new}” in {plural(offer.places, 'more place', 'more places')}?
+          </p>
+          {saveError && (
+            <p role="alert" className="text-sm" style={{ color: 'var(--r-text)' }}>
+              {saveError}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => onDone('Saved.')} className={outlineBtn} style={outlineStyle}>
+              Only this one
+            </button>
+            <button ref={offerRef} type="button" onClick={() => void changeAll()} disabled={busy} className={btnPrimary}>
+              Change them all
+            </button>
+          </div>
+        </div>
+      )}
+    </PanelShell>
+  );
+}

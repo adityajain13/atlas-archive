@@ -13,6 +13,8 @@ const base = (over: Partial<FicSummary> & Pick<FicSummary, 'id' | 'title'>): Fic
   gone: false,
   site: 'ao3',
   review_count: 0,
+  typos_unsure: 0,
+  typos_new: 0,
   added_at: '2026-10-01T00:00:00.000Z',
   cover: '',
   removed: false,

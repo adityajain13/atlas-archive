@@ -1,0 +1,103 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ComponentType, ReactNode } from 'react';
+
+// Each test gets a fresh library, so the mock's typo answers never leak from one test into the next.
+let Review: ComponentType;
+let LibraryProvider: ComponentType<{ children: ReactNode }>;
+let api: typeof import('../api').api;
+
+beforeEach(async () => {
+  vi.resetModules();
+  Review = (await import('./Review')).Review;
+  LibraryProvider = (await import('../state/LibraryContext')).LibraryProvider;
+  api = (await import('../api')).api;
+});
+
+function renderTypos(path = '/review?tab=typos') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <LibraryProvider>
+        <Review />
+      </LibraryProvider>
+    </MemoryRouter>,
+  );
+}
+
+const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(name) });
+
+describe('Review: Typos tab', () => {
+  it('opens on the Typos tab from the address, with the unsure count as its badge', async () => {
+    renderTypos();
+    await screen.findByText('Change to “gray”?');
+    expect(tab('Typos').getAttribute('aria-selected')).toBe('true');
+    expect(tab('Notes').getAttribute('aria-selected')).toBe('false');
+    expect(tab('Typos').textContent).toContain('2');
+  });
+
+  it('lists the not sure rows first, with their line and the change asked for', async () => {
+    renderTypos();
+    await screen.findByText('Change to “gray”?');
+    expect(screen.getByText('Change to “lantern to”?')).toBeTruthy();
+    // The old word is marked in the line it sits in.
+    const mark = screen.getAllByText('grey').find((el) => el.tagName === 'MARK');
+    expect(mark).toBeTruthy();
+  });
+
+  it('fixed by itself rows are closed by default and open from their summary', async () => {
+    renderTypos();
+    await screen.findByText('Change to “gray”?');
+    const summaries = screen.getAllByText(/Fixed by itself/);
+    expect(summaries.length).toBe(3);
+    expect(summaries[0].closest('details')?.open).toBe(false);
+  });
+
+  it('Change takes the row off the list, and Undo brings it back', async () => {
+    const user = userEvent.setup();
+    renderTypos();
+    await screen.findByText('Change to “gray”?');
+    await user.click(screen.getAllByRole('button', { name: 'Change' })[0]);
+    await waitFor(() => expect(screen.queryByText('Change to “gray”?')).toBeNull());
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('Changed.');
+    await user.click(within(status).getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Change to “gray”?');
+  });
+
+  it('These are fine answers every fixed by itself row of that fic at once', async () => {
+    const user = userEvent.setup();
+    renderTypos();
+    await screen.findByText('Change to “gray”?');
+    expect(screen.getAllByText(/Fixed by itself/).length).toBe(3);
+    await user.click(screen.getAllByRole('button', { name: 'These are fine' })[0]);
+    await waitFor(() => expect(screen.getAllByText(/Fixed by itself/).length).toBe(2));
+    // The unsure row of the same fic is still there.
+    expect(screen.getByText('Change to “gray”?')).toBeTruthy();
+  });
+
+  it('a refused answer puts the row back with the message', async () => {
+    const user = userEvent.setup();
+    renderTypos();
+    await screen.findByText('Change to “gray”?');
+    vi.spyOn(api, 'fixesAnswer').mockRejectedValueOnce(new Error('The library is busy. Try again.'));
+    await user.click(screen.getAllByRole('button', { name: 'Change' })[0]);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The library is busy. Try again.');
+    expect(screen.getByText('Change to “gray”?')).toBeTruthy();
+  });
+
+  it('a fic link narrows the list to that fic and links back to all typos', async () => {
+    renderTypos('/review?tab=typos&fic=2');
+    await screen.findByText('Change to “lantern to”?');
+    expect(screen.queryByText('Change to “gray”?')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Show all typos' }).getAttribute('href')).toBe('/review?tab=typos');
+  });
+
+  it('the Notes tab is the default when the address has no tab', async () => {
+    renderTypos('/review');
+    await screen.findByRole('list', { name: 'Parts to review' });
+    expect(tab('Notes').getAttribute('aria-selected')).toBe('true');
+  });
+});

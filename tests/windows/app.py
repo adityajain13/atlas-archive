@@ -2,7 +2,7 @@
 
 Runs after run.py, on the library it left behind. Usage: python app.py <certificate> <its key>
 """
-import json, os, sqlite3, subprocess, sys, time, urllib.request, winreg, zipfile
+import json, os, re, sqlite3, subprocess, sys, time, urllib.request, winreg, zipfile
 
 from playwright.sync_api import sync_playwright
 from reportlab.pdfgen import canvas
@@ -98,7 +98,7 @@ def main():
 
         # New chapters
         old = SITES["/works/900003"]
-        third = '<div id="chapter-3" class="chapter" role="article"><h3 class="title">Chapter 3: The Third Lamp</h3><div class="userstuff module" role="article">' + "".join(f"<p>Oren lit lamp {i} and Mara wrote the number under the last one.</p>" for i in range(20)) + "</div></div>"
+        third = '<div id="chapter-3" class="chapter" role="article"><h3 class="title">Chapter 3: The Third Lamp</h3><div class="userstuff module" role="article">' + "".join(f"<p>Oren lit lamp {i} and Mara wrote the number under the last one.</p>" for i in range(20)) + "<p>It was a warning that the the lamps were a threatto the boats, and Mara had had enough.</p><p>She walked pastt the pier.</p></div></div>"
         SITES["/works/900003"] = lambda: old().replace("2/3", "3/3").replace('</div>\n</div>\n</div>\n<div class="end notes module" id="work_endnotes"', "</div>\n</div>\n" + third + '</div>\n<div class="end notes module" id="work_endnotes"')
         ao3 = sql("SELECT id FROM fics WHERE site_number = '900003'")[0][0]
         page.evaluate(f"location.hash = '#/fic/{ao3}'")
@@ -106,6 +106,50 @@ def main():
         check("a new chapter is added", bool(until(lambda: sql("SELECT chapters, fic_status FROM fics WHERE id = ?", ao3)[0] == (3, "finished"), 60)), (sql("SELECT chapters, fic_status FROM fics WHERE id = ?", ao3), text()[:400]))
         time.sleep(2)
         shot("newchapter")
+
+        # Typos: the sure ones are fixed and listed, and Undo puts the author's text back
+        clean = os.path.join(DATA, "library", "clean", f"{ao3}.epub")
+        def story():
+            with zipfile.ZipFile(clean) as z:
+                return "\n".join(z.read(n).decode("utf8", "replace") for n in z.namelist() if n.endswith("html"))
+        check("sure typos are fixed in the clean copy", bool(until(lambda: "that the lamps were a threat to the boats" in story(), 20)), story()[-900:])
+        check("good English is left alone", "had had enough" in story())
+        fixes = ask("fixes_list", {"ficId": ao3})
+        check("the fixes are listed", {"the the", "threatto"} <= {f["old"] for f in fixes}, fixes)
+        page.evaluate(f"location.hash = '#/review?tab=typos&fic={ao3}'")
+        page.get_by_text("Fixed by itself").click()
+        time.sleep(1)
+        shot("typos")
+        row = page.get_by_role("listitem").filter(has_text="threatto")
+        row.get_by_role("button", name="Undo").click()
+        check("Undo puts the author's text back", bool(until(lambda: "a threatto the boats" in story(), 20)), story()[-900:])
+        original = sql("SELECT sha256 FROM originals WHERE fic_id = ? AND current = 1", ao3)[0][0]
+        with zipfile.ZipFile(os.path.join(DATA, "library", "originals", f"{original}.epub")) as z:
+            kept = "".join(z.read(n).decode("utf8", "replace") for n in z.namelist() if n.endswith("html"))
+        check("the original keeps every typo", "the the lamps were a threatto the boats" in kept)
+
+        # A small edit: right click a word, fix the line
+        page.evaluate(f"location.hash = '#/fic/{ao3}'")
+        page.get_by_role("link", name="Start reading").or_(page.get_by_role("link", name="Continue")).first.click()
+        until(lambda: page.locator("[data-b]").count() > 3)
+        ask("reader_save_spot", {"id": ao3, "spot": {"chapter": 2, "block": 3, "char": 0, "text": ""}, "atEnd": False})
+        page.evaluate("history.back()")
+        page.get_by_role("link", name="Continue").first.click()
+        line = page.locator("[data-b]", has_text="Oren lit lamp 4 and").first
+        line.wait_for()
+        line.scroll_into_view_if_needed()
+        line.click(button="right", position={"x": 12, "y": 12})
+        area = page.get_by_role("dialog").get_by_role("textbox")
+        area.fill(area.input_value().replace("Oren", "Wren"))
+        shot("edit")
+        page.get_by_role("button", name="Save", exact=True).click()
+        check("a small edit is saved", bool(until(lambda: "Wren lit lamp 4" in story(), 20)), story()[-900:])
+        offer = page.get_by_role("button", name="Change them all")
+        check("it offers to change the word everywhere", bool(until(lambda: offer.count(), 10)), text()[-400:])
+        offer.click()
+        check("and does so", bool(until(lambda: "Oren lit" not in story() and "Wren lit lamp 19" in story(), 20)))
+        check("the reader shows it", bool(until(lambda: "Wren lit lamp 4" in text(), 10)))
+        shot("edited")
 
         # Old PDFs: one the site has, one already here, one gone from the site, one with no link
         one = "\n".join(l for l in fixture("ffnet_ch1.html").splitlines() if not l.startswith("<select"))
@@ -135,6 +179,12 @@ def main():
         check("everything goes on the Kobo by itself", bool(until(lambda: len(books()) >= live - 1, 60)), (live, books(), ask("kobo_state")))
         time.sleep(3)
         check("each file is a whole book", bool(books()) and all(zipfile.ZipFile(os.path.join(folder, b)).testzip() is None for b in books()))
+        on_kobo = lambda: "".join(z.read(n).decode("utf8", "replace") for b in books() for z in [zipfile.ZipFile(os.path.join(folder, b))] for n in z.namelist() if n.endswith("html"))
+        plain = lambda: re.sub("<[^>]+>", "", on_kobo())
+        check("the Kobo has the edited text", "Wren lit lamp 4" in plain() and "Oren lit" not in plain())
+        ask("fixes_answer", {"items": [{"fic_id": ao3, "key": f["key"]} for f in fixes if f["old"] == "threatto"], "apply": True})
+        ask("kobo_sync")
+        check("a later fix reaches the Kobo too", bool(until(lambda: "a threat to the boats" in plain(), 40)), ask("kobo_state"))
         check("other files on it are left alone", os.path.exists(os.path.join(KOBO, "someone-elses.epub")))
         page.evaluate("location.hash = '#/sync'")
         time.sleep(2)

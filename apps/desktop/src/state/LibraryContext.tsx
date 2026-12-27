@@ -8,6 +8,8 @@ interface LibraryState {
   error: string | null;
   reload: () => Promise<void>;
   reviewCount: number;
+  // Unsure typos not answered yet, all fics (the Typos tab's badge).
+  typosCount: number;
 }
 
 const LibraryCtx = createContext<LibraryState | null>(null);
@@ -45,7 +47,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const reviewCount = useMemo(() => (fics ?? []).reduce((sum, f) => sum + (f.removed ? 0 : f.review_count), 0), [fics]);
 
-  const value = useMemo(() => ({ fics, error, reload, reviewCount }), [fics, error, reload, reviewCount]);
+  const typosCount = useMemo(() => (fics ?? []).reduce((sum, f) => sum + (f.removed ? 0 : f.typos_unsure), 0), [fics]);
+
+  const value = useMemo(() => ({ fics, error, reload, reviewCount, typosCount }), [fics, error, reload, reviewCount, typosCount]);
   return <LibraryCtx.Provider value={value}>{children}</LibraryCtx.Provider>;
 }
 

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import type { Decision, PassageItem } from '../api/types';
+import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
@@ -101,12 +101,10 @@ function isInDialog(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
-// Notes to review: keyboard first (up and down move, C cuts, K keeps, Z undoes), with the mouse working too.
-export function Review() {
-  const [params, setParams] = useSearchParams();
-  const ficParam = params.get('fic');
-  const ficId = ficParam && /^\d+$/.test(ficParam) ? Number(ficParam) : undefined;
-  const { fics, reviewCount } = useLibrary();
+// The notes to review: keyboard first (up and down move, C cuts, K keeps, Z undoes), with the mouse working too. Only
+// mounted on the Notes tab, so its keys do nothing on the Typos tab.
+function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle: string | undefined }) {
+  const { reviewCount } = useLibrary();
   const [items, setItems] = useState<PassageItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focusIdx, setFocusIdx] = useState(0);
@@ -117,7 +115,6 @@ export function Review() {
   const busyRef = useRef(false);
   const wantFocus = useRef(false);
   const refs = useRef<(HTMLLIElement | null)[]>([]);
-  const ficTitle = useMemo(() => fics?.find((f) => f.id === ficId)?.title, [fics, ficId]);
 
   const load = useCallback(async () => {
     try {
@@ -280,10 +277,9 @@ export function Review() {
   const count = items.length;
   return (
     <div>
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="mt-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Review</h1>
-          <p className="mt-2 text-sm text-muted lg:text-base">
+          <p className="text-sm text-muted lg:text-base">
             {ficId !== undefined ? (
               <>
                 For {ficTitle ?? 'this fic'}.{' '}
@@ -361,6 +357,337 @@ export function Review() {
         onConfirm={() => void acceptAll()}
         onCancel={() => setAcceptOpen(false)}
       />
+    </div>
+  );
+}
+
+type ReviewTab = 'notes' | 'typos';
+
+// Shows the Notes or the Typos list under one heading. The tab is kept in the address (?tab=typos), and ?fic= still
+// narrows either list to one fic.
+export function Review() {
+  const [params, setParams] = useSearchParams();
+  const tab: ReviewTab = params.get('tab') === 'typos' ? 'typos' : 'notes';
+  const ficParam = params.get('fic');
+  const ficId = ficParam && /^\d+$/.test(ficParam) ? Number(ficParam) : undefined;
+  const { fics, reviewCount, typosCount } = useLibrary();
+  const ficTitle = useMemo(() => fics?.find((f) => f.id === ficId)?.title, [fics, ficId]);
+
+  const pick = (next: ReviewTab) => {
+    setParams((prev) => {
+      const out = new URLSearchParams(prev);
+      if (next === 'typos') out.set('tab', 'typos');
+      else out.delete('tab');
+      return out;
+    });
+  };
+
+  return (
+    <div>
+      <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Review</h1>
+      <div role="tablist" aria-label="What to review" className="mt-4 flex gap-1 border-b border-line">
+        <ReviewTabButton id="notes" selected={tab === 'notes'} count={reviewCount} onPick={pick}>
+          Notes
+        </ReviewTabButton>
+        <ReviewTabButton id="typos" selected={tab === 'typos'} count={typosCount} onPick={pick}>
+          Typos
+        </ReviewTabButton>
+      </div>
+      <div role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${tab}`}>
+        {tab === 'notes' ? <NotesReview ficId={ficId} ficTitle={ficTitle} /> : <TyposReview ficId={ficId} ficTitle={ficTitle} />}
+      </div>
+    </div>
+  );
+}
+
+function ReviewTabButton({
+  id,
+  selected,
+  count,
+  onPick,
+  children,
+}: {
+  id: ReviewTab;
+  selected: boolean;
+  count: number;
+  onPick: (tab: ReviewTab) => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      id={`review-tab-${id}`}
+      aria-selected={selected}
+      aria-controls="review-panel"
+      tabIndex={selected ? 0 : -1}
+      onClick={() => onPick(id)}
+      className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-base ${
+        selected ? 'border-moss text-text' : 'border-transparent text-muted hover:text-text'
+      }`}
+    >
+      {children}
+      {count > 0 && <span className="tabular-nums text-sm text-mossLight">{formatNumber(count)}</span>}
+    </button>
+  );
+}
+
+// Typos are shown in this many rows per section, then "Show more".
+const TYPO_PAGE = 50;
+
+// The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
+function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle: string | undefined }) {
+  const [items, setItems] = useState<FixItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [last, setLast] = useState<{ text: string } | null>(null);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api.fixesList(ficId);
+      setItems(list);
+      setError(null);
+      return list;
+    } catch (e) {
+      setError(errorText(e, 'The typos could not be read. Try again.'));
+      return null;
+    }
+  }, [ficId]);
+
+  const { typosCount } = useLibrary();
+  useEffect(() => {
+    void load();
+  }, [load, typosCount]);
+
+  // Rows that are answered leave the list at once. If the backend refuses, the list is read again, which puts them back.
+  // The list is read again after each change, so the screen shows what the backend holds. A failure is shown after that
+  // read, which would otherwise clear it.
+  const answerFixes = async (refs: FixRef[], apply: boolean, text: string) => {
+    const gone = new Set(refs.map((r) => `${r.fic_id}:${r.key}`));
+    setItems((prev) => prev && prev.filter((i) => !gone.has(`${i.fic_id}:${i.key}`)));
+    setError(null);
+    let failure: string | null = null;
+    try {
+      await api.fixesAnswer(refs, apply);
+      setLast({ text });
+    } catch (e) {
+      failure = errorText(e, 'That answer could not be saved. Try again.');
+    }
+    await load();
+    if (failure) setError(failure);
+  };
+
+  const undo = async () => {
+    setLast(null);
+    let failure: string | null = null;
+    try {
+      await api.undoLastAnswer();
+    } catch (e) {
+      failure = errorText(e, 'The last answer could not be undone. Try again.');
+    }
+    await load();
+    if (failure) setError(failure);
+  };
+
+  const removeEdit = async (item: FixItem) => {
+    setItems((prev) => prev && prev.filter((i) => !(i.fic_id === item.fic_id && i.key === item.key)));
+    setError(null);
+    let failure: string | null = null;
+    try {
+      await api.editRemove(item.fic_id, item.key);
+    } catch (e) {
+      failure = errorText(e, 'That edit could not be removed. Try again.');
+    }
+    await load();
+    if (failure) setError(failure);
+  };
+
+  const groups = useMemo(() => {
+    const byFic = new Map<number, { title: string; unsure: FixItem[]; fixed: FixItem[]; edits: FixItem[] }>();
+    for (const item of items ?? []) {
+      let g = byFic.get(item.fic_id);
+      if (!g) {
+        g = { title: item.fic_title, unsure: [], fixed: [], edits: [] };
+        byFic.set(item.fic_id, g);
+      }
+      // Answered fixes and undone sure fixes are not listed here.
+      if (item.kind === 'mine') g.edits.push(item);
+      else if (item.state === 'unsure' && !item.answered) g.unsure.push(item);
+      else if (item.sure && item.state === 'fixed' && !item.answered) g.fixed.push(item);
+    }
+    return [...byFic.entries()].map(([id, g]) => ({ id, ...g })).filter((g) => g.unsure.length + g.fixed.length + g.edits.length > 0);
+  }, [items]);
+
+  if (error && items === null) {
+    return (
+      <div className="flex flex-col gap-4 pt-6">
+        <Notice>{error}</Notice>
+        <div>
+          <button type="button" onClick={() => void load()} className={btnSecondary}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (items === null) return <Loading label="Loading the typos" />;
+
+  const limitOf = (key: string) => limits[key] ?? TYPO_PAGE;
+  const showMore = (key: string) => setLimits((prev) => ({ ...prev, [key]: limitOf(key) + TYPO_PAGE }));
+
+  return (
+    <div className="mt-6">
+      {ficId !== undefined && (
+        <p className="text-sm text-muted lg:text-base">
+          For {ficTitle ?? 'this fic'}.{' '}
+          <Link to="/review?tab=typos" className="text-mossLight hover:underline">
+            Show all typos
+          </Link>
+        </p>
+      )}
+
+      {last && (
+        <p role="status" className="mt-4 text-base text-text">
+          {last.text}{' '}
+          <button type="button" onClick={() => void undo()} className={btnLinkText}>
+            Undo
+          </button>
+        </p>
+      )}
+      {error && <Notice className="mt-4">{error}</Notice>}
+
+      {groups.length === 0 ? (
+        <div className="mt-8 rounded-2xl border border-line bg-surface p-8 text-center">
+          <p className="text-xl font-semibold tracking-tight">No typos to look at.</p>
+        </div>
+      ) : (
+        groups.map((g) => {
+          const unsureKey = `${g.id}:unsure`;
+          const fixedKey = `${g.id}:fixed`;
+          const editKey = `${g.id}:edits`;
+          return (
+            <section key={g.id} aria-labelledby={`typos-fic-${g.id}`} className="mt-8 first:mt-6">
+              <h2 id={`typos-fic-${g.id}`} className="text-xl font-semibold tracking-tight lg:text-2xl">
+                {g.title}
+              </h2>
+
+              {g.unsure.length > 0 && (
+                <div className="mt-4">
+                  <h3 className="text-sm font-medium uppercase tracking-wider text-muted">Not sure</h3>
+                  <ul className="mt-3 flex flex-col gap-3">
+                    {g.unsure.slice(0, limitOf(unsureKey)).map((item) => (
+                      <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
+                        <p className="text-base text-text">
+                          {item.before && <>{item.before} </>}
+                          <mark className="rounded bg-mossDeep px-1 text-mossLight">{item.old}</mark>
+                          {item.after && <> {item.after}</>}
+                        </p>
+                        <p className="mt-2 text-sm text-muted">Change to “{item.new}”?</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            className={btnGuess}
+                            onClick={() => void answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Changed.')}
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            className={btnSecondary}
+                            onClick={() => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Left as it was.')}
+                          >
+                            Leave it
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  {g.unsure.length > limitOf(unsureKey) && (
+                    <button type="button" onClick={() => showMore(unsureKey)} className={`${btnLinkText} mt-3`}>
+                      Show more
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {g.fixed.length > 0 && (
+                <details className="mt-6">
+                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-base text-text">
+                    Fixed by itself ({formatNumber(g.fixed.length)})
+                  </summary>
+                  <ul className="mt-3 flex flex-col gap-3">
+                    {g.fixed.slice(0, limitOf(fixedKey)).map((item) => (
+                      <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
+                        <p className="text-sm text-muted">
+                          “{item.old}” to “{item.new}”
+                        </p>
+                        <p className="mt-2 text-base text-text">
+                          {item.before && <>{item.before} </>}
+                          <mark className="rounded bg-mossDeep px-1 text-mossLight">{item.new}</mark>
+                          {item.after && <> {item.after}</>}
+                        </p>
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            className={btnSecondary}
+                            onClick={() => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Put back.')}
+                          >
+                            Undo
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  {g.fixed.length > limitOf(fixedKey) && (
+                    <button type="button" onClick={() => showMore(fixedKey)} className={`${btnLinkText} mt-3`}>
+                      Show more
+                    </button>
+                  )}
+                </details>
+              )}
+              {g.fixed.length > 0 && (
+                <button
+                  type="button"
+                  className={`${btnLinkText} mt-3`}
+                  onClick={() =>
+                    void answerFixes(
+                      g.fixed.map((i) => ({ fic_id: i.fic_id, key: i.key })),
+                      true,
+                      'Marked as fine.',
+                    )
+                  }
+                >
+                  These are fine
+                </button>
+              )}
+
+              {g.edits.length > 0 && (
+                <div className="mt-6">
+                  <h3 className="text-sm font-medium uppercase tracking-wider text-muted">Your edits</h3>
+                  <ul className="mt-3 flex flex-col gap-3">
+                    {g.edits.slice(0, limitOf(editKey)).map((item) => (
+                      <li key={item.key} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+                        <p className="text-base text-text">
+                          “{item.old}” to “{item.new}”
+                          {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
+                        </p>
+                        <button type="button" className={btnSecondary} onClick={() => void removeEdit(item)}>
+                          Undo
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {g.edits.length > limitOf(editKey) && (
+                    <button type="button" onClick={() => showMore(editKey)} className={`${btnLinkText} mt-3`}>
+                      Show more
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { columnCount, pageLayout, PC_MEASURE_REM, PHONE_PADDING, SPREAD_GAP, tra
 import { type Place } from '../../lib/reader/saver';
 import { blocksIn, blocksInBox, boxRect, findBlock, firstBlockAtY, rangeInBlock, spotFor, type Box } from '../../lib/reader/spot';
 import { LINE_SPACING, type ReaderSettings } from '../../lib/reader/settings';
+import { createHold, type Hold } from '../../lib/reader/hold';
 
 // The reading line is this far below the top of the screen in scroll mode.
 const READ_LINE = 16;
@@ -40,6 +41,8 @@ export interface SurfaceHandle {
   goChapter(chapter: number, where: 'start' | 'end'): void;
   // A place part way through a chapter, for the slider. The block is worked out from the chapter's text.
   goFraction(chapter: number, fraction: number): void;
+  // Loads the chapters on screen again (after a change to the text) and keeps the reading place.
+  reload(): void;
 }
 
 export interface SurfaceProps {
@@ -56,6 +59,8 @@ export interface SurfaceProps {
   onMove(m: Move): void;
   onTap(zone: 'any' | 'left' | 'right' | 'middle'): void;
   onNotice(text: string): void;
+  // A word held (touch) or right-clicked or double-clicked (mouse): the place of that word.
+  onHold(spot: Spot): void;
 }
 
 interface Snap {
@@ -85,7 +90,7 @@ function keepWindow(r: { from: number; to: number }, c: number, n: number): { fr
   return from === r.from && to === r.to ? r : { from, to };
 }
 
-// How much of a chapter has gone by, 0 to 1: 0 with its first line at the top of the screen, and 1 as soon as its
+// How much of a chapter has gone by, 0 to 1: 0 with its first line in view at the top, and 1 as soon as its
 // last line is on the screen.
 function scrolledPart(section: Element, top: number, bottom: number): number {
   const b = section.getBoundingClientRect();
@@ -153,7 +158,7 @@ function clearHighlight(root: HTMLElement) {
 }
 
 export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(props, ref) {
-  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice } = props;
+  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice, onHold } = props;
   const n = chapters.length;
   const pages = settings.mode === 'pages';
   const settingsKey = JSON.stringify(settings);
@@ -161,9 +166,11 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   const onMoveRef = useRef(onMove);
   const onTapRef = useRef(onTap);
   const onNoticeRef = useRef(onNotice);
+  const onHoldRef = useRef(onHold);
   onMoveRef.current = onMove;
   onTapRef.current = onTap;
   onNoticeRef.current = onNotice;
+  onHoldRef.current = onHold;
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -206,6 +213,16 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   const gesture = useRef<{ x: number; y: number; t: number; touch: boolean; moved: number } | null>(null);
   const wheelLock = useRef(0);
   const rafRef = useRef(0);
+  // The word held: the hold is found from the element under the press, and opens the sheet when it has been held still.
+  const holdEl = useRef<Element | null>(null);
+  const holdPoint = useRef({ x: 0, y: 0 });
+  const holdRef = useRef<Hold | null>(null);
+  if (holdRef.current === null) {
+    holdRef.current = createHold(() => {
+      const el = holdEl.current;
+      if (el) openFixAt(el, holdPoint.current);
+    });
+  }
 
   // The space beside the phone's camera. Scrolled text runs through it; a page and the reading line start below it.
   const safeRef = useRef(safeTop);
@@ -575,11 +592,36 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         setRange(around(chapter, n));
         setRestoreTick((t) => t + 1);
       },
+      reload: () => {
+        void reloadLoaded();
+      },
     }),
     // turn reads the latest state through refs, so the handle is built once per window and view count.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pages, n, views],
+    [pages, n, views, bookId],
   );
+
+  // The chapters already on screen are read again in one go, so the text changes at once. The reading place is put back
+  // as after a change of layout: the last place reported is found again in the new text.
+  const reloadLoaded = async () => {
+    const keys = Object.keys(htmlRef.current).map(Number);
+    if (keys.length === 0) return;
+    const fresh = await Promise.all(
+      keys.map(async (c) => {
+        try {
+          return [c, await api.readerChapter(bookId, c)] as const;
+        } catch {
+          // A chapter that cannot be read keeps the text it had.
+          return [c, htmlRef.current[c]] as const;
+        }
+      }),
+    );
+    const next: Record<number, string> = {};
+    for (const [c, text] of fresh) if (text !== undefined) next[c] = text;
+    if (lastSpot.current) pendingRestore.current = { ...lastSpot.current };
+    setHtml((prev) => ({ ...prev, ...next }));
+    setRestoreTick((t) => t + 1);
+  };
 
   const onScroll = () => {
     if (rafRef.current) return;
@@ -602,6 +644,56 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       lastSpot.current = s.spot;
       onMoveRef.current({ place: { spot: s.spot, atEnd: s.atEnd }, fraction: s.fraction, first: s.first, last: s.last, user, restore: false, page: null });
     });
+  };
+
+  // The sheet for the word at a screen point. Only text inside a chapter counts.
+  const openFixAt = (el: Element, p: { x: number; y: number }) => {
+    const block = el.closest<HTMLElement>('[data-b]');
+    if (!block || !wrapRef.current?.contains(block)) return;
+    const spot = spotFor(block, p.x, p.y);
+    if (spot.chapter < 0) return;
+    onHoldRef.current(spot);
+  };
+  const isCoarse = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false);
+  // Links and pictures keep their own taps; a press on them does not start a hold.
+  const holdSkips = (el: Element) => el.closest('a, img, button, input, textarea, select') !== null;
+
+  const onHoldDown = (e: RPointerEvent<HTMLDivElement>) => {
+    // A press that starts a new hold must not leave a click flag behind from an earlier one.
+    suppressClick.current = false;
+    const t = e.target as Element;
+    if (e.pointerType === 'mouse' || e.button !== 0 || holdSkips(t) || !t.closest('[data-b]')) {
+      holdRef.current?.cancel();
+      holdEl.current = null;
+      return;
+    }
+    holdEl.current = t;
+    holdPoint.current = { x: e.clientX, y: e.clientY };
+    holdRef.current?.down({ x: e.clientX, y: e.clientY });
+  };
+  const onHoldMove = (e: RPointerEvent<HTMLDivElement>) => {
+    holdRef.current?.move({ x: e.clientX, y: e.clientY });
+  };
+  const onHoldUp = () => {
+    // The tap that ends a hold is not a tap: no bars, no page turn.
+    if (holdRef.current?.up()) suppressClick.current = true;
+  };
+  // Right click on a PC opens the sheet. On a touch screen the long press is the hold, so the browser's menu is kept off.
+  const onContext = (e: RMouseEvent<HTMLDivElement>) => {
+    const t = e.target as Element;
+    if (isCoarse()) {
+      e.preventDefault();
+      return;
+    }
+    if (holdSkips(t) || !t.closest('[data-b]')) return;
+    e.preventDefault();
+    openFixAt(t, { x: e.clientX, y: e.clientY });
+  };
+  // Double click on a PC opens the sheet too; the word is the one under the pointer.
+  const onDouble = (e: RMouseEvent<HTMLDivElement>) => {
+    const t = e.target as Element;
+    if (isCoarse() || holdSkips(t)) return;
+    openFixAt(t, { x: e.clientX, y: e.clientY });
   };
 
   const onClick = (e: RMouseEvent<HTMLDivElement>) => {
@@ -732,6 +824,12 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         if (!pages) correctAnchor();
         setTick((t) => t + 1);
       }}
+      onPointerDown={onHoldDown}
+      onPointerMove={onHoldMove}
+      onPointerUp={onHoldUp}
+      onPointerCancel={() => holdRef.current?.cancel()}
+      onContextMenu={onContext}
+      onDoubleClick={onDouble}
     >
       {!pages && (
         <div

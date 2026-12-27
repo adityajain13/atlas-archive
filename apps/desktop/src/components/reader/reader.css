@@ -11,6 +11,15 @@
 .reader-text {
   overflow-wrap: anywhere;
 }
+/* On a touch screen a held word opens the fix sheet, so the browser must not select the text under the finger (its
+   menu would cover the sheet). The sheet's own text field is outside .reader-text and keeps its selection. */
+@media (pointer: coarse) {
+  .reader-text {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
 .reader-text p,
 .reader-text ul,
 .reader-text ol,

@@ -407,6 +407,29 @@ fn clean_note(note: Option<String>) -> Result<Option<String>> {
     Ok(Some(t.to_string()))
 }
 
+impl OpenBook {
+    /// How many chapters the reader shows.
+    pub(crate) fn chapter_count(&self) -> usize {
+        self.chapters.len()
+    }
+
+    /// The index of reader chapter `c` among the clean copy's chapters, in spine order.
+    /// Typo fixes and edits count chapters this way.
+    pub(crate) fn spine_index(&self, c: usize) -> usize {
+        let path = &self.chapters[c].path;
+        self.epub
+            .chapters
+            .iter()
+            .position(|ch| &ch.path == path)
+            .unwrap_or(c)
+    }
+
+    /// The block texts of reader chapter `c`, numbered as the reader numbers them.
+    pub(crate) fn blocks(&mut self, c: usize) -> Result<Vec<String>> {
+        Ok(self.text(c)?.blocks.clone())
+    }
+}
+
 impl Library {
     /// Runs `f` on the open book, opening it first when it is not the one kept or when its
     /// clean copy has changed.

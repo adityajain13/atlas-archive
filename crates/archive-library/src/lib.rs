@@ -27,6 +27,7 @@ mod stamp;
 mod store;
 mod sync;
 pub mod types;
+mod typos;
 mod wanted;
 
 use files::Layout;

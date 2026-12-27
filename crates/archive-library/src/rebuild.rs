@@ -12,9 +12,10 @@ use crate::error::{Error, Result};
 use crate::files::{remove_if_there, write_atomic, Layout};
 use crate::store::{self, FicRow, StoredReport};
 use crate::types::FicStatus;
+use crate::typos::{self, Applied};
 use crate::Library;
 use archive_core::report::Outcome;
-use archive_core::Options;
+use archive_core::{Answers, Options};
 use rusqlite::params;
 use std::collections::HashSet;
 use std::fs;
@@ -23,7 +24,11 @@ use std::fs;
 pub(crate) struct Snapshot {
     pub row: FicRow,
     pub sha: Option<String>,
-    pub answers: archive_core::Answers,
+    /// Answers for the note cleaner. Typo answers are kept apart in `typo_answers`.
+    pub answers: Answers,
+    pub typo_answers: Answers,
+    /// The reader's own changes, removed ones included, in the order they are applied.
+    pub text_edits: Vec<store::EditRow>,
     pub options: Options,
     pub edits: HashSet<String>,
     pub fandom_names: Vec<String>,
@@ -38,9 +43,22 @@ pub(crate) fn snapshot(conn: &rusqlite::Connection, id: i64) -> Result<Snapshot>
         .into_iter()
         .map(|f| f.name)
         .collect();
+    // Typo keys never reach the note cleaner, and note keys never reach the typo rules.
+    let mut answers = store::answers(conn, id)?;
+    let typo_answers = Answers(
+        answers
+            .0
+            .iter()
+            .filter(|(k, _)| k.starts_with(typos::PREFIX))
+            .map(|(k, d)| (k.clone(), *d))
+            .collect(),
+    );
+    answers.0.retain(|k, _| !k.starts_with(typos::PREFIX));
     Ok(Snapshot {
         sha: store::current_sha(conn, id)?,
-        answers: store::answers(conn, id)?,
+        answers,
+        typo_answers,
+        text_edits: store::edits_of(conn, id)?,
         options,
         edits: store::edited_fields(conn, id)?,
         fandom_names,
@@ -69,7 +87,7 @@ impl Library {
             let conn = self.conn();
             snapshot(&conn, id)?
         };
-        let prepared = match pre {
+        let mut prepared = match pre {
             Some(p) => p,
             None => {
                 let sha = snap.sha.clone().ok_or_else(|| {
@@ -167,13 +185,23 @@ impl Library {
             None => fs::read(&big_path)?,
         };
 
+        // Typo fixes and the reader's edits go onto the clean text the reader shows. A
+        // failure keeps the book without them; it must never stop a book from being made.
+        let typo: Applied = typos::apply(
+            &prepared.clean,
+            &snap.typo_answers,
+            &snap.text_edits,
+            prepared.language.as_deref(),
+            &mut prepared.report,
+        );
+
         let export_meta = ExportMeta {
             title: title.clone(),
             author: author.clone(),
             fandoms: fandoms.iter().map(|(n, _)| n.clone()).collect(),
             source_url: prepared.identity.source_url.clone(),
         };
-        let clean_out = build::export(&prepared.clean, &export_meta, &big_bytes)?;
+        let clean_out = build::export(&typo.epub, &export_meta, &big_bytes)?;
 
         let report = &prepared.report;
         let review_count = report.count(Outcome::Review) as i64;
@@ -189,6 +217,9 @@ impl Library {
         let stored = StoredReport {
             report: prepared.report.clone(),
             chapter_words: prepared.chapter_words.clone(),
+            typos: typo.fixes.clone(),
+            chapter_labels: typo.labels.clone(),
+            edit_places: typo.edit_places.clone(),
         };
         let json = serde_json::to_string(&stored)?;
 
@@ -231,7 +262,7 @@ impl Library {
             }
             let version_now = version.clone();
             tx.execute(
-                "UPDATE fics SET title = ?2, author = ?3, pairing = ?4, words = ?5, chapters = ?6, fic_status = ?7, summary = ?8, source_url = ?9, rating = ?10, language = ?11, characters = ?12, tags = ?13, published = ?14, updated = ?15, cover_version = ?16, review_count = ?17, cut_count = ?18, translation_count = ?19 WHERE id = ?1",
+                "UPDATE fics SET title = ?2, author = ?3, pairing = ?4, words = ?5, chapters = ?6, fic_status = ?7, summary = ?8, source_url = ?9, rating = ?10, language = ?11, characters = ?12, tags = ?13, published = ?14, updated = ?15, cover_version = ?16, review_count = ?17, cut_count = ?18, translation_count = ?19, typos_unsure = ?20, typos_new = ?21, typo_rules = ?22, text_version = ?23 WHERE id = ?1",
                 params![
                     id,
                     title,
@@ -252,6 +283,10 @@ impl Library {
                     review_count,
                     cut_count,
                     translation_count,
+                    typo.typos_unsure,
+                    typo.typos_new,
+                    typos::RULES,
+                    typo.text_version,
                 ],
             )?;
             tx.execute(

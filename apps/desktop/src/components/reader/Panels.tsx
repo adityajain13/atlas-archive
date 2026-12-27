@@ -13,16 +13,34 @@ export function PanelShell({
   title,
   wide,
   onClose,
+  fit = false,
   children,
 }: {
   title: string;
   wide: boolean;
   onClose: () => void;
+  // fit: a phone sheet is as tall as its content (up to most of the screen) and sits above the keyboard.
+  fit?: boolean;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [keyboard, setKeyboard] = useState(0);
+
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!fit || !vv) return;
+    // The part of the screen under the phone's keyboard: the sheet's bottom edge sits on top of it.
+    const measure = () => setKeyboard(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    measure();
+    vv.addEventListener('resize', measure);
+    vv.addEventListener('scroll', measure);
+    return () => {
+      vv.removeEventListener('resize', measure);
+      vv.removeEventListener('scroll', measure);
+    };
+  }, [fit]);
 
   useEffect(() => {
     const returnTo = document.activeElement as HTMLElement | null;
@@ -65,7 +83,9 @@ export function PanelShell({
 
   const style: CSSProperties = wide
     ? { width: 360, top: 0, bottom: 0, left: 0, background: 'var(--r-raised)', color: 'var(--r-text)', borderRight: '1px solid var(--r-muted)' }
-    : { left: 0, right: 0, bottom: 0, height: '85%', background: 'var(--r-raised)', color: 'var(--r-text)', borderTop: '1px solid var(--r-muted)', borderRadius: '16px 16px 0 0' };
+    : fit
+      ? { left: 0, right: 0, bottom: keyboard, maxHeight: '85%', background: 'var(--r-raised)', color: 'var(--r-text)', borderTop: '1px solid var(--r-muted)', borderRadius: '16px 16px 0 0' }
+      : { left: 0, right: 0, bottom: 0, height: '85%', background: 'var(--r-raised)', color: 'var(--r-text)', borderTop: '1px solid var(--r-muted)', borderRadius: '16px 16px 0 0' };
   return (
     <aside
       ref={panel}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-everywhere"
+description = "Enables the edit_everywhere command without any pre-configured scope."
+commands.allow = ["edit_everywhere"]
+
+[[permission]]
+identifier = "deny-edit-everywhere"
+description = "Denies the edit_everywhere command without any pre-configured scope."
+commands.deny = ["edit_everywhere"]

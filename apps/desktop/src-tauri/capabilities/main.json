@@ -81,6 +81,12 @@
     "allow-wanted-remove",
     "allow-wanted-retry",
     "allow-open-url",
+    "allow-fixes-list",
+    "allow-fixes-answer",
+    "allow-edit-sentence-at",
+    "allow-edit-save",
+    "allow-edit-everywhere",
+    "allow-edit-remove",
     "allow-kobo-state",
     "allow-kobo-sync",
     "allow-kobo-cancel"

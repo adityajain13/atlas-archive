@@ -50,6 +50,13 @@ export function createBackend(): Backend {
     putBackFic: (id) => invoke('put_back_fic', { id }),
     listReview: (ficId) => invoke('list_review', { ficId: ficId ?? null }),
     listCuts: (ficId) => invoke('list_cuts', { ficId }),
+    fixesList: (ficId) => invoke('fixes_list', { ficId: ficId ?? null }),
+    fixesAnswer: (items, apply) => invoke('fixes_answer', { items, apply }),
+    editSentenceAt: (ficId, spot) => invoke('edit_sentence_at', { ficId, chapter: spot.chapter, block: spot.block, char: spot.char }),
+    editSave: (ficId, spot, sentenceOld, sentenceNew) =>
+      invoke('edit_save', { ficId, chapter: spot.chapter, block: spot.block, char: spot.char, sentenceOld, sentenceNew }),
+    editEverywhere: (ficId, old, next) => invoke('edit_everywhere', { ficId, old, new: next }),
+    editRemove: (ficId, id) => invoke('edit_remove', { ficId, id }),
     answer: (items, decision) => invoke('answer', { items, decision }),
     acceptGuesses: (items) => invoke('accept_guesses', { items }),
     undoLastAnswer: () => invoke('undo_last_answer'),

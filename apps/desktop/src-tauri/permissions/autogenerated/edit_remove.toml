@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-remove"
+description = "Enables the edit_remove command without any pre-configured scope."
+commands.allow = ["edit_remove"]
+
+[[permission]]
+identifier = "deny-edit-remove"
+description = "Denies the edit_remove command without any pre-configured scope."
+commands.deny = ["edit_remove"]

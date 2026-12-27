@@ -9,11 +9,57 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-/// The report kept for a book, with the story words of each chapter.
+/// The report kept for a book, with the story words of each chapter. The typo fields
+/// are missing in reports made before typo fixes; they load as empty.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoredReport {
     pub report: Report,
     pub chapter_words: BTreeMap<String, i64>,
+    /// Every typo fix found in the clean copy, applied or not.
+    #[serde(default)]
+    pub typos: Vec<archive_core::typos::Fix>,
+    /// The label of each chapter of the clean copy, by its spine index.
+    #[serde(default)]
+    pub chapter_labels: Vec<String>,
+    /// How many places each live edit changed, by edit id.
+    #[serde(default)]
+    pub edit_places: BTreeMap<String, usize>,
+}
+
+/// One row of `text_edits`: a change the person made in the reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditRow {
+    pub id: String,
+    pub everywhere: bool,
+    pub chapter: i64,
+    pub nth: i64,
+    pub old: String,
+    pub new: String,
+    pub made_at: i64,
+    pub at: i64,
+    pub removed: bool,
+}
+
+/// Every edit of one book, removed ones included, in the order they are applied.
+pub fn edits_of(conn: &Connection, fic_id: i64) -> Result<Vec<EditRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, everywhere, chapter, nth, old, new, made_at, at, removed FROM text_edits
+         WHERE fic_id = ?1 ORDER BY made_at, id",
+    )?;
+    let rows = stmt.query_map(params![fic_id], |r| {
+        Ok(EditRow {
+            id: r.get(0)?,
+            everywhere: r.get::<_, i64>(1)? != 0,
+            chapter: r.get(2)?,
+            nth: r.get(3)?,
+            old: r.get(4)?,
+            new: r.get(5)?,
+            made_at: r.get(6)?,
+            at: r.get(7)?,
+            removed: r.get::<_, i64>(8)? != 0,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// One row of `fics`, as stored.
@@ -45,9 +91,11 @@ pub struct FicRow {
     pub review_count: i64,
     pub cut_count: i64,
     pub translation_count: i64,
+    pub typos_unsure: i64,
+    pub typos_new: i64,
 }
 
-const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count, uid";
+const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count, uid, typos_unsure, typos_new";
 
 fn row_to_fic(r: &Row<'_>) -> rusqlite::Result<FicRow> {
     let json_list = |s: String| -> Vec<String> { serde_json::from_str(&s).unwrap_or_default() };
@@ -79,6 +127,8 @@ fn row_to_fic(r: &Row<'_>) -> rusqlite::Result<FicRow> {
         review_count: r.get(22)?,
         cut_count: r.get(23)?,
         translation_count: r.get(24)?,
+        typos_unsure: r.get(26)?,
+        typos_new: r.get(27)?,
     })
 }
 
@@ -141,6 +191,8 @@ pub fn summary(layout: &Layout, conn: &Connection, row: &FicRow) -> Result<FicSu
         last_read_at: at.map(|ms| crate::files::format_unix(ms / 1000)),
         new_chapters,
         gone: gone != 0,
+        typos_unsure: row.typos_unsure,
+        typos_new: row.typos_new,
     })
 }
 

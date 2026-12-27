@@ -15,6 +15,7 @@ pub mod report;
 pub mod rules;
 pub mod site;
 pub mod translations;
+pub mod typos;
 pub mod write;
 
 use crate::blocks::Doc;

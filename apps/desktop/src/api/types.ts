@@ -29,6 +29,9 @@ export interface FicSummary {
   new_chapters: number;
   // Not on the site any more at the last check.
   gone: boolean;
+  // Typos (spec-typos.md): unsure ones not answered yet, and sure ones applied but not answered.
+  typos_unsure: number;
+  typos_new: number;
 }
 export interface ChapterRow {
   index: number;
@@ -239,6 +242,50 @@ export interface SearchResult {
   hits: SearchHit[];
   more: boolean;
 }
+// Typos (spec-typos.md). A fix is a change the app made or wants to make to the clean copy; "mine" is an edit the
+// person made in the reader. For "mine", key is the edit's id.
+export type FixKind = 'doubled' | 'misspelt' | 'stuck' | 'spacing' | 'spelling' | 'mine';
+export type FixState = 'fixed' | 'undone' | 'unsure';
+export interface FixItem {
+  key: string;
+  fic_id: number;
+  fic_title: string;
+  chapter: string;
+  kind: FixKind;
+  state: FixState;
+  sure: boolean;
+  answered: boolean;
+  old: string;
+  new: string;
+  before: string;
+  after: string;
+  places: number;
+}
+export interface FixRef {
+  fic_id: number;
+  key: string;
+}
+// A place in the reader's text, as the reader holds it (the same fields as a spot, without its text).
+export interface SpotPlace {
+  chapter: number;
+  block: number;
+  char: number;
+}
+export interface SentenceAt {
+  sentence: string;
+  word: string;
+  word_start: number; // code points into sentence
+}
+export interface EditOffer {
+  old: string;
+  new: string;
+  places: number;
+}
+export interface EditSaved {
+  changed: boolean;
+  offer: EditOffer | null;
+}
+
 // A font the person added. path is what assetUrl() turns into a URL.
 export interface FontRow {
   id: string;

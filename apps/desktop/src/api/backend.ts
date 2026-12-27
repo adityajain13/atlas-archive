@@ -27,6 +27,11 @@ import type {
   CheckReason,
   Wanted,
   KoboView,
+  FixItem,
+  FixRef,
+  SentenceAt,
+  SpotPlace,
+  EditSaved,
 } from './types';
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
@@ -42,6 +47,17 @@ export interface Backend {
   removeFic(id: number): Promise<void>;
   putBackFic(id: number): Promise<void>;
   listReview(ficId?: number): Promise<PassageItem[]>;
+  // Typos (spec-typos.md). Sure fixes are applied at once; unsure ones wait for an answer. apply: true puts the fix in
+  // the clean copy, false leaves the author's text.
+  fixesList(ficId?: number): Promise<FixItem[]>;
+  fixesAnswer(items: FixRef[], apply: boolean): Promise<void>;
+  // The sentence around a held word in the reader, and the change the person saves for it. The original file is never
+  // changed.
+  editSentenceAt(ficId: number, spot: SpotPlace): Promise<SentenceAt>;
+  editSave(ficId: number, spot: SpotPlace, sentenceOld: string, sentenceNew: string): Promise<EditSaved>;
+  // Changes a word or a few words in the whole book. Resolves with the number of places changed.
+  editEverywhere(ficId: number, old: string, next: string): Promise<number>;
+  editRemove(ficId: number, id: string): Promise<void>;
   listCuts(ficId: number): Promise<PassageItem[]>;
   answer(items: ItemRef[], decision: Decision): Promise<void>;
   acceptGuesses(items: ItemRef[]): Promise<void>;
