@@ -1,0 +1,24 @@
+name: try
+on:
+  push:
+    branches: [windows-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52075130058
+          github-token: ${{ github.token }}
+          path: got
+      - shell: bash
+        run: |
+          pip install --quiet pillow psutil pyautogui playwright reportlab
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout test.key -out test.crt -subj "/CN=Made up sites" \
+            -addext "subjectAltName=DNS:archiveofourown.org,DNS:fanfiction.net,DNS:www.fanfiction.net,DNS:m.fanfiction.net"
+          python tests/windows/quick.py "$(find got -name '*Setup.exe')" test.crt test.key
+          python tests/windows/app.py test.crt test.key
