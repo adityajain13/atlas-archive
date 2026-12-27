@@ -1,20 +1,40 @@
-/* Both sites style every button on the page, so each property here is set outright. */
+/* Both sites style every button on the page, so each property here is set outright. The colours are the page's own, and
+   the height is less than a line of text, so no line moves on any AO3 skin. */
 button.fanfiction-archive-button {
   all: unset !important;
   box-sizing: border-box !important;
   display: inline-block !important;
-  margin: 0 0 0 8px !important;
-  padding: 2px 8px !important;
-  border: 1px solid #a9bd5f !important;
-  border-radius: 6px !important;
-  background: #a9bd5f !important;
-  color: #0f1110 !important;
-  font: 600 12px/18px Inter, system-ui, sans-serif !important;
-  vertical-align: middle !important;
+  margin: 0 4px 0 10px !important;
+  padding: 0 7px !important;
+  border: 1px solid currentColor !important;
+  border-radius: 5px !important;
+  background: transparent !important;
+  color: inherit !important;
+  font: 500 11px/13px system-ui, sans-serif !important;
+  letter-spacing: normal !important;
+  text-transform: none !important;
+  vertical-align: baseline !important;
   white-space: nowrap !important;
+  opacity: 0.75 !important;
   cursor: pointer !important;
 }
-button.fanfiction-archive-button:hover { background: #c3d480 !important; }
-button.fanfiction-archive-button:focus-visible { outline: 2px solid #5f6f22 !important; outline-offset: 2px !important; }
-button.fanfiction-archive-button:disabled { background: #191b1a !important; color: #c3d480 !important; cursor: default !important; }
-button.fanfiction-archive-button[data-look='failed'] { background: #191b1a !important; border-color: #e0a93b !important; color: #f0c469 !important; }
+button.fanfiction-archive-button:hover { opacity: 1 !important; }
+button.fanfiction-archive-button:focus-visible { opacity: 1 !important; outline: 2px solid currentColor !important; outline-offset: 2px !important; }
+button.fanfiction-archive-button:disabled { border-color: transparent !important; padding: 0 !important; cursor: default !important; }
+button.fanfiction-archive-button[data-look='failed'] { border-style: dashed !important; opacity: 1 !important; }
+
+.fanfiction-archive-line {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  max-width: 90vw;
+  padding: 10px 16px;
+  border: 1px solid #a9bd5f;
+  border-radius: 8px;
+  background: #0f1110;
+  color: #ece9e0;
+  font: 14px/1.4 Inter, system-ui, sans-serif;
+  pointer-events: none;
+}

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fanfiction Archive",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Send AO3 and FF.net fics to the Fanfiction Archive app on this PC, and see which ones you already have.",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "96": "icons/96.png", "128": "icons/128.png" },
   "browser_specific_settings": {
@@ -11,7 +11,7 @@
       "data_collection_permissions": { "required": ["browsingActivity"] }
     }
   },
-  "permissions": ["nativeMessaging", "menus", "notifications"],
+  "permissions": ["nativeMessaging", "menus", "activeTab"],
   "host_permissions": ["*://*.archiveofourown.org/*", "*://*.fanfiction.net/*"],
   "background": { "scripts": ["links.js", "background.js"] },
   "action": {

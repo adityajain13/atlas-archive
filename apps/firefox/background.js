@@ -7,6 +7,7 @@ const FIC_LINKS = [
   '*://*.archiveofourown.org/collections/*/works/*',
   '*://*.fanfiction.net/s/*',
 ];
+const NO_FIC = 'This page is not a fic. Open one on AO3 or FF.net first.';
 const NO_APP = 'Open Fanfiction Archive on this PC once, then try again.';
 
 async function ask(message) {
@@ -19,15 +20,26 @@ async function ask(message) {
   return answer ?? { ok: false, error: NO_APP };
 }
 
+const TITLE = 'Send this fic to Fanfiction Archive';
+let clearing = 0;
+
 function badge(text, good) {
   void browser.action.setBadgeBackgroundColor({ color: good ? '#a9bd5f' : '#e0a93b' });
   void browser.action.setBadgeTextColor({ color: '#0f1110' });
   void browser.action.setBadgeText({ text });
-  setTimeout(() => void browser.action.setBadgeText({ text: '' }), 4000);
+  clearTimeout(clearing);
+  clearing = setTimeout(() => {
+    void browser.action.setBadgeText({ text: '' });
+    void browser.action.setTitle({ title: TITLE });
+  }, 6000);
 }
 
-function say(message) {
-  void browser.notifications.create({ type: 'basic', iconUrl: 'icons/96.png', title: 'Fanfiction Archive', message });
+// What went wrong: in words when the mouse rests on the toolbar button, and on the page itself for a few seconds when
+// it is one of ours. Never a Windows notification: those stay until someone clears them.
+async function say(message) {
+  void browser.action.setTitle({ title: message });
+  const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tab) browser.tabs.sendMessage(tab.id, { kind: 'say', message }).catch(() => {});
 }
 
 // Sends the fics among these addresses. Buttons on open pages hear about it, so they change too.
@@ -35,13 +47,13 @@ async function send(hrefs) {
   const keys = [...new Set(hrefs.map(ficKey).filter(Boolean))];
   if (keys.length === 0) {
     badge('!', false);
-    say('There is no AO3 or FF.net fic here.');
-    return { ok: false, error: 'There is no AO3 or FF.net fic here.' };
+    void say(NO_FIC);
+    return { ok: false, error: NO_FIC };
   }
   const answer = await ask({ kind: 'add', links: keys.map(ficUrl) });
   if (!answer.ok) {
     badge('!', false);
-    say(answer.error);
+    void say(answer.error);
     return answer;
   }
   badge(String(keys.length), true);

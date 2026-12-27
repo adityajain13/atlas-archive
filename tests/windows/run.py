@@ -61,7 +61,7 @@ def main():
     print("Firefox", ff.capabilities["browserVersion"])
     ff.install_addon(xpi, temporary=True)
     time.sleep(3)
-    buttons = lambda: [b.text for b in ff.find_elements(By.CLASS_NAME, "fanfiction-archive-button")]
+    buttons = lambda: [b.text.replace("\u2713 ", "") for b in ff.find_elements(By.CLASS_NAME, "fanfiction-archive-button")]
 
     ff.get(f"{AO3}/tags/x/works")
     want = ["Archive", "In library", "Archive"]
@@ -84,6 +84,16 @@ def main():
     with ff.context("chrome"):
         ff.execute_script(f"const e = WebExtensionPolicy.getByID('{ID}').extension; e.apiManager.global.browserActionFor(e).triggerAction(window);")
     check("the toolbar button sends the open fic", bool(until(lambda: buttons() == ["Sent"])), buttons())
+
+    # A page that is no fic: a line on the page that goes away, and never a Windows notification
+    ff.get(f"{AO3}/tags/x/works")
+    with ff.context("chrome"):
+        ff.execute_script(f"const e = WebExtensionPolicy.getByID('{ID}').extension; e.apiManager.global.browserActionFor(e).triggerAction(window);")
+    line = lambda: [x.text for x in ff.find_elements(By.CLASS_NAME, "fanfiction-archive-line")]
+    check("a page that is no fic says so on the page", bool(until(lambda: any("not a fic" in t for t in line()), 10)), line())
+    shot("notafic")
+    check("and the line goes away", bool(until(lambda: line() == [], 15)), line())
+    check("the extension cannot make Windows notifications", "notifications" not in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "apps", "firefox", "manifest.json")).read())
 
     ff.get(f"{AO3}/works/900001/chapters/5")
     until(lambda: buttons() == ["Archive"])
