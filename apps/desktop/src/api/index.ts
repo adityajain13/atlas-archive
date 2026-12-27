@@ -1,5 +1,6 @@
 import type { Backend } from './backend';
-import { hasTauri, isAndroid } from '../lib/platform';
+import { FAST_PACE, REAL_PACE, type Pace } from '../lib/fetcher';
+import { hasNativeShell, hasTauri, isAndroid } from '../lib/platform';
 
 export type { Backend } from './backend';
 export * from './types';
@@ -63,4 +64,22 @@ export const api: Backend & {
   pickFolder: async () => (await load()).pickFolder(),
   onFileDrop: async (cb) => (await load()).onFileDrop(cb),
   assetUrl: (path) => (path.startsWith('data:') || !ready ? path : ready.assetUrl(path)),
+  parseLinks: async (text) => (await load()).parseLinks(text),
+  fetchBegin: async (url) => (await load()).fetchBegin(url),
+  fetchPage: async (key, pageUrl, html) => (await load()).fetchPage(key, pageUrl, html),
+  fetchDrop: async (key) => (await load()).fetchDrop(key),
+  site: {
+    open: async (url, title) => (await load()).site.open(url, title),
+    read: async () => (await load()).site.read(),
+    show: async (show) => (await load()).site.show(show),
+    close: async () => (await load()).site.close(),
+    onCancelled: async (cb) => (await load()).site.onCancelled(cb),
+  },
+  onLinksShared: async (cb) => (await load()).onLinksShared(cb),
 };
+
+// How fast a fetch waits and checks. The real site pace on the desktop and the phone; the browser mock runs quicker so
+// a fetch can be watched through.
+export function fetchPace(): Pace {
+  return hasNativeShell() ? REAL_PACE : FAST_PACE;
+}

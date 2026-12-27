@@ -1,0 +1,272 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { api, fetchPace } from '../api';
+import type { ImportOutcome, LinkView } from '../api/types';
+import { errorText } from '../lib/errors';
+import { fetchFic, type FetchDeps, type FicEnd } from '../lib/fetcher';
+import { failWaitingOnSite, isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
+import { useImport } from './ImportContext';
+
+export const NO_LINK = 'No AO3 or FF.net fic link found. Open the fic and copy its address.';
+
+export interface AddResult {
+  added: number;
+  duplicates: number;
+  // Lines that were not fic links.
+  skipped: number;
+}
+
+interface FetchState {
+  rows: FetchRow[];
+  summary: FetchSummary;
+  // Get the fics in these links. Throws a plain sentence when no fic link is in the text.
+  addLinks: (text: string) => Promise<AddResult>;
+  cancel: (key: string) => void;
+  cancelAll: () => void;
+  retry: (key: string) => void;
+  checkForNewer: (key: string) => void;
+  // Resolves when the choice is saved; throws a plain sentence when it is not.
+  decideNewer: (key: string, which: 'new' | 'mine') => Promise<void>;
+  clearFinished: () => void;
+  showSite: () => void;
+}
+
+const FetchCtx = createContext<FetchState | null>(null);
+
+// The fetch queue for pasted links: one fic at a time, in order, kept across screens and closed sheets. Each fic's
+// EPUB goes through the normal import, and its result lands in its own row.
+export function FetchProvider({ children }: { children: ReactNode }) {
+  const { openSheet, start } = useImport();
+  const [rows, setRows] = useState<FetchRow[]>([]);
+  const rowsRef = useRef<FetchRow[]>([]);
+  const busy = useRef(false);
+  const current = useRef<{ key: string; abort: AbortController } | null>(null);
+  const pace = fetchPace();
+
+  const write = useCallback((next: FetchRow[]) => {
+    rowsRef.current = next;
+    setRows(next);
+  }, []);
+
+  const patch = useCallback(
+    (key: string, fn: (r: FetchRow) => FetchRow) => {
+      write(rowsRef.current.map((r) => (r.key === key ? fn(r) : r)));
+    },
+    [write],
+  );
+
+  const onOutcome = useCallback(
+    (key: string, outcomes: ImportOutcome[]) => {
+      const o = outcomes[0];
+      patch(key, (r) => {
+        if (!o) return { ...r, state: { status: 'cancelled' } };
+        switch (o.kind) {
+          case 'added':
+            return { ...r, state: { status: 'added', fic_id: o.fic_id, title: o.title, cut: o.cut, review: o.review } };
+          case 'already_here':
+            return { ...r, state: { status: 'already', fic_id: o.fic_id, title: o.title, removed: false } };
+          case 'newer_copy':
+            return {
+              ...r,
+              decided: null,
+              state: {
+                status: 'newer',
+                token: o.token,
+                fic_id: o.fic_id,
+                title: o.title,
+                old_chapters: o.old_chapters,
+                new_chapters: o.new_chapters,
+              },
+            };
+          case 'pdf':
+            return { ...r, state: { status: 'failed', reason: 'This is a PDF. Reading PDFs comes later.' } };
+          case 'failed':
+            return { ...r, state: { status: 'failed', reason: o.reason } };
+        }
+      });
+    },
+    [patch],
+  );
+
+  // Starts the next waiting fic, if none is running. When the queue is empty the site window is closed.
+  const pump = useCallback(() => {
+    if (busy.current) return;
+    const next = rowsRef.current.find((r) => r.state.status === 'waiting');
+    if (!next) {
+      void api.site.close().catch(() => {});
+      return;
+    }
+    busy.current = true;
+    const abort = new AbortController();
+    current.current = { key: next.key, abort };
+    const key = next.key;
+    const deps: FetchDeps = {
+      begin: api.fetchBegin,
+      page: api.fetchPage,
+      drop: api.fetchDrop,
+      site: api.site,
+      pace,
+      report: (u) =>
+        patch(key, (r) =>
+          u.state === 'needs_you'
+            ? { ...r, state: { status: 'needs_you' } }
+            : { ...r, state: { status: 'working', done: u.done, total: u.total, title: u.title } },
+        ),
+    };
+    const run = async () => {
+      patch(key, (r) => ({ ...r, state: { status: 'working', done: 0, total: null, title: null } }));
+      const end: FicEnd = await fetchFic({ key, site: next.site, url: next.url }, abort.signal, deps);
+      current.current = null;
+      if (end.end === 'finished') {
+        patch(key, (r) => ({ ...r, state: { status: 'adding' } }));
+        void start([end.path], (outcomes) => onOutcome(key, outcomes));
+      } else if (end.end === 'failed') {
+        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: end.reason } }));
+        if (end.blocked) {
+          // The site asked us to slow down: the rest of its fics wait for a later try, not this one.
+          write(failWaitingOnSite(rowsRef.current, next.site, end.reason));
+        }
+      } else {
+        patch(key, (r) => (r.state.status === 'cancelled' ? r : { ...r, state: { status: 'cancelled' } }));
+      }
+    };
+    void run()
+      .catch((e: unknown) => {
+        current.current = null;
+        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: errorText(e, 'The fic could not be fetched. Try again.') } }));
+      })
+      .finally(() => {
+        busy.current = false;
+        pumpRef.current();
+      });
+  }, [pace, patch, write, start, onOutcome]);
+
+  // The finally block calls the latest pump, so a chain of fics never calls a stale one.
+  const pumpRef = useRef(pump);
+  pumpRef.current = pump;
+
+  const addLinks = useCallback(
+    async (text: string): Promise<AddResult> => {
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const views: LinkView[] = await api.parseLinks(text);
+      if (views.length === 0) throw new Error(NO_LINK);
+      const perLine = await Promise.all(lines.map((l) => api.parseLinks(l)));
+      const skipped = perLine.filter((found) => found.length === 0).length;
+      const have = new Set(rowsRef.current.map((r) => r.key));
+      const fresh = views.filter((v) => !have.has(v.key));
+      if (fresh.length > 0) write([...rowsRef.current, ...fresh.map(newRow)]);
+      pumpRef.current();
+      return { added: fresh.length, duplicates: views.length - fresh.length, skipped };
+    },
+    [write],
+  );
+
+  const cancel = useCallback(
+    (key: string) => {
+      if (current.current?.key === key) {
+        current.current.abort.abort();
+        return;
+      }
+      patch(key, (r) => (r.state.status === 'waiting' ? { ...r, state: { status: 'cancelled' } } : r));
+    },
+    [patch],
+  );
+
+  const cancelAll = useCallback(() => {
+    current.current?.abort.abort();
+    write(rowsRef.current.map((r) => (r.state.status === 'waiting' ? { ...r, state: { status: 'cancelled' } } : r)));
+  }, [write]);
+
+  const retry = useCallback(
+    (key: string) => {
+      patch(key, (r) => (r.state.status === 'failed' || r.state.status === 'cancelled' ? { ...r, state: { status: 'waiting' } } : r));
+      pumpRef.current();
+    },
+    [patch],
+  );
+
+  const checkForNewer = useCallback(
+    (key: string) => {
+      patch(key, (r) => (r.state.status === 'already' ? { ...r, state: { status: 'waiting' } } : r));
+      pumpRef.current();
+    },
+    [patch],
+  );
+
+  const decideNewer = useCallback(
+    async (key: string, which: 'new' | 'mine') => {
+      const row = rowsRef.current.find((r) => r.key === key);
+      if (!row || row.state.status !== 'newer') return;
+      const token = row.state.token;
+      if (which === 'new') await api.useNewerCopy(token);
+      else await api.discardNewerCopy(token);
+      patch(key, (r) => ({ ...r, decided: which }));
+    },
+    [patch],
+  );
+
+  const clearFinished = useCallback(() => {
+    write(rowsRef.current.filter((r) => !isFinished(r)));
+  }, [write]);
+
+  const showSite = useCallback(() => {
+    void api.site.show(true).catch(() => {});
+  }, []);
+
+  // A fic link shared from another app opens the sheet and starts at once.
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null;
+    let disposed = false;
+    void api.onLinksShared((text) => {
+      openSheet();
+      addLinks(text).catch(() => {});
+    }).then((u) => {
+      if (disposed) u();
+      else unsubscribe = u;
+    });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [openSheet, addLinks]);
+
+  // The site window's Cancel (on the phone) cancels the fic in front.
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null;
+    let disposed = false;
+    void api.site.onCancelled(() => current.current?.abort.abort()).then((u) => {
+      if (disposed) u();
+      else unsubscribe = u;
+    });
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  const value = useMemo<FetchState>(
+    () => ({
+      rows,
+      summary: summarise(rows),
+      addLinks,
+      cancel,
+      cancelAll,
+      retry,
+      checkForNewer,
+      decideNewer,
+      clearFinished,
+      showSite,
+    }),
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, decideNewer, clearFinished, showSite],
+  );
+
+  return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;
+}
+
+export function useFetch(): FetchState {
+  const ctx = useContext(FetchCtx);
+  if (!ctx) throw new Error('useFetch must be used inside FetchProvider');
+  return ctx;
+}

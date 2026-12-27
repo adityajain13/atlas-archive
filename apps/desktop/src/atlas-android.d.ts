@@ -1,5 +1,5 @@
 // The bridge the Android shell adds to the page before its scripts run (a JavascriptInterface). Its methods are
-// synchronous and take plain values. The shell also sends window events: atlas-incoming, atlas-copying, atlas-saved.
+// synchronous and take plain values. The shell also sends window events: atlas-incoming, atlas-copying, atlas-saved, atlas-links, atlas-site, atlas-site-cancelled.
 export {};
 
 declare global {
@@ -9,6 +9,13 @@ declare global {
     openBook(path: string): boolean;
     shareBook(path: string): void;
     saveBook(path: string, name: string): void;
+    // Site window (spec-links.md). siteRead answers later with the 'atlas-site' event.
+    siteOpen(url: string, title: string): void;
+    siteRead(script: string): void;
+    siteShow(show: boolean): void;
+    siteClose(): void;
+    // Text shared from other apps, joined by newlines; '' when none. Clears what it returns.
+    takeLinks(): string;
   }
 
   interface Window {

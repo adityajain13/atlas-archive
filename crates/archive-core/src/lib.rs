@@ -1,4 +1,4 @@
-//! Atlas Archive note remover: finds author notes, disclaimers, review requests
+//! Fanfiction Archive note remover: finds author notes, disclaimers, review requests
 //! and similar non-story text at the edges of fanfic chapters, and cuts them out
 //! of an EPUB. Everything else in the book is left byte-identical.
 

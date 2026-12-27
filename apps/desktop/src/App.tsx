@@ -2,6 +2,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { ImportProvider } from './state/ImportContext';
+import { FetchProvider } from './state/FetchContext';
 import { LibraryProvider } from './state/LibraryContext';
 import { AllFics } from './screens/AllFics';
 import { Fandoms } from './screens/Fandoms';
@@ -16,17 +17,19 @@ export function App() {
     <HashRouter>
       <LibraryProvider>
         <ImportProvider>
-          <Shell>
-            <Routes>
-              <Route path="/" element={<Navigate to="/library" replace />} />
-              <Route path="/library" element={<Library />} />
-              <Route path="/all" element={<AllFics />} />
-              <Route path="/fic/:id" element={<FicPage />} />
-              <Route path="/review" element={<Review />} />
-              <Route path="/fandoms" element={<Fandoms />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Shell>
+          <FetchProvider>
+            <Shell>
+              <Routes>
+                <Route path="/" element={<Navigate to="/library" replace />} />
+                <Route path="/library" element={<Library />} />
+                <Route path="/all" element={<AllFics />} />
+                <Route path="/fic/:id" element={<FicPage />} />
+                <Route path="/review" element={<Review />} />
+                <Route path="/fandoms" element={<Fandoms />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Shell>
+          </FetchProvider>
         </ImportProvider>
       </LibraryProvider>
     </HashRouter>

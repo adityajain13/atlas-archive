@@ -221,11 +221,25 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
     // Structural marks (AO3 and FanFicFare). They are cut whole, but only when
     // they reach into an edge zone.
     let edge = z.max(1);
+    // Notes stack up: a long summary can push the chapter's own note past the edge
+    // zone. The zone starts again after each marked note that reaches it.
+    let mut head_edge = edge;
+    for m in &marks {
+        if m.first < head_edge {
+            head_edge = head_edge.max(m.last + 1 + edge);
+        }
+    }
+    let mut tail_edge = n.saturating_sub(edge);
+    for m in marks.iter().rev() {
+        if m.last >= tail_edge {
+            tail_edge = tail_edge.min(m.first.saturating_sub(edge));
+        }
+    }
     for m in &marks {
         if m.first >= n || m.last >= n {
             continue;
         }
-        let touches = m.first < edge || m.last + edge >= n;
+        let touches = m.first < head_edge || m.last >= tail_edge;
         if !touches || (m.first..=m.last).any(|i| claimed[i]) {
             continue;
         }

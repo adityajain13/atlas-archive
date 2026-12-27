@@ -1,8 +1,10 @@
-//! Atlas Archive shell, for desktop and Android. Thin commands over `archive-library`. Each command
+//! Fanfiction Archive shell, for desktop and Android. Thin commands over `archive-library`. Each command
 //! runs on a blocking thread; imports run on one worker thread, which reports
 //! progress with `import-progress` and ends with `library-changed`.
 
+mod fetching;
 mod incoming;
+mod site;
 
 use archive_library::{
     Decision, FandomRow, FicDetail, FicPatch, FicSummary, ImportProgress, ItemRef, Library,
@@ -33,6 +35,8 @@ pub struct AppState {
     jobs: Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>,
     next_job: AtomicU64,
     queue: Mutex<mpsc::Sender<ImportJob>>,
+    /// Steps of the pasted fic links. One at a time, so the pacing holds across fics.
+    fetcher: Arc<Mutex<archive_fetch::Fetcher>>,
 }
 
 fn changed(app: &AppHandle) {
@@ -440,7 +444,7 @@ pub fn run() {
                         let handle = app.handle().clone();
                         app.dialog()
                             .message(format!("The library could not be opened: {e}"))
-                            .title("Atlas Archive")
+                            .title("Fanfiction Archive")
                             .show(move |_| handle.exit(1));
                         return Ok(());
                     }
@@ -455,6 +459,15 @@ pub fn run() {
                 let _ = std::fs::remove_dir_all(cache.join("open"));
             }
             let jobs = Arc::new(Mutex::new(HashMap::new()));
+            let fetch_seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(1);
+            let fetcher = archive_fetch::Fetcher::new(
+                data.join("fetching"),
+                incoming_root.clone(),
+                fetch_seed,
+            );
             let queue = start_import_worker(
                 app.handle().clone(),
                 lib.clone(),
@@ -466,6 +479,7 @@ pub fn run() {
                 jobs,
                 next_job: AtomicU64::new(0),
                 queue: Mutex::new(queue),
+                fetcher: Arc::new(Mutex::new(fetcher)),
             });
             Ok(())
         })
@@ -496,7 +510,15 @@ pub fn run() {
             pick_export_path,
             take_incoming,
             make_copy,
+            fetching::parse_links,
+            fetching::fetch_begin,
+            fetching::fetch_page,
+            fetching::fetch_drop,
+            site::site_open,
+            site::site_read,
+            site::site_show,
+            site::site_close,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Atlas Archive");
+        .expect("error while running Fanfiction Archive");
 }

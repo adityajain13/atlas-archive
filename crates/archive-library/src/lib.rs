@@ -1,4 +1,4 @@
-//! The Atlas Archive library: one folder holding the database, the original and
+//! The Fanfiction Archive library: one folder holding the database, the original and
 //! clean EPUBs, and the covers. No Tauri and no network. Compiles for desktop and
 //! (later) Android.
 //!
@@ -29,8 +29,16 @@ use std::sync::{Mutex, MutexGuard};
 pub use error::{Error, Result};
 pub use types::*;
 
-/// Atlas Archive's own cleaner version, reported by `library_info`.
+/// Fanfiction Archive's own cleaner version, reported by `library_info`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A book already in the library for a site and story number.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KnownFic {
+    pub fic_id: i64,
+    pub title: String,
+    pub removed: bool,
+}
 
 pub struct Library {
     pub(crate) layout: Layout,
@@ -258,6 +266,27 @@ impl Library {
         let conn = self.conn();
         let row = store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
         Ok(row.source_url.filter(|u| source::is_allowed_source(u)))
+    }
+
+    /// The book already here for a site and story number, removed ones included.
+    /// `None` when no book has that identity. Only the first match is returned.
+    pub fn known_fic(&self, site: Site, number: &str) -> Result<Option<KnownFic>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.conn();
+        let found = conn
+            .query_row(
+                "SELECT id, title, removed FROM fics WHERE site = ?1 AND site_number = ?2 ORDER BY id LIMIT 1",
+                rusqlite::params![site.as_str(), number],
+                |r| {
+                    Ok(KnownFic {
+                        fic_id: r.get(0)?,
+                        title: r.get(1)?,
+                        removed: r.get::<_, i64>(2)? != 0,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(found)
     }
 
     /// Copies the clean EPUB to `dest`.

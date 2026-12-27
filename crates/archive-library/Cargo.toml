@@ -1,6 +1,6 @@
 [package]
 name = "archive-library"
-description = "Atlas Archive library: import, metadata, review answers, covers and clean EPUB export"
+description = "Fanfiction Archive library: import, metadata, review answers, covers and clean EPUB export"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -1,8 +1,12 @@
 // In-memory library for the browser and tests. Every title, name, author and passage here is invented.
-import type { Backend, DropEvent } from './backend';
+import type { Backend, DropEvent, SiteWindow } from './backend';
+import { findLinks } from '../lib/links';
 import type {
   Decision,
   FandomRef,
+  FetchStep,
+  SiteRead,
+  LinkView,
   FandomRow,
   FicDetail,
   FicPatch,
@@ -342,6 +346,11 @@ export function createMockBackend(): Backend {
   let nextJob = 1;
   const cancelled = new Set<number>();
   const newerCopies = new Map<string, { fic_id: number; new_chapters: number }>();
+  // Fetching: the pages each fake fic has saved so far, and the one page the site window shows.
+  const saved = new Map<string, number>();
+  const site = { url: null as string | null, reads: 0 };
+  const known = (key: string) =>
+    key === 'ao3-103' ? { fic_id: store[0].summary.id, title: store[0].summary.title, removed: false } : null;
 
   // Passages for one fic: the stored cuts plus review items already answered.
   const passagesOf = (ficId: number): PassageItem[] => [
@@ -544,10 +553,20 @@ export function createMockBackend(): Backend {
           return;
         }
         const name = paths[done];
-        const kind = kinds[done % kinds.length];
+        // A fetched fic's EPUB is named for its key, so its outcome follows its fixture. Only a fic already here gets a
+        // newer copy when it is checked.
+        const fetchedKey = name.startsWith('fetched/') ? name.slice('fetched/'.length).replace(/\.epub$/, '') : null;
+        const kind = fetchedKey ? (fetchedKey === 'ao3-103' ? 'newer_copy' : 'added') : kinds[done % kinds.length];
         const fic = store[(done * 3) % store.length];
         let outcome: ImportOutcome;
-        if (kind === 'added') {
+        if (fetchedKey && kind === 'added') {
+          const fixture = FETCH_FIXTURES[fetchedKey];
+          outcome = { kind, fic_id: 900 + done, title: fixture.title, cut: 2, review: 0 };
+        } else if (fetchedKey && kind === 'newer_copy') {
+          const token = `token-${job}-${done}`;
+          newerCopies.set(token, { fic_id: fic.summary.id, new_chapters: fic.summary.chapters + 2 });
+          outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title, token, old_chapters: fic.summary.chapters, new_chapters: fic.summary.chapters + 2 };
+        } else if (kind === 'added') {
           outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title, cut: 2 + (done % 4), review: done % 3 };
         } else if (kind === 'already_here') {
           outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title };
@@ -622,6 +641,113 @@ export function createMockBackend(): Backend {
       return () => {};
     },
     assetUrl: (path) => path,
+
+    async parseLinks(text): Promise<LinkView[]> {
+      return findLinks(text).map((l) => ({ ...l, known: known(l.key) }));
+    },
+    async fetchBegin(url): Promise<FetchStep> {
+      const link = findLinks(url)[0];
+      if (!link) throw new Error('That is not an AO3 or FF.net fic link.');
+      const fixture = FETCH_FIXTURES[link.key];
+      if (!fixture) throw new Error('That fic is not in the mock site.');
+      const done = saved.get(link.key) ?? 0;
+      return {
+        key: link.key,
+        site: link.site,
+        title: known(link.key)?.title ?? fixture.title,
+        done,
+        total: link.site === 'ffnet' ? fixture.pages : null,
+        next_url: pageUrl(link.key, done + 1),
+        wait_ms: link.site === 'ffnet' ? 300 : 0,
+        finished: null,
+      };
+    },
+    async fetchPage(key, pageAddress, html): Promise<FetchStep> {
+      const fixture = FETCH_FIXTURES[key];
+      if (!fixture || !pageAddress || !html) throw new Error('That page is not for this fic.');
+      if (fixture.empty) throw new Error('This fic came back with no story text. Try again later.');
+      const done = (saved.get(key) ?? 0) + 1;
+      const link = findLinks(pageAddress)[0];
+      if (!link || link.key !== key) throw new Error('That page is not for this fic.');
+      if (done >= fixture.pages) {
+        saved.delete(key);
+        return { key, site: link.site, title: fixture.title, done, total: fixture.pages, next_url: null, wait_ms: 0, finished: `fetched/${key}.epub` };
+      }
+      saved.set(key, done);
+      return {
+        key,
+        site: link.site,
+        title: fixture.title,
+        done,
+        total: link.site === 'ffnet' ? fixture.pages : null,
+        next_url: pageUrl(key, done + 1),
+        wait_ms: link.site === 'ffnet' ? 300 : 0,
+        finished: null,
+      };
+    },
+    async fetchDrop(key) {
+      saved.delete(key);
+    },
+    site: mockSite(site),
+    async onLinksShared() {
+      return () => {};
+    },
+  };
+}
+
+// Fake fics on a fake site. Each key is an invented work or story: pages is how many pages it has; check is how many
+// reads show a human check first; empty and missing make the page fail or vanish.
+interface Fixture {
+  title: string;
+  pages: number;
+  check?: number;
+  empty?: boolean;
+  missing?: boolean;
+}
+const FETCH_FIXTURES: Record<string, Fixture> = {
+  'ao3-101': { title: 'Tidewrack Lamps', pages: 1 },
+  'ao3-102': { title: 'Salt on the Stairs', pages: 1, check: 24 },
+  'ao3-103': { title: 'Ferry Bell', pages: 1 },
+  'ao3-104': { title: 'Quarry Signal', pages: 1, empty: true },
+  'ffnet-201': { title: 'A Door in the Lamp Room', pages: 3 },
+  'ffnet-202': { title: 'Ledger Moths', pages: 1, missing: true },
+  'ffnet-203': { title: 'The Long Table', pages: 28 },
+};
+
+// The fake site's address for one page. AO3 has one page; FF.net has one page per chapter.
+function pageUrl(key: string, n: number): string {
+  const [site, id] = key.split('-');
+  return site === 'ao3'
+    ? `https://archiveofourown.org/works/${id}?view_full_work=true&view_adult=true`
+    : `https://www.fanfiction.net/s/${id}/${n}/`;
+}
+
+// The site window in the browser: reads answer from the fixtures, a human check clears after its reads, and nothing
+// is asked of a real site.
+function mockSite(state: { url: string | null; reads: number }): SiteWindow {
+  return {
+    async open(url) {
+      state.url = url;
+      state.reads = 0;
+    },
+    async read(): Promise<SiteRead> {
+      if (!state.url) throw new Error('The site window is closed.');
+      state.reads += 1;
+      const link = findLinks(state.url)[0];
+      const fixture = link ? FETCH_FIXTURES[link.key] : undefined;
+      if (!link || !fixture) return { kind: 'missing', url: state.url, html: null };
+      if (fixture.missing) return { kind: 'missing', url: state.url, html: null };
+      if (fixture.check && state.reads <= fixture.check) return { kind: 'check', url: state.url, html: null };
+      if (state.reads === 1) return { kind: 'loading', url: state.url, html: null };
+      return { kind: 'fic', url: state.url, html: `<div class="mock-page" data-key="${link.key}">${fixture.empty ? '' : 'Invented text.'}</div>` };
+    },
+    async show() {},
+    async close() {
+      state.url = null;
+    },
+    async onCancelled() {
+      return () => {};
+    },
   };
 }
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/archive-core", "crates/archive-cli", "crates/archive-library"]
+members = ["crates/archive-core", "crates/archive-cli", "crates/archive-library", "crates/archive-fetch"]
 exclude = ["apps"]
 
 [workspace.package]

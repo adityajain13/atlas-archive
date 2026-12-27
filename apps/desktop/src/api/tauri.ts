@@ -1,8 +1,22 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import type { Backend, DropEvent } from './backend';
-import type { ImportProgress } from './types';
+import type { Backend, DropEvent, SiteWindow } from './backend';
+import type { FetchStep, ImportProgress, LinkView, SiteRead } from './types';
+
+// The site window, driven by the desktop's commands. read() runs the reader script in the window (in Rust) and parses
+// the JSON string it returns. A closed window makes the command fail, which the fetch treats as a cancel.
+export const tauriSite: SiteWindow = {
+  open: (url) => invoke('site_open', { url }),
+  async read() {
+    const json = await invoke<string>('site_read');
+    return JSON.parse(json) as SiteRead;
+  },
+  show: (show) => invoke('site_show', { show }),
+  close: () => invoke('site_close'),
+  // The desktop has no cancel event: a closed window makes read() fail instead.
+  onCancelled: async () => () => {},
+};
 
 // The real backend: each method is one Tauri command, named as in spec-app-contract.md.
 export function createBackend(): Backend {
@@ -50,5 +64,12 @@ export function createBackend(): Backend {
       });
     },
     assetUrl: (path) => convertFileSrc(path),
+    parseLinks: (text) => invoke<LinkView[]>('parse_links', { text }),
+    fetchBegin: (url) => invoke<FetchStep>('fetch_begin', { url }),
+    fetchPage: (key, pageUrl, html) => invoke<FetchStep>('fetch_page', { key, pageUrl, html }),
+    fetchDrop: (key) => invoke('fetch_drop', { key }),
+    site: tauriSite,
+    // The desktop does not get shared text; links are pasted or dropped into the sheet.
+    onLinksShared: async () => () => {},
   };
 }

@@ -95,3 +95,29 @@ export interface LibraryInfo {
   fics: number;
   version: string;
 }
+
+// Links (spec-links.md). A fic link found in pasted text, in order, without duplicates.
+export interface LinkView {
+  key: string;
+  site: 'ao3' | 'ffnet';
+  url: string;
+  known: { fic_id: number; title: string; removed: boolean } | null;
+}
+// One step of a fetch: the page side loads next_url after wait_ms, or the EPUB is built (finished holds its path).
+export interface FetchStep {
+  key: string;
+  site: 'ao3' | 'ffnet';
+  title: string | null;
+  done: number;
+  total: number | null;
+  next_url: string | null;
+  wait_ms: number;
+  finished: string | null;
+}
+export type SiteKind = 'fic' | 'check' | 'login' | 'blocked' | 'missing' | 'loading' | 'other';
+// What the site window's reader script reports. html is set only for a fic.
+export interface SiteRead {
+  kind: SiteKind;
+  url: string;
+  html: string | null;
+}

@@ -1,4 +1,4 @@
-//! Command line front end for the Atlas Archive note remover.
+//! Command line front end for the Fanfiction Archive note remover.
 
 use archive_core::blocks::is_divider_text;
 use archive_core::epub::Epub;

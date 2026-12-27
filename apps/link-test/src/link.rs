@@ -132,13 +132,13 @@ mod tests {
     #[test]
     fn accepts_ffnet_stories_on_all_three_hosts() {
         for host in ["fanfiction.net", "www.fanfiction.net", "m.fanfiction.net"] {
-            let link = ok(&format!("https://{host}/s/14375499/1/Some-Title"));
+            let link = ok(&format!("https://{host}/s/10203040/1/Some-Title"));
             assert_eq!(link.site, Site::FfNet);
-            assert_eq!(link.number, "14375499");
+            assert_eq!(link.number, "10203040");
             assert_eq!(link.chapter, 1);
             assert_eq!(link.host, host);
         }
-        assert_eq!(ok("https://www.fanfiction.net/s/14375499/4/").chapter, 4);
+        assert_eq!(ok("https://www.fanfiction.net/s/10203040/4/").chapter, 4);
         // Text after the story number is not a chapter number, so the chapter stays 1.
         assert_eq!(ok("https://fanfiction.net/s/1/one/").chapter, 1);
     }

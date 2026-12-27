@@ -25,6 +25,11 @@ function fakeBridge(overrides: Partial<AtlasAndroidBridge> = {}) {
     openBook: record('openBook', true),
     shareBook: record('shareBook', undefined),
     saveBook: record('saveBook', undefined),
+    siteOpen: record('siteOpen', undefined),
+    siteRead: record('siteRead', undefined),
+    siteShow: record('siteShow', undefined),
+    siteClose: record('siteClose', undefined),
+    takeLinks: record('takeLinks', ''),
     ...overrides,
   };
   return { bridge, calls };

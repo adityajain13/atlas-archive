@@ -1,8 +1,9 @@
-# Atlas Archive
+# Fanfiction Archive
 
 A Windows library app for fanfic EPUBs. It cleans each fic as it is added, keeps
 the original file untouched, draws a matching cover, and puts anything unsure on a
-review list. The app makes no network calls.
+review list. Paste an AO3 or FF.net link and the app opens the page in its own window,
+reads it at a person's pace, and makes the EPUB. It goes online for nothing else.
 
 The cleaner finds author's notes, disclaimers, review requests and similar
 non-story text at the start and end of fanfic chapters, and cuts them out of an
@@ -15,6 +16,7 @@ review list instead of being cut.
 - `crates/archive-core`: the library. It reads and writes EPUB bytes and does no
   other I/O. It uses only pure Rust dependencies.
 - `crates/archive-cli`: the `atlas-archive` command.
+- `crates/archive-fetch`: links, reading a fic's page, and building an EPUB from it.
 - `crates/archive-library`: the library folder, database, covers and imports.
 - `apps/desktop`: the app (Tauri and React). `npm ci`, then `npx tauri dev`.
   `npm run dev` alone shows the screens in a browser with made-up fics.

@@ -1,6 +1,10 @@
 export const fieldCls =
   'h-11 w-full rounded-lg border border-fieldEdge bg-field px-3 text-base text-text placeholder:text-faint focus:border-moss focus:outline-none';
 
+// The paste box for links. 16px like the other inputs; its rows are set by the sheet.
+export const areaCls =
+  'w-full resize-none rounded-lg border border-fieldEdge bg-field px-3 py-2 text-base leading-6 text-text placeholder:text-faint focus:border-moss focus:outline-none';
+
 // The filter selects above the fic table and in the review list.
 // 16px on every screen, so a phone does not zoom in on it.
 export const selectCls =

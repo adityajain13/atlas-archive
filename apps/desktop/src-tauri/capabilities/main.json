@@ -30,6 +30,14 @@
     "allow-pick-import-paths",
     "allow-pick-export-path",
     "allow-take-incoming",
-    "allow-make-copy"
+    "allow-make-copy",
+    "allow-parse-links",
+    "allow-fetch-begin",
+    "allow-fetch-page",
+    "allow-fetch-drop",
+    "allow-site-open",
+    "allow-site-read",
+    "allow-site-show",
+    "allow-site-close"
   ]
 }

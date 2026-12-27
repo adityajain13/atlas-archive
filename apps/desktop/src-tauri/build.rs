@@ -27,6 +27,14 @@ fn main() {
             "pick_export_path",
             "take_incoming",
             "make_copy",
+            "parse_links",
+            "fetch_begin",
+            "fetch_page",
+            "fetch_drop",
+            "site_open",
+            "site_read",
+            "site_show",
+            "site_close",
         ]),
     ))
     .expect("failed to run the Tauri build script");

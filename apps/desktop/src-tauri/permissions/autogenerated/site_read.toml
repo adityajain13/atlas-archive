@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-site-read"
+description = "Enables the site_read command without any pre-configured scope."
+commands.allow = ["site_read"]
+
+[[permission]]
+identifier = "deny-site-read"
+description = "Denies the site_read command without any pre-configured scope."
+commands.deny = ["site_read"]

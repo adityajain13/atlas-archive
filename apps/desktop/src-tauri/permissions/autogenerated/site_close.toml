@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-site-close"
+description = "Enables the site_close command without any pre-configured scope."
+commands.allow = ["site_close"]
+
+[[permission]]
+identifier = "deny-site-close"
+description = "Denies the site_close command without any pre-configured scope."
+commands.deny = ["site_close"]

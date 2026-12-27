@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, fetchPace } from '../api';
 import type { ImportOutcome } from '../api/types';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural } from '../lib/format';
 import { isAndroid } from '../lib/platform';
+import { isFinished, rowTitle, statusText, type FetchRow } from '../lib/fetchRows';
+import { useFetch } from '../state/FetchContext';
 import { useImport } from '../state/ImportContext';
 import { Dialog } from './Dialog';
 import { Notice } from './Notice';
-import { btnPrimary, btnSecondary } from './ui';
+import { areaCls, btnPrimary, btnSecondary, btnLinkText } from './ui';
 
-// Results are grouped by kind. Each group shows only if it has something in it.
+// Results of files are grouped by kind. Each group shows only if it has something in it.
 function Results({ results }: { results: ImportOutcome[] }) {
   const { closeSheet } = useImport();
   const [choice, setChoice] = useState<Record<string, 'new' | 'mine'>>({});
@@ -131,11 +133,7 @@ function Results({ results }: { results: ImportOutcome[] }) {
       )}
       {review > 0 && (
         <p>
-          <Link
-            to="/review"
-            onClick={closeSheet}
-            className="inline-flex min-h-11 items-center text-mossLight hover:underline"
-          >
+          <Link to="/review" onClick={closeSheet} className="inline-flex min-h-11 items-center text-mossLight hover:underline">
             Review {formatNumber(review)} {review === 1 ? 'part' : 'parts'}
           </Link>
         </p>
@@ -144,9 +142,204 @@ function Results({ results }: { results: ImportOutcome[] }) {
   );
 }
 
-// Add fics: choose files or a folder, watch the progress, read the results. Closing it does not stop an import.
+// One fic from a pasted link: its title or address, what it is doing in words, and the actions that fit that state.
+function FetchRowItem({ row }: { row: FetchRow }) {
+  const { cancel, retry, checkForNewer, decideNewer, showSite } = useFetch();
+  const { closeSheet } = useImport();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const s = row.state;
+  const pace = fetchPace();
+  const decide = async (which: 'new' | 'mine') => {
+    setBusy(true);
+    setError(null);
+    try {
+      await decideNewer(row.key, which);
+    } catch (e) {
+      setError(errorText(e, 'That choice could not be saved. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const buttons = 'mt-3 flex flex-wrap gap-2';
+
+  return (
+    <li className="rounded-lg border border-line p-4" data-testid={`fetch-row-${row.key}`}>
+      <p className="break-words font-medium">{rowTitle(row)}</p>
+      <p className={`mt-1 text-sm lg:text-base ${s.status === 'needs_you' ? 'text-mossLight' : 'text-muted'}`}>{statusText(row, pace)}</p>
+      {s.status === 'working' && s.total !== null && (
+        <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-field" aria-hidden="true">
+          <div className="h-full bg-moss" style={{ width: `${Math.round((s.done / s.total) * 100)}%` }} />
+        </div>
+      )}
+      {error && <Notice className="mt-3">{error}</Notice>}
+      {(s.status === 'waiting' || s.status === 'working') && (
+        <div className={buttons}>
+          <button type="button" onClick={() => cancel(row.key)} className={btnSecondary}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {s.status === 'needs_you' && (
+        <div className={buttons}>
+          <button type="button" onClick={showSite} className={btnSecondary}>
+            Open the page
+          </button>
+          <button type="button" onClick={() => cancel(row.key)} className={btnSecondary}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {(s.status === 'failed' || s.status === 'cancelled') && (
+        <div className={buttons}>
+          <button type="button" onClick={() => retry(row.key)} className={btnSecondary}>
+            Try again
+          </button>
+        </div>
+      )}
+      {s.status === 'already' && (
+        <div className={buttons}>
+          <button type="button" onClick={() => checkForNewer(row.key)} className={btnSecondary}>
+            Check for a newer copy
+          </button>
+        </div>
+      )}
+      {s.status === 'newer' && row.decided === null && (
+        <div className={buttons}>
+          <button type="button" disabled={busy} onClick={() => decide('new')} className={btnSecondary}>
+            Use the new copy
+          </button>
+          <button type="button" disabled={busy} onClick={() => decide('mine')} className={btnSecondary}>
+            Keep mine
+          </button>
+        </div>
+      )}
+      {s.status === 'added' && s.review > 0 && (
+        <div className={buttons}>
+          <Link to="/review" onClick={closeSheet} className={btnLinkText}>
+            Review {formatNumber(s.review)} {s.review === 1 ? 'part' : 'parts'}
+          </Link>
+        </div>
+      )}
+    </li>
+  );
+}
+
+// The paste box and the list of fics it started. Links come first: the person asked for this to be the main way.
+function LinksSection() {
+  const { addLinks, rows, summary, clearFinished, cancelAll } = useFetch();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const canPaste = typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function';
+  const lines = text.split('\n').length;
+
+  const submit = async () => {
+    setError(null);
+    setInfo(null);
+    setBusy(true);
+    try {
+      const r = await addLinks(text);
+      setText('');
+      const notes: string[] = [];
+      if (r.skipped > 0) notes.push(`Skipped ${plural(r.skipped, 'line', 'lines')} with no fic link.`);
+      if (r.duplicates > 0) notes.push(`${plural(r.duplicates, 'link')} already in the list.`);
+      setInfo(notes.join(' ') || null);
+    } catch (e) {
+      setError(errorText(e, 'The links could not be read. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const paste = async () => {
+    setError(null);
+    try {
+      const pasted = await navigator.clipboard.readText();
+      setText((t) => (t.trim() ? `${t.trimEnd()}\n${pasted}` : pasted));
+    } catch {
+      setError('The clipboard could not be read. Paste into the box instead.');
+    }
+  };
+
+  const finished = summary.finished;
+  const total = rows.length;
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <label htmlFor="links-input" className="text-base font-medium">
+          Paste links
+        </label>
+        <textarea
+          id="links-input"
+          rows={Math.min(8, Math.max(3, lines))}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="https://archiveofourown.org/works/..."
+          aria-describedby="links-help"
+          spellCheck={false}
+          autoCapitalize="off"
+          className={areaCls}
+        />
+        <p id="links-help" className="text-sm text-muted lg:text-base">
+          AO3 or FF.net, one or many.
+        </p>
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <button type="button" disabled={busy || text.trim() === ''} onClick={submit} className={btnPrimary}>
+          Get fics
+        </button>
+        {canPaste && (
+          <button type="button" onClick={paste} className={btnSecondary}>
+            Paste
+          </button>
+        )}
+      </div>
+      {error && <Notice>{error}</Notice>}
+      {info && (
+        <p className="text-sm text-muted lg:text-base" aria-live="polite">
+          {info}
+        </p>
+      )}
+
+      {total > 0 && (
+        <div className="flex flex-col gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-base font-medium" aria-live="polite">
+              {summary.running > 0 ? `Getting ${formatNumber(Math.min(finished + 1, total))} of ${formatNumber(total)}` : `${formatNumber(total)} ${total === 1 ? 'fic' : 'fics'} from links`}
+            </p>
+            <div className="flex gap-2">
+              {summary.running > 0 && (
+                <button type="button" onClick={cancelAll} className={btnLinkText}>
+                  Cancel all
+                </button>
+              )}
+              {rows.some(isFinished) && (
+                <button type="button" onClick={clearFinished} className={btnLinkText}>
+                  Clear finished
+                </button>
+              )}
+            </div>
+          </div>
+          {summary.running > 0 && (
+            <p className="text-sm text-muted lg:text-base">Chapters load at reading pace, as the site asks. {isAndroid() ? 'Keep the app open on your screen.' : 'Keep the app open.'}</p>
+          )}
+          <ul className="flex flex-col gap-3">
+            {rows.map((row) => (
+              <FetchRowItem key={row.key} row={row} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Add fics: paste links, or choose files and watch their progress. Closing it does not stop an import or a fetch.
 export function AddFicsSheet() {
-  const { sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, copying, queued } = useImport();
+  const { sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, copying, queued, quiet } = useImport();
   const [pickError, setPickError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
 
@@ -168,81 +361,89 @@ export function AddFicsSheet() {
 
   const fraction = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
   const finishedAll = !running && results !== null;
+  const showingProgress = running && progress && !quiet;
 
   return (
-    <Dialog open={sheetOpen} onClose={closeSheet} title="Add fics" full={running || (results !== null && results.length > 6)} testId="add-fics">
-      {pickError && <Notice className="mb-4">{pickError}</Notice>}
-      {error && <Notice className="mb-4">{error}</Notice>}
+    <Dialog open={sheetOpen} onClose={closeSheet} title="Add fics" full testId="add-fics">
+      <div className="flex flex-col gap-8">
+        <LinksSection />
 
-      {!running && !results && copying !== null && (
-        <p className="text-base" aria-live="polite">
-          Copying files, {formatNumber(copying)} so far
-        </p>
-      )}
+        <div className="flex flex-col gap-6 border-t border-line pt-6">
+          <h3 className="text-base font-medium">Or add files you have</h3>
+          {pickError && <Notice>{pickError}</Notice>}
+          {error && <Notice>{error}</Notice>}
 
-      {!running && !results && copying === null && (
-        <div className="flex flex-col gap-6">
-          <p className="text-base text-muted lg:text-base">
-            {isAndroid()
-              ? 'You can also share an EPUB to Atlas Archive from another app.'
-              : 'Files or folders can also be dropped anywhere in this window, a Calibre library folder included.'}
-          </p>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <button type="button" disabled={picking} onClick={() => choose('files')} className={btnPrimary}>
-              Choose files
-            </button>
-            <button type="button" disabled={picking} onClick={() => choose('folder')} className={btnSecondary}>
-              Choose a folder
-            </button>
-          </div>
+          {!running && !results && copying !== null && (
+            <p className="text-base" aria-live="polite">
+              Copying files, {formatNumber(copying)} so far
+            </p>
+          )}
+
+          {!running && !results && copying === null && (
+            <div className="flex flex-col gap-6">
+              <p className="text-base text-muted lg:text-base">
+                {isAndroid()
+                  ? 'You can also share a link or an EPUB to this app. Android does not let apps read the whole Download folder, so pick files there, or a folder inside it.'
+                  : 'Files or folders can also be dropped anywhere in this window, a Calibre library folder included.'}
+              </p>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <button type="button" disabled={picking} onClick={() => choose('files')} className={btnSecondary}>
+                  Choose files
+                </button>
+                <button type="button" disabled={picking} onClick={() => choose('folder')} className={btnSecondary}>
+                  Choose a folder
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showingProgress && (
+            <div className="flex flex-col gap-4">
+              <p className="text-xl font-semibold tracking-tight" aria-live="polite">
+                {formatNumber(progress.done)} of {formatNumber(progress.total)}
+              </p>
+              <div
+                role="progressbar"
+                aria-label="Adding fics"
+                aria-valuemin={0}
+                aria-valuemax={progress.total}
+                aria-valuenow={progress.done}
+                className="h-2 w-full overflow-hidden rounded-full bg-field"
+              >
+                <div className="h-full bg-moss" style={{ width: `${fraction}%` }} />
+              </div>
+              <p className="truncate text-sm text-muted lg:text-base">{progress.current ?? 'Finishing'}</p>
+              {queued > 0 && <p className="text-sm text-muted lg:text-base">{plural(queued, 'more batch', 'more batches')} waiting after this one.</p>}
+              <div className="flex flex-col gap-3 pt-2 sm:flex-row">
+                <button type="button" onClick={cancel} className={btnSecondary}>
+                  Cancel
+                </button>
+                <button type="button" onClick={closeSheet} className={btnSecondary}>
+                  Keep adding in the background
+                </button>
+              </div>
+            </div>
+          )}
+
+          {finishedAll && results && (
+            <div className="flex flex-col gap-6">
+              <Results results={results} />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissResults();
+                    closeSheet();
+                  }}
+                  className={btnSecondary}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-
-      {running && progress && (
-        <div className="flex flex-col gap-4">
-          <p className="text-xl font-semibold tracking-tight" aria-live="polite">
-            {formatNumber(progress.done)} of {formatNumber(progress.total)}
-          </p>
-          <div
-            role="progressbar"
-            aria-label="Adding fics"
-            aria-valuemin={0}
-            aria-valuemax={progress.total}
-            aria-valuenow={progress.done}
-            className="h-2 w-full overflow-hidden rounded-full bg-field"
-          >
-            <div className="h-full bg-moss" style={{ width: `${fraction}%` }} />
-          </div>
-          <p className="truncate text-sm text-muted lg:text-base">{progress.current ?? 'Finishing'}</p>
-          {queued > 0 && <p className="text-sm text-muted lg:text-base">{plural(queued, 'more batch', 'more batches')} waiting after this one.</p>}
-          <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-            <button type="button" onClick={cancel} className={btnSecondary}>
-              Cancel
-            </button>
-            <button type="button" onClick={closeSheet} className={btnSecondary}>
-              Keep adding in the background
-            </button>
-          </div>
-        </div>
-      )}
-
-      {finishedAll && results && (
-        <div className="flex flex-col gap-6">
-          <Results results={results} />
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                dismissResults();
-                closeSheet();
-              }}
-              className={btnPrimary}
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
     </Dialog>
   );
 }

@@ -1,10 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
+import { readSiteExpression, READ_SITE_SCRIPT } from '../lib/readSite';
 import { androidBridge } from '../lib/platform';
-import type { Backend, DropEvent } from './backend';
+import type { Backend, DropEvent, SiteWindow } from './backend';
+import type { SiteRead } from './types';
 import { createBackend } from './tauri';
 
 const NO_READER = 'No app on this phone can open EPUB files yet. Install a reading app, or use Share.';
 const SAVE_FAILED = 'The copy could not be saved. Try again.';
+const SITE_NO_ANSWER = 'The site did not answer. Try again.';
+const SITE_READER_MISSING = 'The site reader is not in this build.';
+// How long one read waits for the page to answer, the same limit as the desktop.
+const SITE_ANSWER_MS = 6000;
 
 type SaveOutcome = 'saved' | 'cancelled' | 'failed';
 
@@ -26,6 +32,63 @@ function awaitSave(path: string, name: string): Promise<SaveOutcome> {
     }
   });
 }
+
+// The site window on the phone: the shell shows the page in front and answers each read with an event.
+export const androidSite: SiteWindow = {
+  async open(url, title) {
+    androidBridge().siteOpen(url, title);
+  },
+
+  read() {
+    return new Promise<SiteRead>((resolve, reject) => {
+      if (READ_SITE_SCRIPT === null) {
+        reject(new Error(SITE_READER_MISSING));
+        return;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const onSite = (e: Event) => {
+        window.removeEventListener('atlas-site', onSite);
+        clearTimeout(timer);
+        const detail = (e as CustomEvent<unknown>).detail;
+        if (typeof detail !== 'string') {
+          reject(new Error(SITE_NO_ANSWER));
+          return;
+        }
+        try {
+          resolve(JSON.parse(detail) as SiteRead);
+        } catch {
+          reject(new Error(SITE_NO_ANSWER));
+        }
+      };
+      window.addEventListener('atlas-site', onSite);
+      timer = setTimeout(() => {
+        window.removeEventListener('atlas-site', onSite);
+        reject(new Error(SITE_NO_ANSWER));
+      }, SITE_ANSWER_MS);
+      try {
+        androidBridge().siteRead(readSiteExpression(READ_SITE_SCRIPT));
+      } catch (err) {
+        window.removeEventListener('atlas-site', onSite);
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
+  },
+
+  async show(show) {
+    androidBridge().siteShow(show);
+  },
+
+  async close() {
+    androidBridge().siteClose();
+  },
+
+  async onCancelled(cb) {
+    const onCancel = () => cb();
+    window.addEventListener('atlas-site-cancelled', onCancel);
+    return () => window.removeEventListener('atlas-site-cancelled', onCancel);
+  },
+};
 
 // The phone backend: the same commands as the desktop, with the picker, opening, sharing and saving handled by the
 // shell. Picked files come back through take_incoming once the shell has copied them and says so.
@@ -89,5 +152,27 @@ export function createAndroidBackend(): Backend {
       if (outcome === 'cancelled') return false;
       throw new Error(SAVE_FAILED);
     },
+
+    // Shared links arrive as text. They are taken at start, when the shell says so (atlas-links), and when the page
+    // comes back into view, the same as files.
+    async onLinksShared(cb) {
+      const take = () => {
+        const text = androidBridge().takeLinks();
+        if (text) cb(text);
+      };
+      const onShared = () => take();
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') take();
+      };
+      window.addEventListener('atlas-links', onShared);
+      document.addEventListener('visibilitychange', onVisible);
+      take();
+      return () => {
+        window.removeEventListener('atlas-links', onShared);
+        document.removeEventListener('visibilitychange', onVisible);
+      };
+    },
+
+    site: androidSite,
   };
 }

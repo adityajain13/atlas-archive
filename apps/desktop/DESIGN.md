@@ -1,5 +1,5 @@
 ---
-name: Atlas Archive
+name: Fanfiction Archive
 description: Dark, quiet, number-first desktop and phone UI for one person's fanfiction library
 colors:
   ink: "#0f1110"
@@ -88,7 +88,7 @@ components:
     padding: "20px"
 ---
 
-# Design System: Atlas Archive
+# Design System: Fanfiction Archive
 
 The look of the Atlas apps, taken from Atlas Finances. The code is the source:
 colours are in `tailwind.config.js`, control styles in `src/components/ui.ts`. When one of those changes, change this file

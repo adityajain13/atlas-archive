@@ -14,7 +14,8 @@ interface ImportState {
   progress: ImportProgress | null;
   results: ImportOutcome[] | null;
   error: string | null;
-  start: (paths: string[]) => Promise<void>;
+  // onDone gets this batch's outcomes instead of the results sheet (a fetched fic reports to its own row).
+  start: (paths: string[], onDone?: (results: ImportOutcome[]) => void) => Promise<void>;
   cancel: () => void;
   dismissResults: () => void;
   dragging: boolean;
@@ -22,6 +23,8 @@ interface ImportState {
   copying: number | null;
   // Batches that arrived while an import ran and start when it ends.
   queued: number;
+  // True while the running batch reports to somewhere else (a fetched fic), so the sheet does not show its progress.
+  quiet: boolean;
 }
 
 const ImportCtx = createContext<ImportState | null>(null);
@@ -41,12 +44,18 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const job = useRef<number | null>(null);
   const runningRef = useRef(false);
   const waiting = useRef(new ImportQueue());
+  // Callbacks for batches that report elsewhere, keyed by the paths array that is queued.
+  const doneFor = useRef(new WeakMap<string[], (results: ImportOutcome[]) => void>());
+  const currentDone = useRef<((results: ImportOutcome[]) => void) | null>(null);
+  const [quiet, setQuiet] = useState(false);
   // Results of the batches that have finished in the current chain, shown together when the chain ends.
   const carried = useRef<ImportOutcome[]>([]);
 
   const begin = useCallback(async (paths: string[], chained: boolean) => {
     runningRef.current = true;
     job.current = null;
+    currentDone.current = doneFor.current.get(paths) ?? null;
+    setQuiet(currentDone.current !== null);
     setRunning(true);
     setCopying(null);
     setProgress({ job: 0, done: 0, total: paths.length, current: paths[0], finished: false, results: [] });
@@ -59,10 +68,21 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       runningRef.current = false;
       setRunning(false);
       setProgress(null);
-      // A failed start ends the chain: what waits is dropped, and what already finished is still shown.
-      waiting.current.clear();
+      const reason = errorText(e, 'The files could not be added. Try again.');
+      const failedOutcomes = (batch: string[]) => batch.map((name) => ({ kind: 'failed', name, reason }) satisfies ImportOutcome);
+      // A batch that reports elsewhere hears about its failure, and so does each waiting one that is dropped with the chain.
+      if (currentDone.current) {
+        currentDone.current(failedOutcomes(paths));
+        currentDone.current = null;
+      }
+      let dropped = waiting.current.next();
+      while (dropped) {
+        doneFor.current.get(dropped)?.(failedOutcomes(dropped));
+        dropped = waiting.current.next();
+      }
+      setQuiet(false);
       setQueued(0);
-      setError(errorText(e, 'The files could not be added. Try again.'));
+      setError(reason);
       if (carried.current.length > 0) {
         setResults(carried.current);
         carried.current = [];
@@ -80,15 +100,22 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       runningRef.current = false;
       setRunning(false);
       void reload();
+      // A batch that reports elsewhere keeps its results out of the sheet.
+      const done = currentDone.current;
+      currentDone.current = null;
+      setQuiet(false);
+      const mine = done ? [] : p.results;
+      if (done) done(p.results);
       const next = waiting.current.next();
       setQueued(waiting.current.size);
       if (next) {
-        carried.current = [...carried.current, ...p.results];
+        carried.current = [...carried.current, ...mine];
         void begin(next, true);
         return;
       }
-      setResults([...carried.current, ...p.results]);
+      const all = [...carried.current, ...mine];
       carried.current = [];
+      setResults(all.length > 0 ? all : null);
     },
     [reload, begin],
   );
@@ -103,8 +130,9 @@ export function ImportProvider({ children }: { children: ReactNode }) {
 
   // A batch that arrives during an import waits for it to end, so nothing dropped or picked is lost.
   const start = useCallback(
-    async (paths: string[]) => {
+    async (paths: string[], onDone?: (results: ImportOutcome[]) => void) => {
       if (paths.length === 0) return;
+      if (onDone) doneFor.current.set(paths, onDone);
       // Files have arrived, so any copy in progress is over.
       setCopying(null);
       if (runningRef.current) {
@@ -219,8 +247,9 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       dragging,
       copying,
       queued,
+      quiet,
     }),
-    [sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued],
+    [sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued, quiet],
   );
 
   return <ImportCtx.Provider value={value}>{children}</ImportCtx.Provider>;

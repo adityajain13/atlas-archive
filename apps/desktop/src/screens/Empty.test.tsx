@@ -24,7 +24,7 @@ function wrap(ui: React.ReactElement, path: string) {
 describe('empty library', () => {
   it('shows the welcome with Add fics and the drop line', async () => {
     wrap(<Library />, '/library');
-    expect(await screen.findByRole('heading', { name: 'Welcome to Atlas Archive' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Welcome to Fanfiction Archive' })).toBeTruthy();
     expect(screen.getByText(/Files or folders can be dropped anywhere in this window, a Calibre library folder included\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add fics' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Reading' })).toBeNull();

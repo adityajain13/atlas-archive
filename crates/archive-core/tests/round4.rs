@@ -256,3 +256,37 @@ fn one_medium_clue_alone_is_not_cut() {
     let cleaned = run(&book(vec![("Chapter 1".into(), body)]));
     assert!(!texts(&cleaned.report, Outcome::Cut).contains("Chapter done"));
 }
+
+#[test]
+fn a_marked_note_is_cut_even_behind_a_long_summary() {
+    let p = |n: usize, s: &str| {
+        (0..n)
+            .map(|i| format!("<p>{s} number {i} on the quay.</p>"))
+            .collect::<String>()
+    };
+    let body = format!(
+        "<div class=\"summary module\">{}</div><div class=\"notes module\"><p>Hello again, new chapter.</p></div><div class=\"userstuff\">{}</div>",
+        p(20, "A long summary line"),
+        p(40, "Mara wrote down boat")
+    );
+    let raw = archive_core::fixture::build_epub(&archive_core::fixture::BookSpec {
+        title: "Quay".into(),
+        author: "Oren Vale".into(),
+        source: "https://archiveofourown.org/works/1".into(),
+        chapters: vec![archive_core::fixture::ChapterSpec {
+            title: "One".into(),
+            body,
+        }],
+        extra: vec![],
+    })
+    .unwrap();
+    let out = archive_core::clean(&raw, &Default::default(), &Default::default()).unwrap();
+    let book = archive_core::epub::Epub::open(&out.epub).unwrap();
+    let text = book
+        .chapters
+        .iter()
+        .map(|c| String::from_utf8_lossy(&book.entry(&c.path).unwrap().data).into_owned())
+        .collect::<String>();
+    assert!(!text.contains("Hello again"));
+    assert_eq!(text.matches("Mara wrote down boat").count(), 40);
+}

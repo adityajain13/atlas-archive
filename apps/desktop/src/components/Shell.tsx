@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import { useImport } from '../state/ImportContext';
+import { FetchStatus } from './FetchStatus';
 import { useLibrary } from '../state/LibraryContext';
 import { scrollMemory } from '../lib/scrollMemory';
 import { AddFicsSheet } from './AddFicsSheet';
@@ -73,7 +74,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-line bg-ink">
         <div className="mx-auto flex max-w-[1440px] items-center gap-4 px-6 py-2 lg:px-10">
           <Link to="/library" className="inline-flex min-h-11 shrink-0 items-center text-base font-semibold tracking-tight text-text">
-            Atlas Archive
+            Fanfiction Archive
           </Link>
           <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
             {NAV.map((item) => (
@@ -89,6 +90,7 @@ export function Shell({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            <FetchStatus />
             <ImportStatus />
             <button type="button" onClick={openSheet} className={btnSecondary}>
               Add fics

@@ -153,6 +153,7 @@ fn read_ao3_fields(src: &str, d: &mut Details) {
             "freeform" => d.freeform_tags = non_empty_list(values),
             "language" => d.language = first,
             "published" => d.published = first,
+            "updated" => d.updated = first,
             "status" => d.status = first,
             "words" => d.words = first,
             "chapters" => d.chapters = first,

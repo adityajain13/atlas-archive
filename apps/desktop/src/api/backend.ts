@@ -1,5 +1,8 @@
 import type {
   Decision,
+  FetchStep,
+  LinkView,
+  SiteRead,
   FandomRow,
   FicDetail,
   FicPatch,
@@ -50,4 +53,22 @@ export interface Backend {
   pickFolder(): Promise<string[] | null>;
   onFileDrop(cb: (event: DropEvent) => void): Promise<() => void>;
   assetUrl(path: string): string;
+  // Links and fetching (spec-links.md). The desktop and the phone run the same steps; the site window is the page
+  // that loads each fic.
+  parseLinks(text: string): Promise<LinkView[]>;
+  fetchBegin(url: string): Promise<FetchStep>;
+  fetchPage(key: string, pageUrl: string, html: string): Promise<FetchStep>;
+  fetchDrop(key: string): Promise<void>;
+  site: SiteWindow;
+  // Calls cb with text the phone was shared (and at start). Never called on the desktop.
+  onLinksShared(cb: (text: string) => void): Promise<() => void>;
+}
+
+export interface SiteWindow {
+  open(url: string, title: string): Promise<void>;
+  read(): Promise<SiteRead>;
+  show(show: boolean): Promise<void>;
+  close(): Promise<void>;
+  // Calls cb when the person closes the site window (or presses Cancel on the phone) while it is in front.
+  onCancelled(cb: () => void): Promise<() => void>;
 }
