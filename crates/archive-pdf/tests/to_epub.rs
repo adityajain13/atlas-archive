@@ -409,3 +409,32 @@ fn contents_page_is_not_chapters() {
     assert!(story[0].contains("Invented text on the first real page."));
     assert!(!all_text(&out).contains("Chapter Three ........"));
 }
+
+#[test]
+fn a_title_page_in_plain_text_is_not_a_chapter() {
+    let link = "https://www.fanfiction.net/s/5559999/1/The-Lost-Ledger";
+    let pdf = make(
+        &[
+            vec![
+                body(760.0, "The Lost Ledger"),
+                body(740.0, "by Ila Brandt"),
+                body(720.0, link),
+            ],
+            vec![
+                ln(72.0, 760.0, 18.0, F::Bold, "Chapter 1"),
+                body(720.0, "Mara counted the boats from the harbour wall."),
+            ],
+            vec![
+                ln(72.0, 760.0, 18.0, F::Bold, "Chapter 2"),
+                body(
+                    720.0,
+                    "By noon the rain had stopped and the boats were gone.",
+                ),
+            ],
+        ],
+        &[],
+    );
+    let epub = to_epub(&pdf, &facts("The Lost Ledger", Some(link))).unwrap();
+    assert_eq!(story_chapters(&epub).len(), 2);
+    assert!(all_text(&epub).contains("By noon the rain had stopped"));
+}

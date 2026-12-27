@@ -355,6 +355,8 @@ pub fn paragraphs(lines: &[Line]) -> Vec<Para> {
             && prev_kind == Kind::Heading
             && p.page == l.page
             && gap <= 1.6 * typical;
+        // The document's second line, under a title in plain text.
+        let prev_first = p.page == 0 && std::ptr::eq(p, &lines[0]);
         let start_new = if joins_heading {
             false
         } else {
@@ -366,6 +368,7 @@ pub fn paragraphs(lines: &[Line]) -> Vec<Para> {
                 || indent
                 || short_end
                 || front_label(&text)
+                || (prev_first && byline(trimmed))
                 || ends_front_block(&p.text())
         };
         if start_new {
@@ -565,6 +568,12 @@ fn is_front_meta(text: &str) -> bool {
         || !archive_fetch::find_links(text).is_empty()
 }
 
+/// A short line that names the author.
+fn byline(text: &str) -> bool {
+    let t = text.trim();
+    t.chars().count() <= 60 && t.to_lowercase().starts_with("by ")
+}
+
 /// A line that starts with a facts label, such as "Rating:". It starts its own paragraph.
 fn front_label(text: &str) -> bool {
     let lower = text.trim().to_lowercase();
@@ -584,8 +593,9 @@ fn ends_front_block(text: &str) -> bool {
 
 /// The title page at the start: the first paragraphs of page 1 that are heading lines
 /// (up to two, not chapter words) or title-page lines, and the summary text after them.
+/// A first line that is the known title counts too, whatever its size.
 /// The first other paragraph begins the story.
-fn front_end(paras: &[Para]) -> usize {
+fn front_end(paras: &[Para], known_title: &str) -> usize {
     let mut i = 0;
     let mut in_summary = false;
     let mut front_headings = 0;
@@ -600,6 +610,8 @@ fn front_end(paras: &[Para]) -> usize {
             if chapter_word(t) || front_headings >= 2 || in_summary {
                 break;
             }
+            front_headings += 1;
+        } else if i == 0 && t.to_lowercase() == known_title.trim().to_lowercase() {
             front_headings += 1;
         } else if is_front_meta(t) {
             in_summary = t.to_lowercase().starts_with("summary");
@@ -689,7 +701,7 @@ pub fn structure(
         .into_iter()
         .filter(|p| !contents.contains(&p.page))
         .collect();
-    let end = front_end(&paras);
+    let end = front_end(&paras, fallback_title);
     let (title, authors, summary, link) = read_front(&paras[..end]);
     let story = &paras[end..];
 
