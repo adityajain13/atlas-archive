@@ -165,7 +165,7 @@ def main():
     ff.quit()
     time.sleep(4)
     check("the app goes on after Firefox closes", len(running()) == 1, running())
-    subprocess.run([EXE], timeout=20)
+    subprocess.Popen([EXE])
     check("opening it again shows its window", bool(until(lambda: any(w for _, w in running()))), running())
     time.sleep(3)
     shot("after")

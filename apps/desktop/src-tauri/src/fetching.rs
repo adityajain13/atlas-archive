@@ -102,3 +102,12 @@ pub async fn fetch_drop(state: State<'_, AppState>, key: String) -> Result<(), S
     })
     .await
 }
+
+/// The summary of one FF.net story from a page the site window read, or the page that has it.
+#[tauri::command]
+pub async fn read_summary(
+    html: String,
+    number: String,
+) -> Result<archive_fetch::SummaryFound, String> {
+    blocking(move || Ok(archive_fetch::find_summary(&html, &number))).await
+}

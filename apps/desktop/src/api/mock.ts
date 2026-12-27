@@ -686,6 +686,10 @@ export function createMockBackend(): Backend {
         finished: null,
       };
     },
+    async readSummary() {
+      return { summary: 'A made up summary, found on the page.', author_url: null };
+    },
+
     async fetchDrop(key) {
       saved.delete(key);
     },

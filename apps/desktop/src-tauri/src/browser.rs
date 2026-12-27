@@ -218,26 +218,110 @@ fn data_dir() -> Option<PathBuf> {
     Some(base.join(HOST_NAME))
 }
 
+/// Firefox ends every program in this run's group when it hangs up, so the app must not be
+/// in it. Leaving the group is allowed most of the time; when it is not, the app is started as
+/// the desktop's child, the same as from the Start menu.
+#[cfg(windows)]
 fn start_app() -> io::Result<()> {
-    let run = |flags: u32| {
-        let mut c = std::process::Command::new(std::env::current_exe()?);
-        c.args(["--hidden", LINKS_ARG])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            c.creation_flags(flags);
-        }
-        #[cfg(not(windows))]
-        let _ = flags;
-        c.spawn().map(|_| ())
-    };
-    // Firefox ends every program in this run's group when it hangs up. The app must not be in it.
+    use std::os::windows::process::CommandExt;
     const DETACHED: u32 = 0x0000_0008;
     const OUT_OF_THE_GROUP: u32 = 0x0100_0000;
-    run(DETACHED | OUT_OF_THE_GROUP).or_else(|_| run(DETACHED))
+    quiet_command()?
+        .creation_flags(DETACHED | OUT_OF_THE_GROUP)
+        .spawn()
+        .map(|_| ())
+        .or_else(|_| start_from_desktop())
+}
+
+#[cfg(not(windows))]
+fn start_app() -> io::Result<()> {
+    quiet_command()?.spawn().map(|_| ())
+}
+
+fn quiet_command() -> io::Result<std::process::Command> {
+    let mut c = std::process::Command::new(std::env::current_exe()?);
+    c.args(["--hidden", LINKS_ARG])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    Ok(c)
+}
+
+#[cfg(windows)]
+fn start_from_desktop() -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::Threading::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId};
+
+    let exe = std::env::current_exe()?;
+    let mut line: Vec<u16> = "\"".encode_utf16().collect();
+    line.extend(exe.as_os_str().encode_wide());
+    line.extend(format!("\" --hidden {LINKS_ARG}\0").encode_utf16());
+
+    // SAFETY: every pointer is to a live local, the attribute list is sized by the first call
+    // and freed after use, and each handle that was opened is closed once.
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(GetShellWindow(), &mut pid);
+        if pid == 0 {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let desktop: HANDLE = OpenProcess(PROCESS_CREATE_PROCESS, 0, pid);
+        if desktop.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let mut size = 0usize;
+        InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size);
+        let mut space = vec![0usize; size.div_ceil(std::mem::size_of::<usize>())];
+        let list: LPPROC_THREAD_ATTRIBUTE_LIST = space.as_mut_ptr().cast();
+        let mut done = InitializeProcThreadAttributeList(list, 1, 0, &mut size);
+        let mut problem = io::Error::last_os_error();
+        if done != 0 {
+            done = UpdateProcThreadAttribute(
+                list,
+                0,
+                PROC_THREAD_ATTRIBUTE_PARENT_PROCESS as usize,
+                (&raw const desktop).cast(),
+                std::mem::size_of::<HANDLE>(),
+                null_mut(),
+                null(),
+            );
+            if done != 0 {
+                let mut start: STARTUPINFOEXW = std::mem::zeroed();
+                start.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+                start.lpAttributeList = list;
+                let mut made: PROCESS_INFORMATION = std::mem::zeroed();
+                done = CreateProcessW(
+                    null(),
+                    line.as_mut_ptr(),
+                    null(),
+                    null(),
+                    0,
+                    EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS,
+                    null(),
+                    null(),
+                    (&raw const start).cast(),
+                    &mut made,
+                );
+                problem = io::Error::last_os_error();
+                if done != 0 {
+                    CloseHandle(made.hThread);
+                    CloseHandle(made.hProcess);
+                }
+            } else {
+                problem = io::Error::last_os_error();
+            }
+            DeleteProcThreadAttributeList(list);
+        }
+        CloseHandle(desktop);
+        if done != 0 {
+            Ok(())
+        } else {
+            Err(problem)
+        }
+    }
 }
 
 /// Tells Firefox where this program is. Runs at every start, so it stays right after a move.

@@ -149,6 +149,69 @@ pub fn parse(html: &str) -> Result<Page, String> {
     })
 }
 
+/// What a page says about one story's summary, or where to look for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct SummaryFound {
+    pub summary: Option<String>,
+    /// The author's page, which lists each of their stories with its summary.
+    pub author_url: Option<String>,
+}
+
+/// Looks for the summary of story `number` on a story page or on its author's page. The phone
+/// story page has none, so there only the author's page is given.
+pub fn find_summary(html: &str, number: &str) -> SummaryFound {
+    let doc = Html::parse_fragment(html);
+    if doc
+        .select(&sel("#storycontent, #storytext"))
+        .next()
+        .is_some()
+    {
+        let phone = doc.select(&sel("#storycontent")).next().is_some();
+        let author = doc
+            .select(&sel(
+                "#content a[href*=\"/u/\"], #profile_top a[href*=\"/u/\"]",
+            ))
+            .find_map(|a| {
+                let rest = a.value().attr("href")?.split("/u/").nth(1)?;
+                let id: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                (!id.is_empty()).then_some(id)
+            });
+        let host = if phone { "m" } else { "www" };
+        return SummaryFound {
+            summary: parse(html).ok().and_then(|p| p.summary),
+            author_url: author.map(|id| format!("https://{host}.fanfiction.net/u/{id}/")),
+        };
+    }
+    let wanted = format!("/s/{number}/");
+    let summary = doc
+        .select(&sel(".bs, .z-list"))
+        .find(|item| {
+            item.select(&sel("a[href*=\"/s/\"]"))
+                .next()
+                .is_some_and(|a| a.value().attr("href").is_some_and(|h| h.contains(&wanted)))
+        })
+        .and_then(|item| {
+            // The full site puts it in its own box, the phone page straight in the row. In both,
+            // the facts line is a box of its own.
+            let from = item.select(&sel(".z-indent")).next().unwrap_or(item);
+            let text: Vec<String> = from
+                .children()
+                .filter_map(|n| match n.value() {
+                    scraper::Node::Text(t) => Some(t.to_string()),
+                    scraper::Node::Element(e) if !matches!(e.name(), "a" | "div" | "img") => {
+                        Some(ElementRef::wrap(n)?.text().collect())
+                    }
+                    _ => None,
+                })
+                .collect();
+            Some(tidy(&text.join(" "))).filter(|t| !t.is_empty())
+        });
+    SummaryFound {
+        summary,
+        author_url: None,
+    }
+}
+
 /// The page FF.net gives to phones. It has no summary, and word counts are rounded there
 /// (the app counts words itself).
 fn mobile_page(doc: &Html, story: String, story_text: String) -> Page {
@@ -560,5 +623,32 @@ mod tests {
             "<div id=\"pre_story_links\"><a href=\"/book/Lamp-Song/\">Lamp Song</a></div>",
         );
         assert_eq!(fandoms(&plain), vec!["Lamp Song"]);
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    #[test]
+    fn the_phone_story_page_points_to_its_author() {
+        let page = r#"<div id="content"><b>Quay Ledger</b> by <a href="https://m.fanfiction.net/u/77/ila">ila</a> Rated: T, English, Words: 2k+<br>Chapter 1</div><div id="storycontent"><p>The rain held off.</p></div>"#;
+        let f = find_summary(page, "12");
+        assert_eq!(f.summary, None);
+        assert_eq!(
+            f.author_url.as_deref(),
+            Some("https://m.fanfiction.net/u/77/")
+        );
+    }
+
+    #[test]
+    fn the_author_page_gives_the_right_story_on_both_layouts() {
+        let phone = r##"<div class="bs brb"><a class="pull-right" href="/r/120/">3</a> <a href="/s/120/1/Other">Other</a> Not this one.<div class="gray">T, English</div></div>
+            <div class="bs brb"><a class="pull-right" href="/r/12/">3</a> <a href="/s/12/1/Quay">Quay</a> <a href="/s/12/9/Quay">&#187;</a> Mara counts boats &amp; <i>nobody</i> asks why.<div class="gray">T, English, words: 2k+</div></div>"##;
+        let want = Some("Mara counts boats & nobody asks why.");
+        assert_eq!(find_summary(phone, "12").summary.as_deref(), want);
+        let full = r##"<div class="z-list mystories"><a class="stitle" href="/s/12/1/Quay">Quay</a> <a class="reviews" href="/r/12/">reviews</a> <div class="z-indent z-padtop">Mara counts boats &amp; <i>nobody</i> asks why.<div class="z-padtop2 xgray">Rated: T</div></div></div>"##;
+        assert_eq!(find_summary(full, "12").summary.as_deref(), want);
+        assert_eq!(find_summary(full, "1").summary, None);
     }
 }

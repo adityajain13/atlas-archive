@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api, fetchPace } from '../api';
 import type { ImportOutcome, LinkView } from '../api/types';
 import { errorText } from '../lib/errors';
-import { fetchFic, type FetchDeps, type FicEnd } from '../lib/fetcher';
+import { fetchFic, fetchSummary, type FetchDeps, type FicEnd } from '../lib/fetcher';
 import { doneText, fetchNotice } from '../lib/fetchNotice';
 import { failWaitingOnSite, isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
 import { isAndroid } from '../lib/platform';
@@ -30,6 +30,16 @@ interface FetchState {
   decideNewer: (key: string, which: 'new' | 'mine') => Promise<void>;
   clearFinished: () => void;
   showSite: () => void;
+  // Gets a missing summary from FF.net, after any fics that are waiting. Resolves to false when the site has none.
+  getSummary: (ficId: number, storyUrl: string) => Promise<boolean>;
+}
+
+interface SummaryJob {
+  ficId: number;
+  url: string;
+  asked: boolean;
+  done: (found: boolean) => void;
+  failed: (e: unknown) => void;
 }
 
 const FetchCtx = createContext<FetchState | null>(null);
@@ -42,6 +52,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const rowsRef = useRef<FetchRow[]>([]);
   const busy = useRef(false);
   const current = useRef<{ key: string; abort: AbortController } | null>(null);
+  const summaries = useRef<SummaryJob[]>([]);
   const pace = fetchPace();
 
   const write = useCallback((next: FetchRow[]) => {
@@ -59,6 +70,18 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const onOutcome = useCallback(
     (key: string, outcomes: ImportOutcome[]) => {
       const o = outcomes[0];
+      if (o?.kind === 'added' && key.startsWith('ffnet-')) {
+        const url = rowsRef.current.find((r) => r.key === key)?.url;
+        // The phone page has no summary, so it is looked up once the fic is safe in the library.
+        void api
+          .getFic(o.fic_id)
+          .then((fic) => {
+            if (fic.summary || !url) return;
+            summaries.current.push({ ficId: o.fic_id, url, asked: false, done: () => {}, failed: () => {} });
+            pumpRef.current();
+          })
+          .catch(() => {});
+      }
       patch(key, (r) => {
         if (!o) return { ...r, state: { status: 'cancelled' } };
         switch (o.kind) {
@@ -93,6 +116,24 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const pump = useCallback(() => {
     if (busy.current) return;
     const next = rowsRef.current.find((r) => r.state.status === 'waiting');
+    const job = next ? undefined : summaries.current.shift();
+    if (job) {
+      busy.current = true;
+      const abort = new AbortController();
+      current.current = { key: `summary-${job.ficId}`, abort };
+      void fetchSummary(job.url, abort.signal, { site: api.site, pace, readSummary: api.readSummary, asked: job.asked })
+        .then(async (summary) => {
+          if (summary) await api.updateFic(job.ficId, { summary });
+          job.done(summary !== null);
+        })
+        .catch(job.failed)
+        .finally(() => {
+          current.current = null;
+          busy.current = false;
+          pumpRef.current();
+        });
+      return;
+    }
     if (!next) {
       void api.site.close().catch(() => {});
       return;
@@ -217,6 +258,13 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     void api.site.show(true).catch(() => {});
   }, []);
 
+  const getSummary = useCallback((ficId: number, storyUrl: string) => {
+    return new Promise<boolean>((done, failed) => {
+      summaries.current.push({ ficId, url: storyUrl, asked: true, done, failed });
+      pumpRef.current();
+    });
+  }, []);
+
   // A fic link shared from another app starts at once. The phone also opens the sheet; on the PC the links come from
   // the browser while the app is out of sight or in use for something else, so nothing pops up.
   useEffect(() => {
@@ -281,8 +329,9 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       decideNewer,
       clearFinished,
       showSite,
+      getSummary,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, decideNewer, clearFinished, showSite],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, decideNewer, clearFinished, showSite, getSummary],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

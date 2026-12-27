@@ -438,7 +438,15 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--hidden"]),
         ))
-        .plugin(tauri_plugin_window_state::Builder::default().build());
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // Whether the window shows is decided at start, not by how it was last time.
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        );
     builder
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -503,11 +511,9 @@ pub fn run() {
                     eprintln!("The browser extension could not be let in: {e}");
                 }
                 syncing::hide_on_close(app.handle());
-                // Started from start with Windows: the window stays in the tray.
-                if std::env::args().any(|a| a == "--hidden") {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.hide();
-                    }
+                // Started with Windows or by the browser: the window stays in the tray.
+                if !std::env::args().any(|a| a == "--hidden") {
+                    syncing::show_main(app.handle());
                 }
             }
             Ok(())
@@ -543,6 +549,7 @@ pub fn run() {
             fetching::fetch_begin,
             fetching::fetch_page,
             fetching::fetch_drop,
+            fetching::read_summary,
             site::site_open,
             site::site_read,
             site::site_show,

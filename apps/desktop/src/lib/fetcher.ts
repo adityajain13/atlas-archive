@@ -1,5 +1,5 @@
 import type { SiteWindow } from '../api/backend';
-import type { FetchStep, SiteRead } from '../api/types';
+import type { FetchStep, SiteRead, SummaryFound } from '../api/types';
 import { errorText } from './errors';
 
 // One fic, one page at a time. This is plain code with no React: the context gives it the backend and the site window,
@@ -126,6 +126,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 // The same fic, and on FF.net the same chapter. Hosts and the rest of the address may differ.
 export function samePage(got: string, wanted: string): boolean {
   const id = (u: string) => {
+    const author = /\/u\/(\d+)/.exec(u);
+    if (author) return `u${author[1]}`;
     const m = /\/(works|s)\/(\d+)(?:\/(\d+))?/.exec(u);
     return m && (m[1] === 'works' ? `w${m[2]}` : `s${m[2]}/${Number(m[3] ?? 1)}`);
   };
@@ -140,7 +142,7 @@ interface LoadedPage {
 
 // Opens one page in the site window and waits until it is a fic. A check or login that stays too long asks the person
 // to look (the window comes to the front); the wait limit does not count that time.
-async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: FetchDeps): Promise<LoadedPage | FicEnd> {
+async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: FetchDeps, want: 'fic' | 'list' = 'fic'): Promise<LoadedPage | FicEnd> {
   const { pace } = deps;
   // About four seconds of failed reads. A page change can fail a few in a row.
   const failLimit = deps.readFailLimit ?? Math.max(3, Math.ceil(4500 / pace.pollMs));
@@ -174,9 +176,9 @@ async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: Fet
     else waited += dt;
 
     // Just after a page change the window can still answer with the page before it. That one is not ours.
-    if (read.kind === 'fic' && !samePage(read.url, url)) read = { ...read, kind: 'loading', html: null };
+    if ((read.kind === 'fic' || read.kind === 'list') && !samePage(read.url, url)) read = { ...read, kind: 'loading', html: null };
 
-    if (read.kind === 'fic' && read.html) {
+    if (read.kind === want && read.html) {
       if (needs) await deps.site.show(false);
       return { url: read.url, html: read.html };
     }
@@ -236,6 +238,38 @@ export async function fetchFic(job: FicJob, signal: AbortSignal, deps: FetchDeps
     if (e instanceof Cancelled || signal.aborted) return { end: 'cancelled' };
     return { end: 'failed', reason: errorText(e, 'The fic could not be fetched. Try again.'), blocked: false };
   }
+}
+
+export interface SummaryDeps extends Pick<FetchDeps, 'site' | 'pace' | 'readFailLimit'> {
+  readSummary(html: string, number: string): Promise<SummaryFound>;
+  // Someone is waiting for it, so a check on the site may ask them. Otherwise a check just ends it.
+  asked: boolean;
+}
+
+// FF.net's phone page leaves the summary out. The author's page has it: opened from the story page, at the usual pace.
+// Null when it is not there. Throws a plain sentence when the site did not let us look.
+export async function fetchSummary(storyUrl: string, signal: AbortSignal, deps: SummaryDeps): Promise<string | null> {
+  const number = /\/s\/(\d+)/.exec(storyUrl)?.[1];
+  if (!number) return null;
+  const job: FicJob = { key: `ffnet-${number}`, site: 'ffnet', url: storyUrl };
+  const inner: FetchDeps = {
+    site: deps.asked ? deps.site : { ...deps.site, show: async () => {} },
+    pace: deps.asked ? deps.pace : { ...deps.pace, neededLimitMs: 0 },
+    readFailLimit: deps.readFailLimit,
+    report: () => {},
+    begin: () => Promise.reject(new Error()),
+    page: () => Promise.reject(new Error()),
+    drop: async () => {},
+  };
+  const load = async (url: string, want: 'fic' | 'list') => {
+    await sleep((4000 + Math.random() * 3000) * slowTimes('ffnet'), signal);
+    const page = await loadPage(url, job, signal, inner, want);
+    if ('end' in page) throw new Error(page.end === 'failed' ? page.reason : SITE_CLOSED);
+    return deps.readSummary(page.html, number);
+  };
+  const story = await load(storyUrl, 'fic');
+  if (story.summary || !story.author_url) return story.summary;
+  return (await load(story.author_url, 'list')).summary;
 }
 
 // Seconds left on FF.net: the chapters still to go, at the site's pace. AO3 has one page and no estimate.

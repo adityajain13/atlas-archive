@@ -51,6 +51,16 @@ function () {
       );
     }
 
+    // An FF.net author's page: the rows of stories, for a summary the phone page leaves out.
+    if (/^\/u\/\d+/.test(location.pathname)) {
+      var rows = Array.prototype.map.call(doc.querySelectorAll(".bs, .z-list"), function (el) {
+        return el.outerHTML;
+      });
+      if (rows.length > 0) {
+        return out("list", rows.join("\n"));
+      }
+    }
+
     if (doc.readyState !== "complete") {
       return out("loading", null);
     }

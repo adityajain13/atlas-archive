@@ -2,7 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Backend, DropEvent, SiteWindow } from './backend';
-import type { FetchStep, FoundPc, ImportProgress, LinkView, SiteRead, SyncPeer, SyncState } from './types';
+import type { FetchStep, FoundPc, ImportProgress, LinkView, SiteRead, SummaryFound, SyncPeer, SyncState } from './types';
 
 // The site window, driven by the desktop's commands. read() runs the reader script in the window (in Rust) and parses
 // the JSON string it returns. A closed window makes the command fail, which the fetch treats as a cancel.
@@ -70,6 +70,7 @@ export function createBackend(): Backend {
     fetchBegin: (url) => invoke<FetchStep>('fetch_begin', { url }),
     fetchPage: (key, pageUrl, html) => invoke<FetchStep>('fetch_page', { key, pageUrl, html }),
     fetchDrop: (key) => invoke('fetch_drop', { key }),
+    readSummary: (html, number) => invoke<SummaryFound>('read_summary', { html, number }),
     site: tauriSite,
     // Links from the browser extension wait in a folder. They are taken at start and when the app says more came.
     async onLinksShared(cb) {

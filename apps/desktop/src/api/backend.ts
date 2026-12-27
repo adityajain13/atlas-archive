@@ -15,6 +15,7 @@ import type {
   FoundPc,
   SyncPeer,
   SyncState,
+  SummaryFound,
 } from './types';
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
@@ -62,6 +63,8 @@ export interface Backend {
   fetchBegin(url: string): Promise<FetchStep>;
   fetchPage(key: string, pageUrl: string, html: string): Promise<FetchStep>;
   fetchDrop(key: string): Promise<void>;
+  // Reads an FF.net page for the summary of one story.
+  readSummary(html: string, number: string): Promise<SummaryFound>;
   site: SiteWindow;
   // Calls cb with text the phone was shared (and at start). Never called on the desktop.
   onLinksShared(cb: (text: string) => void): Promise<() => void>;

@@ -49,6 +49,7 @@
     "allow-sync-set-start-with-windows",
     "allow-sync-find",
     "allow-sync-pair",
-    "allow-take-links"
+    "allow-take-links",
+    "allow-read-summary"
   ]
 }

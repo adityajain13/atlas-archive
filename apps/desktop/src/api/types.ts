@@ -114,8 +114,14 @@ export interface FetchStep {
   wait_ms: number;
   finished: string | null;
 }
-export type SiteKind = 'fic' | 'check' | 'login' | 'blocked' | 'missing' | 'loading' | 'other';
-// What the site window's reader script reports. html is set only for a fic.
+export type SiteKind = 'fic' | 'list' | 'check' | 'login' | 'blocked' | 'missing' | 'loading' | 'other';
+// A story's summary, or the author's page that has it.
+export interface SummaryFound {
+  summary: string | null;
+  author_url: string | null;
+}
+
+// What the site window's reader script reports. html is set for a fic, and for an author's page (list).
 export interface SiteRead {
   kind: SiteKind;
   url: string;

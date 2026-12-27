@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteWindow } from '../api/backend';
 import type { FetchStep, SiteKind, SiteRead } from '../api/types';
-import { FAST_PACE, fetchFic, forgetSlow, GONE, secondsLeft, slowTimes, samePage, SITE_CLOSED, TOO_LONG, type FetchDeps, type FicJob, type FicUpdate, type Pace } from './fetcher';
+import { FAST_PACE, fetchFic, fetchSummary, forgetSlow, GONE, secondsLeft, slowTimes, samePage, SITE_CLOSED, TOO_LONG, type FetchDeps, type FicJob, type FicUpdate, type Pace } from './fetcher';
 
 // Times are fake: the driver's waits and clock are driven by vi.advanceTimersByTimeAsync.
 beforeEach(() => {
@@ -320,5 +320,51 @@ describe('slowing down', () => {
 
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(slowTimes('ffnet')).toBe(1);
+  });
+});
+
+describe('fetchSummary', () => {
+  const STORY = 'https://www.fanfiction.net/s/2/1/';
+  const AUTHOR = 'https://m.fanfiction.net/u/7/';
+
+  function site(kindOf: (url: string) => SiteKind) {
+    const opened: string[] = [];
+    const shows: boolean[] = [];
+    return {
+      opened,
+      shows,
+      site: {
+        async open(u: string) {
+          opened.push(u);
+        },
+        async read(): Promise<SiteRead> {
+          const url = opened[opened.length - 1];
+          const kind = kindOf(url);
+          return { kind, url: url === AUTHOR ? `${AUTHOR}A-Name` : url, html: kind === 'fic' || kind === 'list' ? url : null };
+        },
+        async show(b: boolean) {
+          shows.push(b);
+        },
+      },
+    };
+  }
+  const readSummary = async (html: string) => (html === STORY ? { summary: null, author_url: AUTHOR } : { summary: 'Found.', author_url: null });
+
+  it('goes from the story page to its author when the story page has none', async () => {
+    const f = site((u) => (u === AUTHOR ? 'list' : 'fic'));
+    const run = fetchSummary(STORY, new AbortController().signal, { site: f.site, pace: PACE, readSummary, asked: false });
+    await vi.advanceTimersByTimeAsync(3900);
+    expect(f.opened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await run).toBe('Found.');
+    expect(f.opened).toEqual([STORY, AUTHOR]);
+  });
+
+  it('nobody asked: a check ends it, and the site window never comes forward', async () => {
+    const f = site(() => 'check');
+    const run = fetchSummary(STORY, new AbortController().signal, { site: f.site, pace: PACE, readSummary, asked: false }).catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await run).toBe(TOO_LONG);
+    expect(f.shows).toEqual([]);
   });
 });

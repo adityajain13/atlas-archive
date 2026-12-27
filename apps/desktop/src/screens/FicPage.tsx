@@ -12,6 +12,7 @@ import { errorText } from '../lib/errors';
 import { exportFileName } from '../lib/fileName';
 import { formatNumber, plural, sentences } from '../lib/format';
 import { FIC_STATUS_LABEL, POSITION_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
+import { useFetch } from '../state/FetchContext';
 import { useLibrary } from '../state/LibraryContext';
 
 // Long chapter lists start at this many rows, on every size.
@@ -24,6 +25,7 @@ export function FicPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { fics } = useLibrary();
+  const { getSummary } = useFetch();
   const [detail, setDetail] = useState<FicDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -32,6 +34,7 @@ export function FicPage() {
   const [cutsOpen, setCutsOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [summaryBusy, setSummaryBusy] = useState(false);
   const [allChapters, setAllChapters] = useState(false);
 
   const load = useCallback(async () => {
@@ -64,6 +67,20 @@ export function FicPage() {
       setActionError(errorText(e, 'That did not work. Try again.'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Takes some seconds: it opens the story and maybe its author's page, at the site's pace. The page stays usable.
+  const findSummary = async (storyUrl: string) => {
+    setSummaryBusy(true);
+    setActionError(null);
+    try {
+      if (await getSummary(id, storyUrl)) await load();
+      else setActionError('FF.net has no summary for this fic.');
+    } catch (e) {
+      setActionError(errorText(e, 'The summary could not be fetched. Try again.'));
+    } finally {
+      setSummaryBusy(false);
     }
   };
 
@@ -135,6 +152,11 @@ export function FicPage() {
           <p className="max-w-prose text-base text-text">
             {detail.summary ?? <span className="text-muted">No summary saved.</span>}
           </p>
+          {!detail.summary && detail.site === 'ffnet' && detail.source_url && !detail.removed && (
+            <button type="button" disabled={summaryBusy} onClick={() => void findSummary(detail.source_url!)} className={`${btnLinkText} -mt-3 w-fit`}>
+              {summaryBusy ? 'Looking on FF.net' : 'Get it from FF.net'}
+            </button>
+          )}
 
           {notice && (
             <p role="status" className="text-sm text-mossLight lg:text-base">

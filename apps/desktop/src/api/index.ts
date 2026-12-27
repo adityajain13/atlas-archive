@@ -68,6 +68,7 @@ export const api: Backend & {
   fetchBegin: async (url) => (await load()).fetchBegin(url),
   fetchPage: async (key, pageUrl, html) => (await load()).fetchPage(key, pageUrl, html),
   fetchDrop: async (key) => (await load()).fetchDrop(key),
+  readSummary: async (html, number) => (await load()).readSummary(html, number),
   site: {
     open: async (url, title) => (await load()).site.open(url, title),
     read: async () => (await load()).site.read(),
