@@ -20,6 +20,8 @@ function bridge() {
     siteRead: (script: string) => calls.push({ name: 'siteRead', args: [script] }),
     siteShow: (show: boolean) => calls.push({ name: 'siteShow', args: [show] }),
     siteClose: () => calls.push({ name: 'siteClose', args: [] }),
+    workUpdate: () => {},
+    workEnd: () => {},
     takeLinks: () => {
       const text = shared;
       shared = '';

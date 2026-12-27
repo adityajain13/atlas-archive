@@ -106,6 +106,7 @@ dependencies = [
  "archive-core",
  "archive-library",
  "ego-tree",
+ "regex",
  "scraper",
  "serde",
  "serde_json",

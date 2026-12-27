@@ -1,10 +1,13 @@
 //! Reads one FF.net chapter page from the markup the app hands over: the breadcrumbs
 //! (`#pre_story_links`), the profile block (`#profile_top`), the chapter list (`#chap_select`)
-//! and the story (`#storytext`). Author notes inside the story stay where the site put them.
+//! and the story (`#storytext`). Phones get another page: facts in `#content`, the story in
+//! `#storycontent`, and only numbers in the chapter list. Author notes inside the story stay where the site put them.
 
 use crate::story::Facts;
 use crate::xhtml::{self, tidy};
+use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
+use std::sync::OnceLock;
 
 fn sel(s: &str) -> Selector {
     Selector::parse(s).expect("valid selector")
@@ -92,15 +95,18 @@ fn is_genre_line(seg: &str) -> bool {
 /// Reads a chapter page. Errors are plain sentences.
 pub fn parse(html: &str) -> Result<Page, String> {
     let doc = Html::parse_fragment(html);
-    let story_el = doc
-        .select(&sel("#storytext"))
-        .next()
+    let mobile = doc.select(&sel("#storycontent")).next();
+    let story_el = mobile
+        .or_else(|| doc.select(&sel("#storytext")).next())
         .ok_or_else(|| "This FF.net page has no story text, so nothing was saved.".to_string())?;
     let story_text = tidy(&story_el.text().collect::<Vec<_>>().join(" "));
     if story_text.is_empty() {
         return Err("The story text on this FF.net page is empty, so nothing was saved.".into());
     }
     let story = xhtml::inner(story_el);
+    if mobile.is_some() {
+        return Ok(mobile_page(&doc, story, story_text));
+    }
 
     let title = doc
         .select(&sel("#profile_top b.xcontrast_txt"))
@@ -143,6 +149,132 @@ pub fn parse(html: &str) -> Result<Page, String> {
     })
 }
 
+/// The page FF.net gives to phones. It has no summary, and word counts are rounded there
+/// (the app counts words itself).
+fn mobile_page(doc: &Html, story: String, story_text: String) -> Page {
+    let text_of = |el: ElementRef<'_>| tidy(&el.text().collect::<Vec<_>>().join(" "));
+    let content = doc.select(&sel("#content")).next();
+    let title = content
+        .and_then(|c| c.select(&sel("b")).next())
+        .map(text_of)
+        .unwrap_or_default();
+    let authors: Vec<String> = content
+        .and_then(|c| {
+            c.select(&sel("a[href*=\"/u/\"]"))
+                .map(text_of)
+                .find(|a| !a.is_empty())
+        })
+        .into_iter()
+        .collect();
+
+    let whole = content.map(text_of).unwrap_or_default();
+    let facts_text = whole.find("Rated:").map(|i| &whole[i..]).unwrap_or("");
+    let (facts_text, heading, selected) = split_mobile_heading(facts_text);
+    let fandoms = content.map(crumbs).unwrap_or_default();
+    let mut facts = Facts {
+        fandoms: fandoms.clone(),
+        ..Facts::default()
+    };
+    read_mobile_facts(facts_text, &mut facts);
+
+    // "Ch 1 of 31" links to the last chapter, and the jump list has one line per chapter.
+    static LINK: OnceLock<Regex> = OnceLock::new();
+    let link = LINK.get_or_init(|| Regex::new(r"/s/\d+/(\d+)").expect("valid pattern"));
+    let linked = doc
+        .select(&sel("#story_nav a"))
+        .filter_map(|a| {
+            link.captures(a.value().attr("href")?)?[1]
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(1);
+    let listed = doc
+        .select(&sel("#jump option"))
+        .filter_map(|o| o.value().attr("value")?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(1);
+    let selected = selected.unwrap_or(1);
+    Page {
+        title,
+        authors,
+        summary: None,
+        fandoms,
+        facts,
+        heading,
+        selected,
+        total: linked.max(listed).max(selected),
+        story,
+        story_text,
+    }
+}
+
+/// Splits "... Updated: May 2 14 Chapter 3: The Quay" into the facts, the chapter's name and its number.
+fn split_mobile_heading(text: &str) -> (&str, Option<String>, Option<u32>) {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        // The facts end with a date, so the first "Chapter N" after it is the heading.
+        Regex::new(r"(?:Published|Updated):.*?\bChapter (\d+)\b:?\s*(.*)$").expect("valid pattern")
+    });
+    let Some(c) = re.captures(text) else {
+        return (text, None, None);
+    };
+    let number = c.get(1).expect("group 1");
+    let start = text[..number.start()].rfind("Chapter").unwrap_or(0);
+    let name = c[2].trim();
+    let heading = if name.is_empty() {
+        format!("Chapter {}", &c[1])
+    } else {
+        name.to_string()
+    };
+    (&text[..start], Some(heading), c[1].parse().ok())
+}
+
+/// The phone page's facts: "Rated: T, English, Mystery & Drama, [Ada L., Ben K.] Cara M.,
+/// Words: 14k+, Favs: 3, Published: Nov 2 Updated: Dec 1", where every part may be missing.
+fn read_mobile_facts(text: &str, facts: &mut Facts) {
+    static KEY: OnceLock<Regex> = OnceLock::new();
+    static STATUS: OnceLock<Regex> = OnceLock::new();
+    let key = KEY.get_or_init(|| {
+        Regex::new(r"\b(Chapters|Words|Reviews|Favs|Follows|Published|Updated|Status|Complete)\b")
+            .expect("valid pattern")
+    });
+    let status = STATUS.get_or_init(|| Regex::new(r"\bComplete\b").expect("valid pattern"));
+    let text = text.trim_start_matches("Rated:");
+    let (head, tail) = match key.find(text) {
+        Some(m) => text.split_at(m.start()),
+        None => (text, ""),
+    };
+    if status.is_match(tail) {
+        facts.status = Some("Complete".into());
+    }
+    let mut parts = head
+        .trim()
+        .trim_end_matches(',')
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .peekable();
+    facts.rating = parts.next().map(str::to_string);
+    facts.language = parts.next().map(str::to_string);
+    let genres = |p: &str| {
+        p.split(" & ")
+            .all(|g| is_genre_line(&g.replace("Hurt/Comfort", "Hurt")))
+    };
+    if parts.peek().is_some_and(|p| genres(p)) {
+        facts.categories = parts
+            .next()
+            .unwrap_or_default()
+            .split(" & ")
+            .map(|g| g.trim().to_string())
+            .collect();
+    }
+    let characters = parts.collect::<Vec<_>>().join(", ");
+    if !characters.is_empty() {
+        facts.characters = vec![characters];
+    }
+}
+
 /// The chapter list: (selected chapter from 1, number of chapters, the selected name).
 fn chapter_list(doc: &Html) -> (u32, u32, Option<String>) {
     let Some(select) = doc.select(&sel("#chap_select")).next() else {
@@ -167,6 +299,23 @@ fn fandoms(doc: &Html) -> Vec<String> {
     let Some(pre) = doc.select(&sel("#pre_story_links")).next() else {
         return Vec::new();
     };
+    crumbs(pre)
+}
+
+fn crumbs(pre: ElementRef<'_>) -> Vec<String> {
+    let label = |a: &ElementRef<'_>| tidy(&a.text().collect::<Vec<_>>().join(" "));
+    // Most crossovers are one link: "Lamp Song + Blue Quay Crossover".
+    if let Some(name) = pre
+        .select(&sel("a[href*=\"-Crossovers/\"]"))
+        .map(|a| label(&a))
+        .next()
+    {
+        let name = name
+            .trim_end_matches("Crossover")
+            .trim()
+            .replace(" & ", " + ");
+        return vec![format!("{name} Crossover")];
+    }
     let names: Vec<String> = pre
         .select(&sel("a"))
         .filter(|a| {
@@ -174,6 +323,7 @@ fn fandoms(doc: &Html) -> Vec<String> {
                 .attr("href")
                 .and_then(|h| {
                     h.trim_start_matches("https://www.fanfiction.net")
+                        .trim_start_matches("https://m.fanfiction.net")
                         .trim_start_matches('/')
                         .split('/')
                         .next()
@@ -267,6 +417,71 @@ fn read_grey_line(line: &str, facts: &mut Facts) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn phone(facts: &str, heading: &str, nav: &str) -> String {
+        format!(
+            "<div id=\"content\"><div align=\"center\"><b>Lamp Count</b> by <a href=\"/u/7/\">Oren Vale</a></div><hr><a href=\"/book/\">Books</a> » <a href=\"/book/Lamp-Song/\">Lamp Song</a> {facts}<hr><span><a href=\"/r/5/\">14</a></span> {heading}<br></div><div id=\"storycontent\"><p>Mara lit the lamp.</p><p>Chapter 9 was her favourite.</p></div><div id=\"story_nav\">{nav}</div>"
+        )
+    }
+
+    #[test]
+    fn the_phone_page_is_read() {
+        let html = phone(
+            "Rated: T, English, Mystery &amp; Hurt/Comfort, [Ada L., Ben K.] Cara M., Words: 14k+, Favs: 3k+, Follows: 2, Published: <span>Nov 2, 2023</span> Updated: <span>Dec 1</span>",
+            "Chapter 3: The Quay: At Night",
+            "<a href=\"/s/5/1/\">First</a><a href=\"/s/5/31/\">31</a><a href=\"/s/5/4/\">Next</a>",
+        );
+        let p = parse(&html).unwrap();
+        assert_eq!(
+            (p.title.as_str(), p.selected, p.total),
+            ("Lamp Count", 3, 31)
+        );
+        assert_eq!(p.authors, vec!["Oren Vale"]);
+        assert_eq!(p.heading.as_deref(), Some("The Quay: At Night"));
+        assert_eq!(p.fandoms, vec!["Lamp Song"]);
+        assert_eq!(p.facts.rating.as_deref(), Some("T"));
+        assert_eq!(p.facts.language.as_deref(), Some("English"));
+        assert_eq!(p.facts.categories, vec!["Mystery", "Hurt/Comfort"]);
+        assert_eq!(p.facts.characters, vec!["[Ada L., Ben K.] Cara M."]);
+        assert_eq!(p.facts.status, None);
+        assert_eq!(
+            p.story_text,
+            "Mara lit the lamp. Chapter 9 was her favourite."
+        );
+    }
+
+    #[test]
+    fn a_finished_one_shot_on_the_phone_page() {
+        let html = phone(
+            "Rated: K, English, Drama, Words: 900, Published: <span>Jan 4</span>, Complete",
+            "",
+            "",
+        );
+        let p = parse(&html).unwrap();
+        assert_eq!((p.selected, p.total, p.heading), (1, 1, None));
+        assert_eq!(p.facts.status.as_deref(), Some("Complete"));
+        assert_eq!(p.facts.categories, vec!["Drama"]);
+        assert!(p.facts.characters.is_empty());
+    }
+
+    #[test]
+    fn a_jump_list_alone_gives_the_chapter_count() {
+        let html = phone(
+            "Rated: T, English, Words: 1k+, Published: <span>Jan 4</span>",
+            "Chapter 1",
+            "",
+        ) + "<select id=\"jump\"><option value=\"0\">Jump:</option><option value=\"1\">Chapter 1</option><option value=\"2\">Chapter 2</option></select>";
+        let p = parse(&html).unwrap();
+        assert_eq!((p.selected, p.total), (1, 2));
+        assert_eq!(p.heading.as_deref(), Some("Chapter 1"));
+    }
+
+    #[test]
+    fn a_crossover_in_one_link() {
+        let html = "<div id=\"pre_story_links\"><a href=\"/Lamp-Song-and-Blue-Quay-Crossovers/1/2/\">Lamp Song + Blue Quay Crossover</a></div>";
+        let doc = Html::parse_fragment(html);
+        assert_eq!(fandoms(&doc), vec!["Lamp Song + Blue Quay Crossover"]);
+    }
 
     fn facts_of(line: &str) -> Facts {
         let mut f = Facts::default();

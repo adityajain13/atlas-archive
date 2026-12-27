@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+regex = "1"
 archive-core = { path = "../archive-core" }
 scraper = "0.29"
 ego-tree = "0.11"

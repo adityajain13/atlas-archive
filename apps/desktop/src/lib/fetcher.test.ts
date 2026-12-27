@@ -282,3 +282,20 @@ describe('samePage', () => {
     expect(pages).toEqual(['https://www.fanfiction.net/s/2/2/']);
   });
 });
+
+it('a tick from the shell ends a wait whose own timer is late', async () => {
+  const f = fakeSite(['fic']);
+  const { d } = deps(f.site, { begin: vi.fn(async () => step({ next_url: AO3.url, wait_ms: 9000 })) });
+  const p = fetchFic(AO3, new AbortController().signal, d);
+  await vi.advanceTimersByTimeAsync(0);
+  window.dispatchEvent(new Event('atlas-tick'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.opened).toEqual([]);
+  // The clock moves on, the page's timer does not.
+  vi.setSystemTime(Date.now() + 9000);
+  window.dispatchEvent(new Event('atlas-tick'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.opened).toEqual([AO3.url]);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await p).end).toBe('finished');
+});

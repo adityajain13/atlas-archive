@@ -72,20 +72,36 @@ const SLOW_DOWN: Record<FicJob['site'], string> = {
 
 class Cancelled extends Error {}
 
+// Out of sight, a page's own timers can slow down to one a minute. The shell sends a tick every second while fics are
+// being fetched, and whichever comes first after the deadline ends the wait.
+export const TICK = 'atlas-tick';
+
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new Cancelled());
       return;
     }
-    const onAbort = () => {
+    const until = Date.now() + ms;
+    const stop = () => {
       clearTimeout(timer);
+      window.removeEventListener(TICK, onTick);
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      stop();
       reject(new Cancelled());
     };
+    const onTick = () => {
+      if (Date.now() < until) return;
+      stop();
+      resolve();
+    };
     const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
+      stop();
       resolve();
     }, ms);
+    window.addEventListener(TICK, onTick);
     signal.addEventListener('abort', onAbort, { once: true });
   });
 }
@@ -133,7 +149,8 @@ async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: Fet
     }
 
     const now = Date.now();
-    const dt = now - last;
+    // Time the app was frozen or asleep does not count against the page.
+    const dt = Math.min(now - last, pace.pollMs * 4);
     last = now;
     if (needs) needed += dt;
     else waited += dt;
@@ -149,7 +166,8 @@ async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: Fet
     if (read.kind === 'missing') return { end: 'failed', reason: GONE, blocked: false };
 
     if (read.kind === 'check' || read.kind === 'login' || read.kind === 'other') {
-      nonFic += dt;
+      // A page we do not know may still be on its way to the fic, so it gets longer.
+      nonFic += read.kind === 'other' ? dt / 3 : dt;
       if (!needs && nonFic >= pace.needsAfterMs) {
         needs = true;
         await deps.site.show(true);

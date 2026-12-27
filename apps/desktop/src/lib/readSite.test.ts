@@ -98,3 +98,21 @@ describe("read_site.js", () => {
     expect(document.body.innerHTML).toBe(before);
   });
 });
+
+describe("the page FF.net gives to phones", () => {
+  it("is a fic, with the links that tell the chapter count", () => {
+    window.history.pushState({}, "", "/s/5/1/");
+    setPage(
+      "Invented story",
+      '<div id="content"><b>Invented</b> Rated: T</div><div id="storycontent"><p>Invented text. <a href="/s/5/99/">a</a></p></div>' +
+        '<a href="/s/5/31/">31</a><a href="/s/8/40/">Another story</a><select id="jump"><option value="1">Chapter 1</option></select>',
+    );
+    const answer = run();
+    expect(answer.kind).toBe("fic");
+    const nav = String(answer.html).split('<div id="story_nav">')[1];
+    expect(nav).toContain("/s/5/31/");
+    expect(nav).not.toContain("/s/8/40/");
+    expect(nav).not.toContain("/s/5/99/");
+    window.history.pushState({}, "", "/");
+  });
+});

@@ -29,6 +29,8 @@ function fakeBridge(overrides: Partial<AtlasAndroidBridge> = {}) {
     siteRead: record('siteRead', undefined),
     siteShow: record('siteShow', undefined),
     siteClose: record('siteClose', undefined),
+    workUpdate: () => {},
+    workEnd: () => {},
     takeLinks: record('takeLinks', ''),
     ...overrides,
   };

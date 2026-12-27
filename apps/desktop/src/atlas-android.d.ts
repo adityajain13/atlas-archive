@@ -14,6 +14,10 @@ declare global {
     siteRead(script: string): void;
     siteShow(show: boolean): void;
     siteClose(): void;
+    // Progress in a notification, which also keeps the app going out of sight until workEnd. The shell sends
+    // 'atlas-tick' every second in between, and 'atlas-cancel-all' when the notification's Cancel is pressed.
+    workUpdate(title: string, text: string, needsYou: boolean): void;
+    workEnd(text: string): void;
     // Text shared from other apps, joined by newlines; '' when none. Clears what it returns.
     takeLinks(): string;
   }

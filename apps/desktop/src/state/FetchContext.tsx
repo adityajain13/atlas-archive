@@ -3,7 +3,9 @@ import { api, fetchPace } from '../api';
 import type { ImportOutcome, LinkView } from '../api/types';
 import { errorText } from '../lib/errors';
 import { fetchFic, type FetchDeps, type FicEnd } from '../lib/fetcher';
+import { doneText, fetchNotice } from '../lib/fetchNotice';
 import { failWaitingOnSite, isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
+import { isAndroid } from '../lib/platform';
 import { useImport } from './ImportContext';
 
 export const NO_LINK = 'No AO3 or FF.net fic link found. Open the fic and copy its address.';
@@ -231,6 +233,26 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       unsubscribe?.();
     };
   }, [openSheet, addLinks]);
+
+  // On the phone a notification shows the progress and keeps the app going out of sight.
+  const working = useRef(false);
+  useEffect(() => {
+    if (!isAndroid()) return;
+    const notice = fetchNotice(rows, summarise(rows));
+    if (notice) {
+      working.current = true;
+      window.AtlasAndroid?.workUpdate?.(notice.title, notice.text, notice.needsYou);
+    } else if (working.current) {
+      working.current = false;
+      window.AtlasAndroid?.workEnd?.(doneText(rows));
+    }
+  }, [rows]);
+
+  useEffect(() => {
+    const onCancelAll = () => cancelAll();
+    window.addEventListener('atlas-cancel-all', onCancelAll);
+    return () => window.removeEventListener('atlas-cancel-all', onCancelAll);
+  }, [cancelAll]);
 
   // The site window's Cancel (on the phone) cancels the fic in front.
   useEffect(() => {

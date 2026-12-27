@@ -30,6 +30,27 @@ function () {
       return out("fic", parts.filter(Boolean).join("\n"));
     }
 
+    // The page FF.net gives to phones. Its chapter count is only in the links around the story.
+    var mobile = doc.querySelector("#storycontent");
+    if (mobile && (mobile.textContent || "").trim().length > 0) {
+      var content = doc.querySelector("#content");
+      var jump = doc.querySelector("#jump");
+      if (doc.readyState !== "complete" && !jump && !doc.querySelector("#d_menu")) {
+        return out("loading", null);
+      }
+      var links = Array.prototype.filter
+        .call(doc.querySelectorAll('a[href*="/s/"]'), function (a) {
+          return !mobile.contains(a) && /^\/s\/\d+\/\d+/.test(a.pathname || "") && a.pathname.split("/")[2] === location.pathname.split("/")[2];
+        })
+        .map(function (a) {
+          return a.outerHTML;
+        });
+      return out(
+        "fic",
+        [content ? content.outerHTML : "", jump ? jump.outerHTML : "", mobile.outerHTML, '<div id="story_nav">' + links.join("") + "</div>"].join("\n")
+      );
+    }
+
     if (doc.readyState !== "complete") {
       return out("loading", null);
     }

@@ -7,7 +7,7 @@ use tauri::webview::{DownloadEvent, NewWindowResponse};
 #[cfg(desktop)]
 use tauri::Url;
 #[cfg(desktop)]
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Label of the site window. It has no entry in any capability file.
 #[cfg(desktop)]
@@ -85,8 +85,20 @@ pub fn site_open(app: AppHandle, url: String) -> Result<(), String> {
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
         .build()
-        .map(|_| ())
+        .map(|_| start_ticks(app.clone()))
         .map_err(|e| format!("The site window could not be opened: {e}"))
+}
+
+/// Tells the page that a second has passed, for as long as the site window is there. A minimised
+/// window's own timers slow down to one a minute.
+#[cfg(desktop)]
+fn start_ticks(app: AppHandle) {
+    std::thread::spawn(move || {
+        while app.get_webview_window(SITE_LABEL).is_some() {
+            let _ = app.emit_to("main", "site-tick", ());
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
 }
 
 /// Runs the reader script in the site window and returns its JSON answer. Fails when the window is

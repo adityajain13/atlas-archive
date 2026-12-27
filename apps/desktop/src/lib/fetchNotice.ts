@@ -1,0 +1,36 @@
+import { fetchPace } from '../api';
+import { plural } from './format';
+import { isFinished, rowTitle, statusText, type FetchRow, type FetchSummary } from './fetchRows';
+
+// What the phone's notification says while fics are being fetched. Null when nothing is running.
+export interface FetchNotice {
+  title: string;
+  text: string;
+  needsYou: boolean;
+}
+
+export function fetchNotice(rows: FetchRow[], summary: FetchSummary): FetchNotice | null {
+  if (summary.running === 0) return null;
+  const at = Math.min(summary.finished + 1, rows.length);
+  const now = rows.find((r) => r.state.status === 'needs_you') ?? rows.find((r) => r.state.status !== 'waiting' && !isFinished(r));
+  const title = rows.length === 1 ? 'Getting a fic' : `Getting ${at} of ${rows.length}`;
+  if (!now) return { title, text: 'Starting', needsYou: false };
+  const needsYou = now.state.status === 'needs_you';
+  const text = needsYou
+    ? `${now.site === 'ao3' ? 'AO3' : 'FF.net'} asks for a step only you can do. Tap to open it.`
+    : `${rowTitle(now)}: ${statusText(now, fetchPace())}`;
+  return { title, text, needsYou };
+}
+
+// The last word, once everything is finished.
+export function doneText(rows: FetchRow[]): string {
+  const count = (...s: string[]) => rows.filter((r) => s.includes(r.state.status)).length;
+  const added = count('added');
+  const failed = count('failed');
+  const have = count('already', 'newer');
+  const parts = [];
+  if (added > 0) parts.push(`${plural(added, 'fic', 'fics')} added.`);
+  if (have > 0) parts.push(`${have} already in your library.`);
+  if (failed > 0) parts.push(`${failed} could not be added.`);
+  return parts.join(' ');
+}

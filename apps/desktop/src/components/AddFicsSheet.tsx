@@ -289,7 +289,7 @@ function LinksSection() {
             </div>
           </div>
           {summary.running > 0 && (
-            <p className="text-sm text-muted lg:text-base">Chapters load at reading pace, as the site asks. {isAndroid() ? 'Keep the app open on your screen.' : 'Keep the app open.'}</p>
+            <p className="text-sm text-muted lg:text-base">Chapters load at reading pace, as the site asks. {isAndroid() ? 'You can leave the app: a notification shows how it is going.' : 'You can minimise the window, but keep the app open.'}</p>
           )}
           <ul className="flex flex-col gap-3">
             {rows.map((row) => (

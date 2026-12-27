@@ -66,6 +66,7 @@ version = "0.1.0"
 dependencies = [
  "archive-core",
  "ego-tree",
+ "regex",
  "scraper",
  "serde",
  "serde_json",

@@ -20,6 +20,8 @@ export const tauriSite: SiteWindow = {
 
 // The real backend: each method is one Tauri command, named as in spec-app-contract.md.
 export function createBackend(): Backend {
+  // Minimised, the page's own timers slow down. The app sends a tick every second while the site window is open.
+  void listen('site-tick', () => window.dispatchEvent(new Event('atlas-tick'))).catch(() => {});
   return {
     listFics: () => invoke('list_fics'),
     getFic: (id) => invoke('get_fic', { id }),
