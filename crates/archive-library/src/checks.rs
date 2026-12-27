@@ -176,7 +176,7 @@ pub fn ao3_url(number: &str) -> String {
 }
 
 /// Story text of each story chapter in a book, in reading order. The details page is
-/// left out. The clean copy has only story text, so this is what chapters are compared on.
+/// left out. A cleaned book has only story text, so this is what chapters are compared on.
 pub(crate) fn story_texts(bytes: &[u8]) -> Result<Vec<String>> {
     let book = Epub::open(bytes)?;
     let mut out = Vec::new();
@@ -479,7 +479,7 @@ impl Library {
             Ok(p) => p,
             Err(_) => return Ok((CheckResult::Cannot, 0)),
         };
-        let old = story_texts(&self.clean_bytes(id)?)?;
+        let old = story_texts(&self.story_before_fixes(id)?)?;
         let new = story_texts(&prepared.clean)?;
         let shared = old.len().min(new.len());
         let same_so_far = (0..shared).all(|i| same_text(&old[i], &new[i]));
@@ -546,7 +546,7 @@ impl Library {
         added: &[(String, String)],
         fill: &Fill,
     ) -> Result<(CheckResult, usize)> {
-        let old = story_texts(&self.clean_bytes(id)?)?;
+        let old = story_texts(&self.story_before_fixes(id)?)?;
         let Some(last) = old.last() else {
             return Ok((CheckResult::Cannot, 0));
         };
@@ -686,15 +686,24 @@ impl Library {
             .is_some())
     }
 
-    fn clean_bytes(&self, id: i64) -> Result<Vec<u8>> {
-        std::fs::read(self.layout.clean(id))
-            .map_err(|_| Error::Io("the clean copy of this book is missing".into()))
+    /// The story with its notes cut, but without typo fixes and the person's own edits. The
+    /// site has the author's text, so that is what it is compared with. Otherwise every fix
+    /// would look like a chapter the author changed.
+    fn story_before_fixes(&self, id: i64) -> Result<Vec<u8>> {
+        let snap = {
+            let conn = self.conn();
+            crate::rebuild::snapshot(&conn, id)?
+        };
+        let original = self
+            .current_original_bytes(id)
+            .ok_or_else(|| Error::Invalid("The original copy of this book is missing.".into()))?;
+        Ok(build::prepare(&original, &snap.options, &snap.answers)?.clean)
     }
 
     /// Whether an FF.net page's story text is the last chapter we hold. The app asks this
     /// before it fetches anything more, so a shifted story is not added to.
     pub fn page_is_last_chapter(&self, id: i64, page_text: &str) -> Result<bool> {
-        let old = story_texts(&self.clean_bytes(id)?)?;
+        let old = story_texts(&self.story_before_fixes(id)?)?;
         Ok(old
             .last()
             .is_some_and(|last| overlap(&runs(last), &runs(page_text)) >= SAME_PAGE))

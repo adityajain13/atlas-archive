@@ -349,3 +349,52 @@ fn a_missing_book_is_checked_every_thirty_days() {
         .iter()
         .any(|d| d.fic_id == id));
 }
+
+/// The site has the author's text, typos and all. A book whose typos were fixed, or whose
+/// last line the person changed, still gets its new chapters.
+#[test]
+fn fixed_typos_do_not_look_like_changed_chapters() {
+    const TYPO_ONE: &str = "Mara lit the the lamp at the quay and was suprised by the boats.";
+    const TYPO_TWO: &str = "Ila kept it from from the wind. The page was a threatto the ledger.";
+    let (dir, lib) = library("typo-checks");
+    let work = add(
+        &lib,
+        dir.path(),
+        "ao3.epub",
+        &ao3(7390, "Quay Ledger", &[TYPO_ONE, TYPO_TWO]),
+    );
+    let story = add(
+        &lib,
+        dir.path(),
+        "ffnet.epub",
+        &ffnet(4190, "Lamp Count", &[TYPO_ONE, TYPO_TWO]),
+    );
+    for id in [work, story] {
+        assert!(lib
+            .list_fics()
+            .unwrap()
+            .iter()
+            .any(|f| f.id == id && f.typos_new >= 4));
+        let line = lib.edit_sentence_at(id, 1, 0, 0).unwrap().sentence;
+        let new = line.replace("wind", "wind and the rain and every gull on the pier");
+        assert!(lib.edit_save(id, 1, 0, 0, line, new).unwrap().changed);
+    }
+    let same = ao3(7390, "Quay Ledger", &[TYPO_ONE, TYPO_TWO]);
+    assert_eq!(lib.check_ao3(work, &same).unwrap(), CheckResult::Same);
+    let grown = ao3(7390, "Quay Ledger", &[TYPO_ONE, TYPO_TWO, THREE]);
+    assert_eq!(lib.check_ao3(work, &grown).unwrap(), CheckResult::Added(1));
+    assert!(lib.page_is_last_chapter(story, TYPO_TWO).unwrap());
+    let added = vec![("Part 3".to_string(), format!("<p>{THREE}</p>"))];
+    let result = lib.check_ffnet(story, TYPO_TWO, &added, &Fill::default());
+    assert_eq!(result.unwrap(), CheckResult::Added(1));
+    for id in [work, story] {
+        let fixes = lib.fixes_list(Some(id)).unwrap();
+        assert!(
+            fixes.iter().any(|f| f.kind == "mine" && f.places == 1),
+            "the edit is kept"
+        );
+        assert!(fixes
+            .iter()
+            .any(|f| f.old == "the the" && f.state == "fixed"));
+    }
+}

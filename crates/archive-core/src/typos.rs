@@ -579,7 +579,8 @@ fn mark_urls(vis: &mut [Vis]) {
     }
 }
 
-/// Counts every ASCII letter run in the book, lower-cased. Used for "seen once".
+/// Counts every ASCII letter run in the book, lower-cased. Used for "seen once". A word with a
+/// capital in the middle of a sentence is also counted as it is written ("Ines"): it is a name.
 fn word_counts(sources: &[Option<String>]) -> HashMap<String, u32> {
     let mut counts = HashMap::new();
     for src in sources.iter().flatten() {
@@ -588,8 +589,14 @@ fn word_counts(sources: &[Option<String>]) -> HashMap<String, u32> {
         }
         for block in block_vis(src) {
             for run in letter_runs(&block.vis) {
-                let word = text_of(&block.vis, run).to_ascii_lowercase();
-                *counts.entry(word).or_insert(0) += 1;
+                let at = run.s;
+                let word = text_of(&block.vis, run);
+                if word.starts_with(|c: char| c.is_ascii_uppercase())
+                    && !sentence_start(&block.vis, at)
+                {
+                    *counts.entry(word.clone()).or_insert(0) += 1;
+                }
+                *counts.entry(word.to_ascii_lowercase()).or_insert(0) += 1;
             }
         }
     }
@@ -948,6 +955,13 @@ fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
         let Some(right) = lists().misspelt.find(&lower) else {
             continue;
         };
+        // A name is not a mistake. One that only ever starts a sentence cannot be told from
+        // a word, so a capital needs a longer word that the book has once.
+        if counts.contains_key(&capitalise(&lower))
+            || (t.cap && (lower.len() < 6 || counts.get(&lower).copied() != Some(1)))
+        {
+            continue;
+        }
         let new = if t.cap {
             capitalise(right)
         } else {

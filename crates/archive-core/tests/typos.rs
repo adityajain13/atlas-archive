@@ -133,11 +133,10 @@ fn known_misspelling_is_fixed_keeping_case() {
 
 #[test]
 fn titlecase_misspelling_fixed_only_at_sentence_start() {
-    let ran = go(&one("<p>Aaccess is near. The quay has aaccess too.</p>"));
+    let ran = go(&one("<p>Aaccess is near.</p>"));
     let fixes = fixes_of(&ran);
-    assert_eq!(fixes.len(), 2);
+    assert_eq!(fixes.len(), 1);
     assert_eq!(fixes[0].2, "Access");
-    assert_eq!(fixes[1].2, "access");
     let ran = go(&one("<p>Mara and Aaccess went out.</p>"));
     assert!(ran.fixes.iter().all(|f| f.kind != FixKind::Misspelt));
 }
@@ -555,4 +554,17 @@ fn two_hundred_thousand_words_run_under_a_second_and_a_half() {
     let secs = started.elapsed().as_secs_f64();
     println!("200k words: {secs:.3} s, {} fixes", ran.fixes.len());
     assert!(!ran.fixes.is_empty());
+}
+
+#[test]
+fn a_name_on_the_misspelling_list_is_left_alone() {
+    // "algorithem" stands for any name that happens to be on the list.
+    let named =
+        book(&["<p>Algorithem had copied it twice. Later Mara asked Algorithem again.</p>"]);
+    let ran = go(&named);
+    assert!(ran.fixes.is_empty(), "{:?}", ran.fixes);
+    let once = book(&["<p>Suprise had copied it twice.</p><p>Thier boats left early.</p>"]);
+    let ran = go(&once);
+    let old: Vec<&str> = ran.fixes.iter().map(|f| f.old.as_str()).collect();
+    assert_eq!(old, ["Suprise"], "a short capital word could be a name");
 }
