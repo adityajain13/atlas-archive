@@ -118,6 +118,13 @@ fn main() {
                 .decorations(false)
                 .center()
                 .data_directory(data)
+                // Dark from the first moment. The page can take a few seconds the first time.
+                .background_color(tauri::window::Color(15, 17, 16, 255))
+                .on_page_load(|window, page| {
+                    if let tauri::webview::PageLoadEvent::Finished = page.event() {
+                        let _ = window.set_focus();
+                    }
+                })
                 .always_on_top(true)
                 .build()?;
             // In front of the browser or folder it was started from, then an ordinary window again.

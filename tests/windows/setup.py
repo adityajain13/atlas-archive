@@ -53,6 +53,18 @@ def target(link):
     return out.stdout.strip()
 
 
+def drawn():
+    """The window's button is on the screen, so its page is there to take a key."""
+    img = ImageGrab.grab().convert("RGB")
+    img.thumbnail((500, 400))
+    return sum(abs(r - 169) < 14 and abs(g - 189) < 14 and abs(b - 95) < 14 for r, g, b in img.getdata()) > 60
+
+
+def opened():
+    check("the installer window is drawn", until(drawn, 60))
+    time.sleep(5)
+
+
 def to_front():
     """Clicks beside the installer's picture, as a person would. A program started by a script opens behind."""
     user32 = ctypes.windll.user32
@@ -74,7 +86,7 @@ print("Defender:", scan.returncode, scan.stdout.strip()[-300:].replace("\r\n", "
 
 menu_before = set(os.listdir(MENU))
 p = subprocess.Popen([setup])
-time.sleep(8)
+opened()
 shot("setup1")
 pyautogui.press("enter")  # Install has the focus
 check("it installs", until(lambda: os.path.exists(EXE), 60))
@@ -92,7 +104,7 @@ time.sleep(5)
 
 # Again, with the app open: an update that also turns on the other two options
 p = subprocess.Popen([setup])
-time.sleep(8)
+opened()
 to_front()
 pyautogui.press("tab", presses=5, interval=0.2)  # past the two window buttons and the first option, which is on
 pyautogui.press("space")

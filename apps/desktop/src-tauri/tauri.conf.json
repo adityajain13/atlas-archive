@@ -20,6 +20,7 @@
         "resizable": true,
         "visible": false,
         "decorations": false,
+        "backgroundColor": "#0f1110",
         "shadow": true,
         "dragDropEnabled": true
       }
