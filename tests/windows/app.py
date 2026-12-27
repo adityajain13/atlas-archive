@@ -2,14 +2,14 @@
 
 Runs after run.py, on the library it left behind. Usage: python app.py <certificate> <its key>
 """
-import json, os, sqlite3, subprocess, sys, time, zipfile
+import json, os, sqlite3, subprocess, sys, time, urllib.request, winreg, zipfile
 
 from playwright.sync_api import sync_playwright
 from reportlab.pdfgen import canvas
 
 from common import *
 
-crt, key = map(os.path.abspath, sys.argv[1:3])
+crt, crt_key = map(os.path.abspath, sys.argv[1:3])
 HERE = os.path.abspath("made-up")
 KOBO = os.path.join(HERE, "kobo")
 
@@ -41,14 +41,19 @@ def sql(q, *a):
 
 def main():
     os.makedirs(HERE, exist_ok=True)
-    serve_sites(crt, key)
+    serve_sites(crt, crt_key)
     stop()
-    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222")
-    subprocess.Popen([EXE], env=env)
+    # Lets this test look inside the app's page. An app run as administrator takes it only from the machine's settings.
+    key = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+    with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, key) as k:
+        winreg.SetValueEx(k, "atlas-archive.exe", 0, winreg.REG_SZ, "--remote-debugging-port=9222")
+    subprocess.Popen([EXE])
     check("the app opens", bool(until(on_screen, 40)))
     with sync_playwright() as p:
+        until(lambda: urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3).read(), 40)
         web = until(lambda: p.chromium.connect_over_cdp("http://127.0.0.1:9222"), 40)
         page = until(lambda: next(q for c in web.contexts for q in c.pages if "localhost" in q.url or "tauri" in q.url), 20)
+        check("the test can see the app's page", bool(page), [q.url for c in web.contexts for q in c.pages] if web else "not attached")
         page.set_default_timeout(15000)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))

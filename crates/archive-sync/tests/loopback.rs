@@ -193,11 +193,16 @@ fn pairing_then_sync_both_ways_and_a_second_sync_is_empty() {
     let code = code_of(&server);
     let paired = pair(&phone_cfg(&phone_dir), &phone, &addr_of(&server), &code).expect("pairs");
     assert_eq!(paired.id, pc.device_id().unwrap());
-    assert!(events
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|e| matches!(e, Event::Paired { .. })));
+    // The PC tells its own window a moment after it answers the phone.
+    let told = || {
+        let events = events.lock().unwrap();
+        events.iter().any(|e| matches!(e, Event::Paired { .. }))
+    };
+    let start = std::time::Instant::now();
+    while !told() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(told());
 
     let first = sync_peer(&phone_cfg(&phone_dir), &phone, &paired.id).expect("syncs");
     assert_eq!(first.fics_in, 1, "phone takes the PC's book");

@@ -382,16 +382,7 @@ fn pair(shared: &Core, stream: &mut TcpStream, hello: &[u8]) -> Result<(), Optio
     if !ok {
         return wrong_code(shared, stream);
     }
-    let pc_mac = pairing::mac(&keys.confirm, "pc", &phone_id, &pc_id, &msg_phone, &msg_pc);
-    send_msg(
-        stream,
-        &PairMsg {
-            mac: Some(hex_encode(&pc_mac)),
-            ..Default::default()
-        },
-    )
-    .map_err(|_| None)?;
-
+    // Saved before the phone hears it worked: it may sync the very next moment.
     let stored = StoredPeer {
         id: phone_id.clone(),
         name: phone_name.clone(),
@@ -405,6 +396,16 @@ fn pair(shared: &Core, stream: &mut TcpStream, hello: &[u8]) -> Result<(), Optio
         list.push(stored);
     })
     .map_err(Some)?;
+    let pc_mac = pairing::mac(&keys.confirm, "pc", &phone_id, &pc_id, &msg_phone, &msg_pc);
+    send_msg(
+        stream,
+        &PairMsg {
+            mac: Some(hex_encode(&pc_mac)),
+            ..Default::default()
+        },
+    )
+    .map_err(|_| None)?;
+
     *shared.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
     (shared.on_event)(Event::Paired {
         id: phone_id,
