@@ -134,6 +134,9 @@ def main():
     proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     o = webdriver.FirefoxOptions()
+    # This machine runs everything as administrator, and Firefox steps down from that by itself. The app's
+    # own browser part cannot run at two levels, so Firefox stays where the app is, as on a normal PC.
+    o.add_argument("--no-deelevate")
     for k, v in {
         "network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": proxy.server_port,
         "network.stricttransportsecurity.preloadlist": False, "dom.security.https_first": False,
