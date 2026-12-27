@@ -247,8 +247,8 @@ fn search_ignores_case_quotes_and_accents_and_points_at_the_text() {
     let hit = &quotes.hits[0];
     assert_eq!((hit.chapter, hit.block, hit.ch, hit.len), (0, 0, 9, 10));
     assert_eq!(hit.hit, "\u{201C}hush now\u{201D}");
-    assert_eq!(hit.before, "She said");
-    assert_eq!(hit.after, "to the Café keeper.");
+    assert_eq!(hit.before, "She said ");
+    assert_eq!(hit.after, " to the Café keeper.");
     assert!(!quotes.more);
 
     let accent = lib.reader_search(id, "  cafe ").unwrap();

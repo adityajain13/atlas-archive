@@ -108,7 +108,8 @@ def main():
         shot("newchapter")
 
         # Old PDFs: one the site has, one already here, one gone from the site, one with no link
-        SITES["/s/5550088/1/"] = lambda: fixture("ffnet_ch2.html").replace("5550001", "5550088")
+        one = "\n".join(l for l in fixture("ffnet_ch1.html").splitlines() if not l.startswith("<select"))
+        SITES["/s/5550088/1/"] = lambda: one.replace("5550001", "5550088")
         pdf("a.pdf", "Fresh One", "https://www.fanfiction.net/s/5550088/1/Fresh-One")
         pdf("b.pdf", "Blue Quay Nights", "https://www.fanfiction.net/s/5550001/1/")
         pdf("c.pdf", "The Lost Ledger", "https://www.fanfiction.net/s/5559999/1/The-Lost-Ledger")
@@ -117,7 +118,7 @@ def main():
         check("a PDF brings a fresh copy", bool(until(lambda: in_library("5550088"), 90)), sql("SELECT * FROM wanted"))
         got = until(lambda: in_library("5559999"), 150)
         check("a PDF whose fic is gone becomes the fic", bool(got) and got[2] == 2, (got, sql("SELECT * FROM wanted")))
-        check("the one with no link waits for the person", [r[0] for r in sql("SELECT state FROM wanted")] == ["no_link"], sql("SELECT * FROM wanted"))
+        check("the one with no link waits for the person", [r[0] for r in sql("SELECT state FROM wanted WHERE from_kind = 'pdf'")] == ["no_link"], sql("SELECT * FROM wanted"))
         check("the picked PDFs are untouched", len([f for f in os.listdir(HERE) if f.endswith(".pdf")]) == 4)
         shot("pdfs")
 

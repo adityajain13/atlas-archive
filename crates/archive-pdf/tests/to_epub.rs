@@ -240,6 +240,26 @@ fn running_heads_and_page_numbers_are_dropped() {
 }
 
 #[test]
+fn chapter_headings_at_the_top_of_every_page_are_not_running_heads() {
+    let page = |head: &'static str, text: &'static str| {
+        vec![ln(72.0, 750.0, 18.0, F::Bold, head), body(700.0, text)]
+    };
+    let pdf = make(
+        &[
+            page("Chapter 1", "Mara counted the first boat from the wall."),
+            page(
+                "Chapter 2",
+                "Oren lit the second lamp before the rain came.",
+            ),
+            page("Chapter 3", "Nobody wrote the third number in the book."),
+        ],
+        &[],
+    );
+    let epub = to_epub(&pdf, &facts("Quay Ledger", None)).unwrap();
+    assert_eq!(story_chapters(&epub).len(), 3);
+}
+
+#[test]
 fn hyphen_joins_only_when_the_word_is_known_elsewhere() {
     let pages = vec![vec![
         body(700.0, "We stay together at the start of this line."),

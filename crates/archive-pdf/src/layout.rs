@@ -239,6 +239,15 @@ pub fn drop_furniture(lines: Vec<Line>, pages: &[PageText]) -> Vec<Line> {
         })
         .map(|(k, _)| k)
         .collect();
+    // With short chapters, "Chapter 1", "Chapter 2" at the top of every page look like a running
+    // head. A heading is larger than the text, and each number comes once.
+    let sizes = |least: usize| -> Vec<f64> {
+        let long = |l: &&Line| l.text().chars().count() >= least;
+        lines.iter().filter(long).map(|l| l.size).collect()
+    };
+    let long = sizes(30);
+    let body = median(if long.is_empty() { sizes(0) } else { long });
+    let mut headings: HashSet<String> = HashSet::new();
     lines
         .into_iter()
         .filter(|l| {
@@ -246,6 +255,9 @@ pub fn drop_furniture(lines: Vec<Line>, pages: &[PageText]) -> Vec<Line> {
                 return true;
             }
             let text = l.text();
+            if l.size >= body * 1.1 && chapter_word(&text) && headings.insert(text.clone()) {
+                return true;
+            }
             !(is_page_number(&text) || repeated.contains(&furniture_key(&text)))
         })
         .collect()
