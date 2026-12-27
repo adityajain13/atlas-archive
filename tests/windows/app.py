@@ -75,7 +75,7 @@ def main():
         # Reading
         fic = sql("SELECT id FROM fics WHERE site_number = '5550001'")[0][0]
         page.evaluate(f"location.hash = '#/fic/{fic}'")
-        page.get_by_role("button", name="Read", exact=True).or_(page.get_by_role("link", name="Read", exact=True)).first.click()
+        page.get_by_role("link", name="Start reading").click()
         check("the reader shows the story", bool(until(lambda: page.locator("[data-b]").count() > 3)), text()[:200])
         time.sleep(4)
         shot("reader")
@@ -93,7 +93,7 @@ def main():
         page.evaluate("history.back()")
         time.sleep(1)
         page.evaluate(f"location.hash = '#/fic/{fic}'")
-        check("the fic page offers to go on", bool(until(lambda: "%" in text() and ("Continue" in text() or "Read" in text()))), text()[:300])
+        check("the fic page offers to go on", bool(until(lambda: "%" in text() and "Continue" in text())), text()[:300])
         shot("ficpage")
 
         # New chapters

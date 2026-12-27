@@ -239,7 +239,7 @@ export function FicPage() {
             <div className="flex flex-wrap items-start gap-2">
               {progress === null ? (
                 <Link to={`/read/${id}`} className={btnPrimary}>
-                  Read
+                  Start reading
                 </Link>
               ) : (
                 <span className="flex flex-col gap-1">
