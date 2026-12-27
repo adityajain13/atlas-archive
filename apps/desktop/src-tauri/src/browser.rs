@@ -218,19 +218,21 @@ fn data_dir() -> Option<PathBuf> {
     Some(base.join(HOST_NAME))
 }
 
-/// Firefox ends every program in this run's group when it hangs up, so the app must not be
-/// in it. Leaving the group is allowed most of the time; when it is not, the app is started as
-/// the desktop's child, the same as from the Start menu.
+/// Firefox ends every program in this run's group when it hangs up, so the app must not be in
+/// it. Asking to leave the group is not enough: Windows can say yes and still end the app with
+/// it. So the app is started as the desktop's child, the same as from the Start menu. Asking to
+/// leave is only for a PC with no desktop shell running.
 #[cfg(windows)]
 fn start_app() -> io::Result<()> {
     use std::os::windows::process::CommandExt;
     const DETACHED: u32 = 0x0000_0008;
     const OUT_OF_THE_GROUP: u32 = 0x0100_0000;
-    quiet_command()?
-        .creation_flags(DETACHED | OUT_OF_THE_GROUP)
-        .spawn()
-        .map(|_| ())
-        .or_else(|_| start_from_desktop())
+    start_from_desktop().or_else(|_| {
+        quiet_command()?
+            .creation_flags(DETACHED | OUT_OF_THE_GROUP)
+            .spawn()
+            .map(|_| ())
+    })
 }
 
 #[cfg(not(windows))]

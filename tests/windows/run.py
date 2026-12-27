@@ -4,8 +4,10 @@ Usage: python run.py <setup.exe> <extension.zip>
 The two sites are never reached: Firefox goes through a small proxy here, and the hosts file
 points the app's own window at this machine.
 """
-import base64, http.server, io, os, sqlite3, subprocess, sys, threading, time, traceback
+import base64, ctypes, http.server, io, os, sqlite3, subprocess, sys, threading, time, traceback
+from ctypes import wintypes
 
+import psutil
 from PIL import ImageGrab
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -15,6 +17,7 @@ DATA = os.path.join(os.environ["APPDATA"], "ca.adityajain.atlasarchive")
 EXE = os.path.join(os.environ["LOCALAPPDATA"], "Fanfiction Archive", "atlas-archive.exe")
 ID = "fanfiction-archive@adityajain.ca"
 AO3, FF = "http://archiveofourown.org", "http://www.fanfiction.net"
+user32 = ctypes.windll.user32
 failed = []
 
 
@@ -69,8 +72,24 @@ def shot(name):
 
 
 def running():
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process atlas-archive -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id) $($_.MainWindowHandle)\" }"], capture_output=True, text=True).stdout
-    return [tuple(map(int, l.split())) for l in out.splitlines() if l.strip()]
+    return [p.pid for p in psutil.process_iter(["name"]) if p.info["name"] == "atlas-archive.exe" and ID not in p.cmdline()]
+
+
+def on_screen():
+    """Titles of the app's windows a person can see. It also has helper windows with other titles."""
+    pids, titles = running(), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(h, _):
+        pid, text = wintypes.DWORD(), ctypes.create_unicode_buffer(200)
+        user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        user32.GetWindowTextW(h, text, 200)
+        if pid.value in pids and user32.IsWindowVisible(h) and text.value == "Fanfiction Archive":
+            titles.append(text.value)
+        return True
+
+    user32.EnumWindows(look, 0)
+    return titles
 
 
 def stop():
@@ -91,7 +110,7 @@ def main():
     subprocess.run([setup, "/S"], check=True, timeout=300)
     check("the setup installs the app", bool(until(lambda: os.path.exists(EXE), 60)), EXE)
     subprocess.Popen([EXE])
-    check("the app opens a window", bool(until(lambda: any(w for _, w in running()), 40)), running())
+    check("the app opens a window", bool(until(on_screen, 40)), running())
     db = os.path.join(DATA, "library", "library.db")
     check("the library is made", bool(until(lambda: os.path.exists(db))))
     check("Firefox is told about the app", bool(until(lambda: os.path.exists(os.path.join(DATA, "firefox.json")))))
@@ -109,7 +128,7 @@ def main():
         f.write(f"{AO3}/works/900009")
     subprocess.Popen([EXE, "--hidden", "--links"])
     check("a hidden start takes a waiting link", bool(until(lambda: waiting() == [], 40)), waiting())
-    check("a hidden start keeps running, unseen", len(running()) == 1 and running()[0][1] == 0, running())
+    check("a hidden start keeps running, unseen", len(running()) == 1 and not on_screen(), (running(), on_screen()))
     stop()
 
     proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
@@ -135,13 +154,10 @@ def main():
 
     ff.find_elements(By.CLASS_NAME, "fanfiction-archive-button")[2].click()
     check("the button says sent", bool(until(lambda: buttons()[2] == "Sent")), buttons())
-    for _ in range(4):
-        print(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"name='atlas-archive.exe'\" | ForEach-Object { \"$($_.ProcessId) parent $($_.ParentProcessId) $($_.CommandLine)\" }"], capture_output=True, text=True).stdout.strip(), "| links", waiting(), flush=True)
-        time.sleep(2)
     check("the app starts by itself", bool(until(running)), running())
     check("the app takes the link", bool(until(lambda: waiting() == [], 40)), waiting())
     time.sleep(3)
-    check("the app stays out of sight", all(w == 0 for _, w in running()), running())
+    check("the app stays out of sight", len(running()) == 1 and not on_screen(), (running(), on_screen()))
 
     ff.get(f"{AO3}/works/900001/chapters/5")
     check("a fic page has a button", bool(until(lambda: buttons() == ["Archive"])), buttons())
@@ -166,7 +182,7 @@ def main():
     time.sleep(4)
     check("the app goes on after Firefox closes", len(running()) == 1, running())
     subprocess.Popen([EXE])
-    check("opening it again shows its window", bool(until(lambda: any(w for _, w in running()))), running())
+    check("opening it again shows its window", bool(until(on_screen)), running())
     time.sleep(3)
     shot("after")
     stop()
