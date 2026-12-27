@@ -9,7 +9,7 @@ export function FetchStatus() {
   if (sheetOpen) return null;
   if (summary.needsYou) {
     return (
-      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-moss hover:underline lg:text-base">
+      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-moss hover:underline lg:text-base">
         Needs you
       </button>
     );
@@ -19,14 +19,14 @@ export function FetchStatus() {
     const failed = rows.filter((r) => r.state.status === 'failed').length;
     if (failed === 0) return null;
     return (
-      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-warnLight hover:underline lg:text-base">
+      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm text-warnLight hover:underline lg:text-base">
         {formatNumber(failed)} not added
       </button>
     );
   }
   const at = Math.min(summary.finished + 1, rows.length);
   return (
-    <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+    <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
       Getting {formatNumber(at)} of {formatNumber(rows.length)}
     </button>
   );

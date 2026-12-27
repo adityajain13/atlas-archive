@@ -125,7 +125,12 @@ pub fn context(chars: &[char], found: Found) -> (String, String, String) {
     }
     let after: String = chars[end..to].iter().collect();
     let hit: String = chars[start..end].iter().collect();
-    (before.trim().to_string(), hit, after.trim().to_string())
+    // The spaces next to the hit stay: they say whether it is a whole word.
+    (
+        before.trim_start().to_string(),
+        hit,
+        after.trim_end().to_string(),
+    )
 }
 
 #[cfg(test)]
@@ -208,8 +213,8 @@ mod tests {
             },
         );
         assert_eq!(hit, "w008");
-        assert_eq!(before, "w000 w001 w002 w003 w004 w005 w006 w007");
-        assert_eq!(after, "w009 w010 w011 w012 w013 w014 w015 w016");
+        assert_eq!(before, "w000 w001 w002 w003 w004 w005 w006 w007 ");
+        assert_eq!(after, " w009 w010 w011 w012 w013 w014 w015 w016");
     }
 
     #[test]
@@ -227,8 +232,8 @@ mod tests {
             },
         );
         assert_eq!(hit, "w0010");
-        assert_eq!(before, "w0004 w0005 w0006 w0007 w0008 w0009");
-        assert_eq!(after, "w0011 w0012 w0013");
+        assert_eq!(before, "w0004 w0005 w0006 w0007 w0008 w0009 ");
+        assert_eq!(after, " w0011 w0012 w0013");
     }
 
     #[test]
@@ -237,7 +242,7 @@ mod tests {
         let (before, hit, after) = context(&text, Found { start: 0, end: 2 });
         assert_eq!(
             (before.as_str(), hit.as_str(), after.as_str()),
-            ("", "Hi", "there")
+            ("", "Hi", " there")
         );
     }
 }

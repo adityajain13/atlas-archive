@@ -22,6 +22,9 @@ export interface FetchRow {
   // Set once the person has chosen for a newer copy: the row then says what was kept.
   decided: 'new' | 'mine' | null;
   state: RowState;
+  // Just asked for by the person, so a check on the site may come to the front. One from the long list only says
+  // "Needs you" and never covers what they are doing.
+  mine?: boolean;
 }
 
 export function newRow(link: LinkView): FetchRow {
@@ -34,7 +37,7 @@ export function newRow(link: LinkView): FetchRow {
       state: { status: 'already', fic_id: link.known.fic_id, title: link.known.title, removed: link.known.removed },
     };
   }
-  return { key: link.key, site: link.site, url: link.url, decided: null, state: { status: 'waiting' } };
+  return { key: link.key, site: link.site, url: link.url, decided: null, mine: true, state: { status: 'waiting' } };
 }
 
 // The short address shown until a title is known: "AO3 work 123" or "FF.net story 456".

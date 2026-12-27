@@ -341,7 +341,7 @@ export function AllFics() {
         // Wide screens: a real table. The checkbox and title columns stay put while the rest scrolls inside the card.
         // Rows outside the window are spacers, so aria-rowcount still says how many there are.
         <div className="mt-4 overflow-x-auto rounded-2xl border border-line bg-surface">
-          <table aria-rowcount={rows.length + 1} className="w-full min-w-[960px] table-fixed border-collapse text-left text-base">
+          <table aria-rowcount={rows.length + 1} className="w-full min-w-[860px] table-fixed border-collapse text-left text-base">
             <caption className="sr-only">Fics, {rows.length} shown</caption>
             <colgroup>
               <col className="w-14" />

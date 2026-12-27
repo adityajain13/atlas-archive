@@ -1,6 +1,7 @@
 // The text of one fic on screen. Scroll mode keeps a window of chapters around the reading line. Pages mode lays the
 // current chapter out in CSS columns and moves it by whole views. Both keep the spot through layout changes: the
 // block at the reading line is an anchor, and its place is put back after anything above it moves.
+import { startsWithTitle } from '../../lib/reader/title';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type WheelEvent as RWheelEvent } from 'react';
 import { api } from '../../api';
 import type { ReaderChapter, Spot } from '../../api/types';
@@ -675,7 +676,17 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     }
     const text = html[c];
     if (text === undefined) return <p style={{ color: 'var(--r-muted)' }}>Opening</p>;
-    return <ChapterText html={text} />;
+    const title = chapters[c]?.title ?? '';
+    return (
+      <>
+        {!startsWithTitle(text, title) && (
+          <h2 className="mb-6 font-semibold" style={{ fontSize: '1.35em', lineHeight: 1.3 }}>
+            {title}
+          </h2>
+        )}
+        <ChapterText html={text} />
+      </>
+    );
   };
 
   return (
@@ -700,9 +711,6 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
           <div style={{ maxWidth: measure, margin: '0 auto', padding: wide ? '96px 24px 140px' : `84px ${side}px 140px` }}>
             {listOf(range).map((c) => (
               <section key={c} data-chapter={c} style={{ marginTop: c === range.from ? 0 : '4em' }}>
-                <h2 className="mb-6 font-semibold" style={{ fontSize: '1.35em', lineHeight: 1.3 }}>
-                  {chapters[c]?.title}
-                </h2>
                 {chapterBody(c)}
               </section>
             ))}

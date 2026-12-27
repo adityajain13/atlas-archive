@@ -231,7 +231,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       begin: api.fetchBegin,
       page: api.fetchPage,
       drop: api.fetchDrop,
-      site: api.site,
+      site: next.mine ? api.site : { ...api.site, show: async (front) => (front ? undefined : api.site.show(false)) },
       pace,
       report: (u) =>
         patch(key, (r) =>

@@ -423,6 +423,8 @@ fn start_import_worker(
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&job.id);
             changed(&app);
+            // PDFs join the list of fics to get, and the page goes on from there.
+            let _ = app.emit("wanted-changed", json!({}));
         }
     });
     tx

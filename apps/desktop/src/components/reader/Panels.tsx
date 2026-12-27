@@ -274,7 +274,7 @@ export function SearchPanel(p: SearchProps) {
       />
       <div aria-live="polite" className="mt-3 text-sm" style={{ color: 'var(--r-muted)' }}>
         {p.busy && 'Searching'}
-        {!p.busy && p.query.trim() !== '' && !p.error && (p.hits.length === 0 ? 'No results' : `${p.hits.length.toLocaleString('en-US')}${p.more ? '+' : ''} results`)}
+        {!p.busy && p.query.trim() !== '' && !p.error && (p.hits.length === 0 ? 'No results' : `${p.hits.length.toLocaleString('en-US')}${p.more ? '+' : ''} ${p.hits.length === 1 ? 'result' : 'results'}`)}
         {p.more && <span className="block">Showing the first 300</span>}
       </div>
       {p.error && (

@@ -54,6 +54,6 @@ describe('Add fics flow, end to end on the mock', () => {
     await within(dialog).findByRole('button', { name: 'Done' }, { timeout: 8000 });
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Adding finished. See results' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'See results' })).toBeTruthy();
   }, 15000);
 });

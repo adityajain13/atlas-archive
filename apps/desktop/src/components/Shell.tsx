@@ -42,7 +42,7 @@ function ImportStatus() {
   if (sheetOpen) return null;
   if (running && progress) {
     return (
-      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
         Adding {progress.done.toLocaleString('en-US')} of {progress.total.toLocaleString('en-US')}
       </button>
     );
@@ -50,8 +50,8 @@ function ImportStatus() {
   if (results) {
     return (
       <span className="inline-flex items-center gap-1">
-        <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
-          Adding finished. See results
+        <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+          See results
         </button>
         <button type="button" onClick={dismissResults} className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm text-muted hover:underline lg:text-base">
           Dismiss
@@ -89,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   key={item.to}
                   to={item.to}
                   className={({ isActive }) =>
-                    `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
+                    `inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
                   }
                 >
                   {item.to === '/review' ? reviewLabel : item.label}
@@ -99,14 +99,14 @@ export function Shell({ children }: { children: ReactNode }) {
                 <NavLink
                   to="/sync"
                   className={({ isActive }) =>
-                    `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
+                    `inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
                   }
                 >
                   Sync
                 </NavLink>
               )}
             </nav>
-            <div className="ml-auto flex items-center gap-2" data-tauri-drag-region={desktop || undefined}>
+            <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap" data-tauri-drag-region={desktop || undefined}>
               <FetchStatus />
               <ImportStatus />
               <button type="button" onClick={openSheet} className={btnSecondary}>
