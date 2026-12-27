@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-stop-pairing"
+description = "Enables the sync_stop_pairing command without any pre-configured scope."
+commands.allow = ["sync_stop_pairing"]
+
+[[permission]]
+identifier = "deny-sync-stop-pairing"
+description = "Denies the sync_stop_pairing command without any pre-configured scope."
+commands.deny = ["sync_stop_pairing"]

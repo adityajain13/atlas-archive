@@ -17,7 +17,9 @@ mod rebuild;
 mod review;
 mod schema;
 mod source;
+mod stamp;
 mod store;
+mod sync;
 pub mod types;
 
 use files::Layout;
@@ -27,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 pub use error::{Error, Result};
+pub use sync::{AnswerState, ApplyReport, FandomState, FicState, LibraryState, Plan, Stamped};
 pub use types::*;
 
 /// Fanfiction Archive's own cleaner version, reported by `library_info`.

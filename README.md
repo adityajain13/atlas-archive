@@ -11,6 +11,14 @@ EPUB. Everything else in the book is left byte-identical. Every decision is save
 in a JSON report, so any cut can be restored, and borderline text goes to a
 review list instead of being cut.
 
+## Sync on the same Wi-Fi
+
+The PC and the phone can keep the same books. While the PC app runs with a paired phone,
+it listens on TCP port 47855 and answers discovery on UDP port 47856. It accepts only
+private-network and loopback addresses. A new phone is paired only after its 6 digit
+code has been typed in. Pairing and later syncs use SPAKE2 and an encrypted Noise
+channel, and the keys stay in the app's data folder. Nothing leaves the local network.
+
 ## Layout
 
 - `crates/archive-core`: the library. It reads and writes EPUB bytes and does no

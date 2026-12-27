@@ -20,7 +20,9 @@ pub struct StoredReport {
 #[derive(Debug, Clone)]
 pub struct FicRow {
     pub id: i64,
+    pub uid: String,
     pub site: Site,
+    pub site_number: Option<String>,
     pub seed: String,
     pub title: String,
     pub author: String,
@@ -45,13 +47,15 @@ pub struct FicRow {
     pub translation_count: i64,
 }
 
-const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count";
+const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count, uid";
 
 fn row_to_fic(r: &Row<'_>) -> rusqlite::Result<FicRow> {
     let json_list = |s: String| -> Vec<String> { serde_json::from_str(&s).unwrap_or_default() };
     Ok(FicRow {
         id: r.get(0)?,
+        uid: r.get(25)?,
         site: Site::parse(&r.get::<_, String>(1)?),
+        site_number: r.get(2)?,
         seed: r.get(3)?,
         title: r.get(4)?,
         author: r.get(5)?,
@@ -152,20 +156,35 @@ pub fn current_sha(conn: &Connection, fic_id: i64) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// Saved answers for one book. The latest batch wins for each key.
-pub fn answers(conn: &Connection, fic_id: i64) -> Result<Answers> {
-    let mut stmt =
-        conn.prepare("SELECT key, decision FROM answers WHERE fic_id = ?1 ORDER BY batch, id")?;
+/// The newest answer for each key of one book, undone ones included. Newest means the
+/// largest stamp; a tie goes to the larger decision by bytes. Order does not depend on
+/// which device made the answer, so both sides agree.
+pub fn answer_rows(conn: &Connection, fic_id: i64) -> Result<Vec<(String, String, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT a.key, a.decision, a.at_ms FROM answers a
+         WHERE a.fic_id = ?1 AND a.id = (
+             SELECT b.id FROM answers b WHERE b.fic_id = a.fic_id AND b.key = a.key
+             ORDER BY b.at_ms DESC, b.decision DESC, b.id DESC LIMIT 1)
+         ORDER BY a.key",
+    )?;
     let rows = stmt.query_map(params![fic_id], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
     })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Saved answers for one book, as the newest stamp decides. Undone keys are absent.
+pub fn answers(conn: &Connection, fic_id: i64) -> Result<Answers> {
     let mut out = Answers::default();
-    for row in rows {
-        let (key, decision) = row?;
-        let d = if decision == "cut" {
-            CoreDecision::Cut
-        } else {
-            CoreDecision::Keep
+    for (key, decision, _) in answer_rows(conn, fic_id)? {
+        let d = match decision.as_str() {
+            "cut" => CoreDecision::Cut,
+            "keep" => CoreDecision::Keep,
+            _ => continue,
         };
         out.0.insert(key, d);
     }
@@ -173,9 +192,11 @@ pub fn answers(conn: &Connection, fic_id: i64) -> Result<Answers> {
 }
 
 pub fn answered_keys(conn: &Connection, fic_id: i64) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare("SELECT DISTINCT key FROM answers WHERE fic_id = ?1")?;
-    let rows = stmt.query_map(params![fic_id], |r| r.get::<_, String>(0))?;
-    Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
+    Ok(answer_rows(conn, fic_id)?
+        .into_iter()
+        .filter(|(_, d, _)| d != "none")
+        .map(|(k, _, _)| k)
+        .collect())
 }
 
 pub fn edited_fields(conn: &Connection, fic_id: i64) -> Result<HashSet<String>> {

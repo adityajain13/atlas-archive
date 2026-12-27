@@ -3,6 +3,7 @@
 use crate::colour;
 use crate::error::{Error, Result};
 use crate::source;
+use crate::stamp;
 use crate::store;
 use crate::types::{FandomRow, FicDetail, FicPatch, ReadingStatus};
 use crate::Library;
@@ -26,6 +27,7 @@ impl Library {
             let mut conn = self.conn();
             store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
             let tx = conn.transaction()?;
+            let at = stamp::next(&tx)?;
             let mut edited: Vec<&str> = Vec::new();
             if let Some(t) = &patch.title {
                 let t = require_text("title", t)?;
@@ -106,12 +108,14 @@ impl Library {
                     "UPDATE fics SET reading_status = ?2 WHERE id = ?1",
                     params![id, r.as_str()],
                 )?;
+                stamp::set(&tx, id, "reading_status", at)?;
             }
             for field in edited {
                 tx.execute(
                     "INSERT OR IGNORE INTO edits (fic_id, field) VALUES (?1, ?2)",
                     params![id, field],
                 )?;
+                stamp::set(&tx, id, field, at)?;
             }
             tx.commit()?;
         }
@@ -122,6 +126,7 @@ impl Library {
     pub fn set_reading_status(&self, ids: &[i64], status: ReadingStatus) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        let at = stamp::next(&tx)?;
         for id in ids {
             let n = tx.execute(
                 "UPDATE fics SET reading_status = ?2 WHERE id = ?1",
@@ -130,6 +135,7 @@ impl Library {
             if n == 0 {
                 return Err(Error::NoFic(*id));
             }
+            stamp::set(&tx, *id, "reading_status", at)?;
         }
         tx.commit()?;
         Ok(())
@@ -143,15 +149,32 @@ impl Library {
         self.set_removed(id, false)
     }
 
-    fn set_removed(&self, id: i64, removed: bool) -> Result<()> {
-        let conn = self.conn();
-        let n = conn.execute(
+    /// Removing a book stamps the removal, which is what a removal ask compares. Removing
+    /// a book that is already removed keeps the first stamp. Putting it back clears it.
+    pub(crate) fn set_removed(&self, id: i64, removed: bool) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let was: Option<i64> = tx
+            .query_row("SELECT removed FROM fics WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let Some(was) = was else {
+            return Err(Error::NoFic(id));
+        };
+        tx.execute(
             "UPDATE fics SET removed = ?2 WHERE id = ?1",
             params![id, removed as i64],
         )?;
-        if n == 0 {
-            return Err(Error::NoFic(id));
+        match (was != 0, removed) {
+            (false, true) => {
+                let at = stamp::next(&tx)?;
+                stamp::set(&tx, id, "removed", at)?;
+            }
+            (true, false) => stamp::clear(&tx, id, "removed")?,
+            _ => {}
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -170,6 +193,10 @@ impl Library {
             if n == 0 {
                 return Err(Error::Invalid("That fandom is not in the library.".into()));
             }
+            tx.execute(
+                "UPDATE fandoms SET stamp = ?2 WHERE id = ?1",
+                params![id, stamp::next(&tx)?],
+            )?;
             let fics = fics_of_fandom(&tx, id)?;
             tx.commit()?;
             fics
@@ -252,11 +279,13 @@ impl Library {
         {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
+            let at = stamp::next(&tx)?;
             for fic in &fics {
                 tx.execute(
                     "INSERT OR IGNORE INTO edits (fic_id, field) VALUES (?1, 'fandoms')",
                     params![fic],
                 )?;
+                stamp::set(&tx, *fic, "fandoms", at)?;
             }
             tx.commit()?;
         }

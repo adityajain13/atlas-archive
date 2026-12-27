@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Cover } from '../components/Cover';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
+import { SyncLink } from '../components/SyncLink';
 import { btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import type { FicSummary, ReadingStatus } from '../api/types';
 import { formatNumber, plural } from '../lib/format';
@@ -80,6 +81,9 @@ function Welcome() {
           Add fics
         </button>
       </div>
+      <div className="mt-6">
+        <SyncLink />
+      </div>
     </section>
   );
 }
@@ -126,6 +130,9 @@ export function Library() {
           {plural(count, 'fic', 'fics')}
           {reviewCount > 0 && <> · {plural(reviewCount, 'part', 'parts')} to review</>}
         </p>
+        <div className="mt-1">
+          <SyncLink />
+        </div>
       </header>
       {error && <Notice className="mb-6">{error}</Notice>}
       {shelves.filter((s) => s.list.length > 0).map((s) => (

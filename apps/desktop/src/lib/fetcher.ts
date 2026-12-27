@@ -19,11 +19,11 @@ export interface Pace {
 }
 
 export const REAL_PACE: Pace = {
-  pollMs: 1500,
+  pollMs: 500,
   needsAfterMs: 4000,
   waitLimitMs: 60_000,
   neededLimitMs: 10 * 60_000,
-  secondsPerChapter: 13,
+  secondsPerChapter: 7,
 };
 
 export const FAST_PACE: Pace = {
@@ -31,7 +31,7 @@ export const FAST_PACE: Pace = {
   needsAfterMs: 1000,
   waitLimitMs: 60_000,
   neededLimitMs: 10 * 60_000,
-  secondsPerChapter: 13,
+  secondsPerChapter: 7,
 };
 
 export interface FetchDeps {
@@ -71,6 +71,23 @@ const SLOW_DOWN: Record<FicJob['site'], string> = {
 };
 
 class Cancelled extends Error {}
+
+// When a site shows a check or asks us to slow down, waits for it are longer for the next hour.
+const SLOW_FOR_MS = 60 * 60_000;
+const SLOW_TIMES = 2.2;
+const slowUntil = new Map<FicJob['site'], number>();
+
+function goSlow(site: FicJob['site']): void {
+  slowUntil.set(site, Date.now() + SLOW_FOR_MS);
+}
+
+export function slowTimes(site: FicJob['site']): number {
+  return Date.now() < (slowUntil.get(site) ?? 0) ? SLOW_TIMES : 1;
+}
+
+export function forgetSlow(): void {
+  slowUntil.clear();
+}
 
 // Out of sight, a page's own timers can slow down to one a minute. The shell sends a tick every second while fics are
 // being fetched, and whichever comes first after the deadline ends the wait.
@@ -125,7 +142,8 @@ interface LoadedPage {
 // to look (the window comes to the front); the wait limit does not count that time.
 async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: FetchDeps): Promise<LoadedPage | FicEnd> {
   const { pace } = deps;
-  const failLimit = deps.readFailLimit ?? 3;
+  // About four seconds of failed reads. A page change can fail a few in a row.
+  const failLimit = deps.readFailLimit ?? Math.max(3, Math.ceil(4500 / pace.pollMs));
   await deps.site.open(url, job.title ?? (job.site === 'ao3' ? 'AO3' : 'FF.net'));
   let last = Date.now();
   let waited = 0;
@@ -162,7 +180,10 @@ async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: Fet
       if (needs) await deps.site.show(false);
       return { url: read.url, html: read.html };
     }
-    if (read.kind === 'blocked') return { end: 'failed', reason: SLOW_DOWN[job.site], blocked: true };
+    if (read.kind === 'blocked') {
+      goSlow(job.site);
+      return { end: 'failed', reason: SLOW_DOWN[job.site], blocked: true };
+    }
     if (read.kind === 'missing') return { end: 'failed', reason: GONE, blocked: false };
 
     if (read.kind === 'check' || read.kind === 'login' || read.kind === 'other') {
@@ -170,6 +191,7 @@ async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: Fet
       nonFic += read.kind === 'other' ? dt / 3 : dt;
       if (!needs && nonFic >= pace.needsAfterMs) {
         needs = true;
+        if (read.kind === 'check') goSlow(job.site);
         await deps.site.show(true);
         deps.report({ state: 'needs_you' });
       }
@@ -194,7 +216,7 @@ export async function fetchFic(job: FicJob, signal: AbortSignal, deps: FetchDeps
     for (;;) {
       if (step.finished) return { end: 'finished', path: step.finished };
       if (!step.next_url) return { end: 'failed', reason: 'The fic came back with no next page.', blocked: false };
-      if (step.wait_ms > 0) await sleep(step.wait_ms, signal);
+      if (step.wait_ms > 0) await sleep(step.wait_ms * slowTimes(job.site), signal);
 
       const loaded = await loadPage(step.next_url, job, signal, deps);
       if ('end' in loaded) {
@@ -219,5 +241,5 @@ export async function fetchFic(job: FicJob, signal: AbortSignal, deps: FetchDeps
 // Seconds left on FF.net: the chapters still to go, at the site's pace. AO3 has one page and no estimate.
 export function secondsLeft(step: { done: number; total: number | null }, pace: Pace): number | null {
   if (step.total === null) return null;
-  return Math.max(0, step.total - step.done) * pace.secondsPerChapter;
+  return Math.max(0, step.total - step.done) * pace.secondsPerChapter * slowTimes('ffnet');
 }

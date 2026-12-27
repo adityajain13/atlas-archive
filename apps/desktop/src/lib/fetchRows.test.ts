@@ -24,7 +24,7 @@ describe('fetch rows', () => {
 
   it('FF.net progress says the chapter and the time left, in words', () => {
     const text = statusText(rowWith({ status: 'working', done: 4, total: 28, title: 'Long' }), REAL_PACE);
-    expect(text).toBe('Chapter 5 of 28, about 5 minutes left');
+    expect(text).toBe('Chapter 5 of 28, about 3 minutes left');
   });
 
   it('AO3 has no chapters to count', () => {

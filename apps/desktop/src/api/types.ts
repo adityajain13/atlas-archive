@@ -121,3 +121,60 @@ export interface SiteRead {
   url: string;
   html: string | null;
 }
+
+// Sync between the PC and the phone on the same Wi-Fi (spec-sync.md). Field names follow the backend contract.
+export type SyncRole = 'pc' | 'phone';
+
+export interface SyncActivity {
+  kind: 'idle' | 'looking' | 'connecting' | 'syncing' | 'error';
+  done: number;
+  total: number;
+  message: string | null;
+}
+
+export interface SyncResult {
+  fics_in: number;
+  fics_out: number;
+  changes_in: number;
+  changes_out: number;
+}
+
+export interface SyncPeer {
+  id: string;
+  name: string;
+  last_sync: string | null;
+  last_result: SyncResult | null;
+  reachable: boolean | null;
+}
+
+export interface RemovalAsk {
+  fic_id: number;
+  title: string;
+  author: string;
+  from_name: string;
+  removed_at: string | null;
+}
+
+export interface SyncPairing {
+  code: string;
+  expires_in: number;
+  addresses: string[];
+}
+
+export interface SyncState {
+  role: SyncRole;
+  device_name: string;
+  peers: SyncPeer[];
+  activity: SyncActivity;
+  asks: RemovalAsk[];
+  // PC only.
+  pairing: SyncPairing | null;
+  listening: boolean;
+  start_with_windows: boolean;
+}
+
+export interface FoundPc {
+  name: string;
+  address: string;
+  id: string;
+}

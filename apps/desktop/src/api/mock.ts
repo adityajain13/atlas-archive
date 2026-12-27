@@ -1,6 +1,7 @@
 // In-memory library for the browser and tests. Every title, name, author and passage here is invented.
 import type { Backend, DropEvent, SiteWindow } from './backend';
 import { findLinks } from '../lib/links';
+import { createMockSync } from './mockSync';
 import type {
   Decision,
   FandomRef,
@@ -692,6 +693,19 @@ export function createMockBackend(): Backend {
     async onLinksShared() {
       return () => {};
     },
+    ...createMockSync({
+      ficSummary: (id) => {
+        const s = store.find((x) => x.summary.id === id);
+        return s ? { title: s.summary.title, author: s.summary.author } : null;
+      },
+      removeHere: (id) => {
+        const s = store.find((x) => x.summary.id === id);
+        if (!s) return;
+        s.summary.removed = true;
+        s.detail.removed = true;
+        emitLibrary();
+      },
+    }),
   };
 }
 

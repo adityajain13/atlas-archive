@@ -2,7 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Backend, DropEvent, SiteWindow } from './backend';
-import type { FetchStep, ImportProgress, LinkView, SiteRead } from './types';
+import type { FetchStep, FoundPc, ImportProgress, LinkView, SiteRead, SyncPeer, SyncState } from './types';
 
 // The site window, driven by the desktop's commands. read() runs the reader script in the window (in Rust) and parses
 // the JSON string it returns. A closed window makes the command fail, which the fetch treats as a cancel.
@@ -73,5 +73,16 @@ export function createBackend(): Backend {
     site: tauriSite,
     // The desktop does not get shared text; links are pasted or dropped into the sheet.
     onLinksShared: async () => () => {},
+    syncState: () => invoke<SyncState>('sync_state'),
+    syncNow: () => invoke('sync_now'),
+    syncForget: (peerId) => invoke('sync_forget', { peerId }),
+    syncAnswerRemoval: (ficId, remove) => invoke('sync_answer_removal', { ficId, remove }),
+    syncSetDeviceName: (name) => invoke('sync_set_device_name', { name }),
+    syncStartPairing: () => invoke('sync_start_pairing'),
+    syncStopPairing: () => invoke('sync_stop_pairing'),
+    syncSetStartWithWindows: (on) => invoke('sync_set_start_with_windows', { on }),
+    syncFind: () => invoke<FoundPc[]>('sync_find'),
+    syncPair: (address, code) => invoke<SyncPeer>('sync_pair', { address, code }),
+    onSyncChanged: async (cb) => listen('sync-changed', () => cb()),
   };
 }

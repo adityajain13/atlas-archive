@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteWindow } from '../api/backend';
 import type { FetchStep, SiteKind, SiteRead } from '../api/types';
-import { FAST_PACE, fetchFic, GONE, samePage, SITE_CLOSED, TOO_LONG, type FetchDeps, type FicJob, type FicUpdate, type Pace } from './fetcher';
+import { FAST_PACE, fetchFic, forgetSlow, GONE, secondsLeft, slowTimes, samePage, SITE_CLOSED, TOO_LONG, type FetchDeps, type FicJob, type FicUpdate, type Pace } from './fetcher';
 
 // Times are fake: the driver's waits and clock are driven by vi.advanceTimersByTimeAsync.
 beforeEach(() => {
   vi.useFakeTimers();
+  forgetSlow();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -199,7 +200,7 @@ describe('fetchFic: plain failures', () => {
     const f = fakeSite(['fic'], { throwReads: 99 });
     const { d } = deps(f.site);
     const run = fetchFic(AO3, new AbortController().signal, d);
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(await run).toEqual({ end: 'cancelled' });
     expect(SITE_CLOSED).toBe('The site window was closed.');
   });
@@ -298,4 +299,26 @@ it('a tick from the shell ends a wait whose own timer is late', async () => {
   expect(f.opened).toEqual([AO3.url]);
   await vi.advanceTimersByTimeAsync(1000);
   expect((await p).end).toBe('finished');
+});
+
+describe('slowing down', () => {
+  it('a site that asks us to slow down gets longer waits for an hour, and only that site', async () => {
+    const { d } = deps(fakeSite(['blocked']).site, { begin: async () => step({ next_url: FF.url }) });
+    await fetchFic(FF, new AbortController().signal, d);
+    expect(slowTimes('ffnet')).toBeGreaterThan(2);
+    expect(slowTimes('ao3')).toBe(1);
+    expect(secondsLeft({ done: 0, total: 10 }, PACE)).toBeGreaterThan(260);
+
+    const f = fakeSite(['fic']);
+    const again = deps(f.site, { begin: async () => step({ next_url: FF.url, wait_ms: 1000 }) });
+    const run = fetchFic(FF, new AbortController().signal, again.d);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(f.opened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(f.opened).toEqual([FF.url]);
+    await run;
+
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(slowTimes('ffnet')).toBe(1);
+  });
 });

@@ -38,6 +38,16 @@
     "allow-site-open",
     "allow-site-read",
     "allow-site-show",
-    "allow-site-close"
+    "allow-site-close",
+    "allow-sync-state",
+    "allow-sync-now",
+    "allow-sync-forget",
+    "allow-sync-answer-removal",
+    "allow-sync-set-device-name",
+    "allow-sync-start-pairing",
+    "allow-sync-stop-pairing",
+    "allow-sync-set-start-with-windows",
+    "allow-sync-find",
+    "allow-sync-pair"
   ]
 }

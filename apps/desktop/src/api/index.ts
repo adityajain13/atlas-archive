@@ -76,6 +76,17 @@ export const api: Backend & {
     onCancelled: async (cb) => (await load()).site.onCancelled(cb),
   },
   onLinksShared: async (cb) => (await load()).onLinksShared(cb),
+  syncState: async () => (await load()).syncState(),
+  syncNow: async () => (await load()).syncNow(),
+  syncForget: async (peerId) => (await load()).syncForget(peerId),
+  syncAnswerRemoval: async (ficId, remove) => (await load()).syncAnswerRemoval(ficId, remove),
+  syncSetDeviceName: async (name) => (await load()).syncSetDeviceName(name),
+  syncStartPairing: async () => (await load()).syncStartPairing(),
+  syncStopPairing: async () => (await load()).syncStopPairing(),
+  syncSetStartWithWindows: async (on) => (await load()).syncSetStartWithWindows(on),
+  syncFind: async () => (await load()).syncFind(),
+  syncPair: async (address, code) => (await load()).syncPair(address, code),
+  onSyncChanged: async (cb) => (await load()).onSyncChanged(cb),
 };
 
 // How fast a fetch waits and checks. The real site pace on the desktop and the phone; the browser mock runs quicker so

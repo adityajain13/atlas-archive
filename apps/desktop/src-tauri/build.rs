@@ -35,6 +35,16 @@ fn main() {
             "site_read",
             "site_show",
             "site_close",
+            "sync_state",
+            "sync_now",
+            "sync_forget",
+            "sync_answer_removal",
+            "sync_set_device_name",
+            "sync_start_pairing",
+            "sync_stop_pairing",
+            "sync_set_start_with_windows",
+            "sync_find",
+            "sync_pair",
         ]),
     ))
     .expect("failed to run the Tauri build script");

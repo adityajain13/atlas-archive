@@ -7,6 +7,7 @@ import { scrollMemory } from '../lib/scrollMemory';
 import { AddFicsSheet } from './AddFicsSheet';
 import { DropOverlay } from './DropOverlay';
 import { btnSecondary } from './ui';
+import { isAndroid } from '../lib/platform';
 
 const NAV = [
   { to: '/library', label: 'Library' },
@@ -88,6 +89,16 @@ export function Shell({ children }: { children: ReactNode }) {
                 {item.to === '/review' ? reviewLabel : item.label}
               </NavLink>
             ))}
+            {!isAndroid() && (
+              <NavLink
+                to="/sync"
+                className={({ isActive }) =>
+                  `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
+                }
+              >
+                Sync
+              </NavLink>
+            )}
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <FetchStatus />

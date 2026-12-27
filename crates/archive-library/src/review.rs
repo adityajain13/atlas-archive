@@ -1,13 +1,14 @@
 //! Review: lists of pieces of text, saved answers, undo.
 
 use crate::error::{Error, Result};
-use crate::files::{now_rfc3339, Layout};
+use crate::files::{format_unix, now_rfc3339, Layout};
+use crate::stamp;
 use crate::store::{self, StoredReport};
 use crate::types::{Decision, ItemRef, PassageItem};
 use crate::Library;
 use archive_core::epub::Epub;
 use archive_core::report::{Category, Item, Outcome, Report};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 
@@ -134,8 +135,14 @@ fn passage(
     }
 }
 
+/// The newest batch made on this device. Batch 0 holds answers that came from the other
+/// device or from an undo; undo never reverts those.
 fn latest_batch_numbers(conn: &rusqlite::Connection) -> Result<Option<i64>> {
-    Ok(conn.query_row("SELECT MAX(batch) FROM answers", [], |r| r.get(0))?)
+    Ok(
+        conn.query_row("SELECT MAX(batch) FROM answers WHERE batch > 0", [], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 impl Library {
@@ -262,17 +269,19 @@ impl Library {
         {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
-            let batch: i64 =
-                tx.query_row("SELECT COALESCE(MAX(batch), 0) + 1 FROM answers", [], |r| {
-                    r.get(0)
-                })?;
+            let batch: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(batch), 0) + 1 FROM answers WHERE batch > 0",
+                [],
+                |r| r.get(0),
+            )?;
             let at = now_rfc3339();
+            let at_ms = stamp::next(&tx)?;
             let mut seen: HashSet<(i64, String)> = HashSet::new();
             for (fic_id, key, word) in &rows {
                 if seen.insert((*fic_id, key.clone())) {
                     tx.execute(
-                        "INSERT INTO answers (fic_id, key, decision, at, batch) VALUES (?1, ?2, ?3, ?4, ?5)",
-                        params![fic_id, key, word, at, batch],
+                        "INSERT INTO answers (fic_id, key, decision, at, batch, at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![fic_id, key, word, at, batch, at_ms],
                     )?;
                 }
             }
@@ -284,7 +293,9 @@ impl Library {
         Ok(())
     }
 
-    /// Reverts the last batch of answers. False when there is nothing to undo.
+    /// Reverts the last batch of answers made here. Each key it touched gets a new stamp
+    /// with the decision it had before (or none), so the undo reaches the other device.
+    /// False when there is nothing to undo.
     pub fn undo_last_answer(&self) -> Result<bool> {
         let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
         let affected: Vec<i64> = {
@@ -293,13 +304,34 @@ impl Library {
                 return Ok(false);
             };
             let tx = conn.transaction()?;
-            let fics: Vec<i64> = {
-                let mut stmt =
-                    tx.prepare("SELECT DISTINCT fic_id FROM answers WHERE batch = ?1")?;
-                let rows = stmt.query_map(params![batch], |r| r.get(0))?;
+            let touched: Vec<(i64, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT DISTINCT fic_id, key FROM answers WHERE batch = ?1 ORDER BY fic_id, key",
+                )?;
+                let rows = stmt.query_map(params![batch], |r| Ok((r.get(0)?, r.get(1)?)))?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             tx.execute("DELETE FROM answers WHERE batch = ?1", params![batch])?;
+            let at_ms = stamp::next(&tx)?;
+            let at = format_unix(at_ms / 1000);
+            let mut fics: Vec<i64> = Vec::new();
+            for (fic_id, key) in &touched {
+                let before: Option<String> = tx
+                    .query_row(
+                        "SELECT decision FROM answers WHERE fic_id = ?1 AND key = ?2 ORDER BY at_ms DESC, decision DESC, id DESC LIMIT 1",
+                        params![fic_id, key],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let word = before.unwrap_or_else(|| "none".to_string());
+                tx.execute(
+                    "INSERT INTO answers (fic_id, key, decision, at, batch, at_ms) VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+                    params![fic_id, key, word, at, at_ms],
+                )?;
+                if !fics.contains(fic_id) {
+                    fics.push(*fic_id);
+                }
+            }
             tx.commit()?;
             fics
         };

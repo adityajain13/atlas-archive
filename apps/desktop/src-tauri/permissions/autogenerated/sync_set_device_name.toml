@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-set-device-name"
+description = "Enables the sync_set_device_name command without any pre-configured scope."
+commands.allow = ["sync_set_device_name"]
+
+[[permission]]
+identifier = "deny-sync-set-device-name"
+description = "Denies the sync_set_device_name command without any pre-configured scope."
+commands.deny = ["sync_set_device_name"]

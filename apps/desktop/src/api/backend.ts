@@ -12,6 +12,9 @@ import type {
   LibraryInfo,
   PassageItem,
   ReadingStatus,
+  FoundPc,
+  SyncPeer,
+  SyncState,
 } from './types';
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
@@ -62,6 +65,22 @@ export interface Backend {
   site: SiteWindow;
   // Calls cb with text the phone was shared (and at start). Never called on the desktop.
   onLinksShared(cb: (text: string) => void): Promise<() => void>;
+  // Sync (spec-sync.md). The PC listens; the phone connects. Errors are plain sentences to show the person.
+  syncState(): Promise<SyncState>;
+  // Phone: connect and sync now. On the PC this does nothing (the phone starts it).
+  syncNow(): Promise<void>;
+  syncForget(peerId: string): Promise<void>;
+  syncAnswerRemoval(ficId: number, remove: boolean): Promise<void>;
+  syncSetDeviceName(name: string): Promise<void>;
+  // PC.
+  syncStartPairing(): Promise<void>;
+  syncStopPairing(): Promise<void>;
+  syncSetStartWithWindows(on: boolean): Promise<void>;
+  // Phone.
+  syncFind(): Promise<FoundPc[]>;
+  syncPair(address: string, code: string): Promise<SyncPeer>;
+  // Fires whenever the sync state changes. It carries no payload: read syncState() again.
+  onSyncChanged(cb: () => void): Promise<() => void>;
 }
 
 export interface SiteWindow {

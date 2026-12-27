@@ -1,8 +1,10 @@
 //! Database schema and migrations, tracked by `PRAGMA user_version`.
 
 use crate::error::Result;
-use rusqlite::Connection;
+use crate::stamp;
+use rusqlite::{params, Connection};
 
+/// Version 1: the library as it was before sync. Never edit this text.
 const MIGRATIONS: &[&str] = &[r#"
 CREATE TABLE fics (
     id INTEGER PRIMARY KEY,
@@ -86,6 +88,86 @@ CREATE TABLE pending_copies (
 );
 "#];
 
+/// Version 2: sync. Only adds things; nothing existing is changed in meaning.
+const V2_SQL: &str = r#"
+ALTER TABLE fics ADD COLUMN uid TEXT;
+ALTER TABLE fandoms ADD COLUMN stamp INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE answers ADD COLUMN at_ms INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE stamps (
+    fic_id INTEGER NOT NULL REFERENCES fics(id) ON DELETE CASCADE,
+    field TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (fic_id, field)
+);
+
+CREATE TABLE asks (
+    fic_id INTEGER PRIMARY KEY REFERENCES fics(id) ON DELETE CASCADE,
+    from_name TEXT NOT NULL,
+    removed_at INTEGER NOT NULL
+);
+
+CREATE TABLE kept_removals (
+    fic_uid TEXT PRIMARY KEY,
+    removed_at INTEGER NOT NULL
+);
+
+CREATE TABLE meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#;
+
+/// Fills what version 2 needs from the rows already here. Runs in the same transaction
+/// as `V2_SQL`, so a failure leaves the library exactly as it was.
+fn migrate_v2_rows(conn: &Connection) -> Result<()> {
+    // Every book gets a random id that other devices use to recognise it.
+    let ids: Vec<i64> = {
+        let mut stmt = conn.prepare("SELECT id FROM fics ORDER BY id")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for id in ids {
+        conn.execute(
+            "UPDATE fics SET uid = ?2 WHERE id = ?1",
+            params![id, stamp::random_hex()?],
+        )?;
+    }
+    conn.execute_batch("CREATE UNIQUE INDEX fics_uid ON fics(uid);")?;
+
+    // Old answers: their time in ms, kept in their original order for each key.
+    let answers: Vec<(i64, i64, String, String)> = {
+        let mut stmt = conn.prepare("SELECT id, fic_id, key, at FROM answers ORDER BY id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut last: std::collections::HashMap<(i64, String), i64> = Default::default();
+    for (id, fic, key, at) in answers {
+        let parsed = stamp::parse_rfc3339_ms(&at).unwrap_or(1);
+        let prev = last.get(&(fic, key.clone())).copied().unwrap_or(0);
+        let ms = parsed.max(prev + 1);
+        last.insert((fic, key), ms);
+        conn.execute(
+            "UPDATE answers SET at_ms = ?2 WHERE id = ?1",
+            params![id, ms],
+        )?;
+    }
+
+    // Person-made edits, reading status, removals and colours that were set by hand get stamp 1.
+    conn.execute_batch(
+        "INSERT OR REPLACE INTO stamps (fic_id, field, at) SELECT fic_id, field, 1 FROM edits;
+         INSERT OR REPLACE INTO stamps (fic_id, field, at) SELECT id, 'reading_status', 1 FROM fics WHERE reading_status <> 'to_read';
+         INSERT OR REPLACE INTO stamps (fic_id, field, at) SELECT id, 'removed', 1 FROM fics WHERE removed <> 0;
+         UPDATE fandoms SET stamp = 1 WHERE colour_set_by_user <> 0;",
+    )?;
+
+    let device = stamp::get_meta(conn, "device_id")?;
+    if device.is_none() {
+        stamp::set_meta(conn, "device_id", &stamp::random_hex()?)?;
+    }
+    Ok(())
+}
+
 /// Opens the database with WAL and foreign keys on, and runs any pending migrations.
 pub fn open(path: &std::path::Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
@@ -98,14 +180,142 @@ pub fn open(path: &std::path::Path) -> Result<Connection> {
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate() {
-        let target = i as i64 + 1;
-        if version < target {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", target)?;
-            tx.commit()?;
-        }
+    if version < 1 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(MIGRATIONS[0])?;
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+    }
+    if version < 2 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(V2_SQL)?;
+        migrate_v2_rows(&tx)?;
+        tx.pragma_update(None, "user_version", 2)?;
+        tx.commit()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::OptionalExtension;
+
+    /// A library as version 1 left it: edits, a reading status, a removal, answers
+    /// over two batches, a hand-picked colour, and an original on disk.
+    fn version_one(conn: &Connection) {
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO fics (id, site, site_number, seed, title, author, added_at, reading_status, removed)
+               VALUES (1, 'ao3', '42', 's1', 'Old Title', 'Ada', '2026-01-02T03:04:05Z', 'reading', 1),
+                      (2, 'other', NULL, 's2', 'Plain', 'Ben', '2026-02-03T04:05:06Z', 'to_read', 0);
+             INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (1, 'aa', '2026-01-02T03:04:05Z', 1), (2, 'bb', '2026-02-03T04:05:06Z', 1);
+             INSERT INTO edits (fic_id, field) VALUES (1, 'title');
+             INSERT INTO fandoms (id, name, colour, colour_set_by_user) VALUES (1, 'Glass Harbour', '#1d2f4a', 1), (2, 'Lamp Song', '#7a3e2b', 0);
+             INSERT INTO fic_fandoms (fic_id, fandom_id, position) VALUES (1, 1, 0), (2, 2, 0);
+             INSERT INTO answers (fic_id, key, decision, at, batch) VALUES
+               (1, 'k1', 'cut', '2026-01-02T03:04:05Z', 1),
+               (1, 'k1', 'keep', '2026-01-02T03:04:05Z', 2),
+               (1, 'k2', 'cut', '2026-01-03T00:00:00Z', 2);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn version_one_library_migrates_with_everything_kept() {
+        let conn = Connection::open_in_memory().unwrap();
+        version_one(&conn);
+        migrate(&conn).unwrap();
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        let fics: i64 = conn
+            .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(fics, 2, "no book is lost");
+        let uids: Vec<String> = {
+            let mut st = conn.prepare("SELECT uid FROM fics ORDER BY id").unwrap();
+            st.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(uids.len(), 2);
+        assert!(uids
+            .iter()
+            .all(|u| u.len() == 32 && u.chars().all(|c| c.is_ascii_hexdigit())));
+        assert_ne!(uids[0], uids[1]);
+
+        let stamp_of = |fic: i64, field: &str| -> Option<i64> {
+            conn.query_row(
+                "SELECT at FROM stamps WHERE fic_id = ?1 AND field = ?2",
+                params![fic, field],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
+        };
+        assert_eq!(stamp_of(1, "title"), Some(1), "old edit gets stamp 1");
+        assert_eq!(
+            stamp_of(1, "reading_status"),
+            Some(1),
+            "old reading status gets stamp 1"
+        );
+        assert_eq!(stamp_of(1, "removed"), Some(1), "old removal gets stamp 1");
+        assert_eq!(stamp_of(2, "reading_status"), None, "to_read keeps stamp 0");
+        let colour_stamp: i64 = conn
+            .query_row(
+                "SELECT stamp FROM fandoms WHERE name = 'Glass Harbour'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(colour_stamp, 1, "a colour picked by hand gets stamp 1");
+
+        // Answers: the newest batch still wins for each key, and every row has a time in ms.
+        let k1: (String, i64) = conn
+            .query_row(
+                "SELECT decision, at_ms FROM answers WHERE fic_id = 1 AND key = 'k1' ORDER BY at_ms DESC, id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(k1.0, "keep");
+        assert!(k1.1 > 1_000_000_000_000, "time in ms: {}", k1.1);
+        let times: Vec<i64> = {
+            let mut st = conn
+                .prepare("SELECT at_ms FROM answers WHERE fic_id = 1 AND key = 'k1' ORDER BY id")
+                .unwrap();
+            st.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert!(times[0] < times[1], "order of one key kept");
+
+        let device: Option<String> = stamp::get_meta(&conn, "device_id").unwrap();
+        assert_eq!(device.map(|d| d.len()), Some(32));
+
+        // Opening a version 2 library again changes nothing.
+        migrate(&conn).unwrap();
+        let uids_again: Vec<String> = {
+            let mut st = conn.prepare("SELECT uid FROM fics ORDER BY id").unwrap();
+            st.query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        assert_eq!(uids, uids_again);
+    }
+
+    #[test]
+    fn rfc3339_times_parse_to_the_same_instant_the_writer_uses() {
+        let secs = 1_798_338_409_i64;
+        let text = crate::files::format_unix(secs);
+        assert_eq!(stamp::parse_rfc3339_ms(&text), Some(secs * 1000), "{text}");
+        assert_eq!(stamp::parse_rfc3339_ms("nope"), None);
+    }
 }

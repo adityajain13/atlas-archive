@@ -258,3 +258,14 @@ pub struct LibraryInfo {
     pub fics: i64,
     pub version: String,
 }
+
+/// A removal another device made, waiting for an answer here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemovalAsk {
+    pub fic_id: i64,
+    pub title: String,
+    pub author: String,
+    pub from_name: String,
+    /// RFC 3339 UTC time the other device removed the book, when known.
+    pub removed_at: Option<String>,
+}

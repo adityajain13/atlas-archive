@@ -5,6 +5,7 @@
 mod fetching;
 mod incoming;
 mod site;
+mod syncing;
 
 use archive_library::{
     Decision, FandomRow, FicDetail, FicPatch, FicSummary, ImportProgress, ItemRef, Library,
@@ -423,12 +424,13 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            syncing::show_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .plugin(tauri_plugin_window_state::Builder::default().build());
     builder
         .plugin(tauri_plugin_opener::init())
@@ -474,6 +476,7 @@ pub fn run() {
                 jobs.clone(),
                 incoming_root,
             );
+            let sync = syncing::SyncApp::new(app.handle().clone(), lib.clone(), data.join("sync"));
             app.manage(AppState {
                 lib,
                 jobs,
@@ -481,6 +484,22 @@ pub fn run() {
                 queue: Mutex::new(queue),
                 fetcher: Arc::new(Mutex::new(fetcher)),
             });
+            app.manage(sync);
+            #[cfg(desktop)]
+            {
+                let sync = app.state::<syncing::SyncApp>();
+                if let Err(e) = syncing::install_tray(app.handle()) {
+                    eprintln!("The tray icon could not be made: {e}");
+                }
+                syncing::start_at_launch(&sync);
+                syncing::hide_on_close(app.handle());
+                // Started from start with Windows: the window stays in the tray.
+                if std::env::args().any(|a| a == "--hidden") {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -518,6 +537,16 @@ pub fn run() {
             site::site_read,
             site::site_show,
             site::site_close,
+            syncing::sync_state,
+            syncing::sync_now,
+            syncing::sync_forget,
+            syncing::sync_answer_removal,
+            syncing::sync_set_device_name,
+            syncing::sync_start_pairing,
+            syncing::sync_stop_pairing,
+            syncing::sync_set_start_with_windows,
+            syncing::sync_find,
+            syncing::sync_pair,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fanfiction Archive");

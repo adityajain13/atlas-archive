@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-answer-removal"
+description = "Enables the sync_answer_removal command without any pre-configured scope."
+commands.allow = ["sync_answer_removal"]
+
+[[permission]]
+identifier = "deny-sync-answer-removal"
+description = "Denies the sync_answer_removal command without any pre-configured scope."
+commands.deny = ["sync_answer_removal"]

@@ -1,5 +1,5 @@
 // The bridge the Android shell adds to the page before its scripts run (a JavascriptInterface). Its methods are
-// synchronous and take plain values. The shell also sends window events: atlas-incoming, atlas-copying, atlas-saved, atlas-links, atlas-site, atlas-site-cancelled.
+// synchronous and take plain values. The shell also sends window events: atlas-incoming, atlas-copying, atlas-saved, atlas-links, atlas-site, atlas-site-cancelled, atlas-local-network.
 export {};
 
 declare global {
@@ -20,6 +20,9 @@ declare global {
     workEnd(text: string): void;
     // Text shared from other apps, joined by newlines; '' when none. Clears what it returns.
     takeLinks(): string;
+    // Sync (Android 17 and later): asks before the app may reach the PC. Answers with the window event
+    // 'atlas-local-network', detail "granted" or "denied". Optional: older shells do not have it.
+    askLocalNetwork?(): void;
   }
 
   interface Window {

@@ -220,11 +220,7 @@ fn ffnet_fic_is_fetched_page_by_page_and_imported() {
         )
         .unwrap();
     assert_eq!(s2.next_url.as_deref(), Some(ffnet_url(2).as_str()));
-    assert!(
-        (9_000..=15_000).contains(&s2.wait_ms),
-        "wait {}",
-        s2.wait_ms
-    );
+    assert!((4_000..=7_000).contains(&s2.wait_ms), "wait {}", s2.wait_ms);
     assert_eq!((s2.done, s2.total), (1, Some(2)));
     assert_eq!(s2.title.as_deref(), Some("Blue Quay Nights"));
 
@@ -496,7 +492,7 @@ fn pacing_holds_a_second_fic_back_after_the_last_load() {
     let other = f
         .begin("https://www.fanfiction.net/s/5550002/1/", c0)
         .unwrap();
-    assert_eq!(other.wait_ms, after_first.wait_ms + 15_000);
+    assert_eq!(other.wait_ms, after_first.wait_ms + 8_000);
     // AO3 keeps its own gap, so an AO3 work started now does not wait.
     let ao3 = f
         .begin("https://archiveofourown.org/works/9001", c0)

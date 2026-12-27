@@ -1,20 +1,20 @@
 //! The wait the page side must keep between loads of the two sites. The clock is passed in,
 //! so the tests can check exact waits.
 //!
-//! Rules: the first page of a fic waits until 15 seconds have passed since the last load from
-//! that site (0 when there was none). FF.net pages within one fic wait a random 9 to 15
-//! seconds. AO3 is one page per work, so the 15 second rule applies between works.
+//! Rules: the first page of a fic waits until 8 seconds have passed since the last load from
+//! that site (0 when there was none). FF.net pages within one fic wait a random 4 to 7
+//! seconds. AO3 is one page per work, so the 8 second rule applies between works.
 
 use crate::Site;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// Gap kept between the start of one fic's loads and the next fic's first load, per site.
-pub const FIRST_PAGE_GAP: Duration = Duration::from_secs(15);
+pub const FIRST_PAGE_GAP: Duration = Duration::from_secs(8);
 /// Shortest wait between FF.net pages of one fic, in milliseconds.
-pub const BETWEEN_MIN_MS: u64 = 9_000;
+pub const BETWEEN_MIN_MS: u64 = 4_000;
 /// Longest wait between FF.net pages of one fic, in milliseconds.
-pub const BETWEEN_MAX_MS: u64 = 15_000;
+pub const BETWEEN_MAX_MS: u64 = 7_000;
 
 /// Keeps the last load time per site and answers the wait for each step.
 #[derive(Debug, Clone)]
@@ -79,10 +79,10 @@ mod tests {
         let t0 = Instant::now();
         let mut p = Pacer::new(7);
         assert_eq!(p.first_page_wait(Site::Ffnet, t0), 0);
-        // Nothing else was loaded, so a fic started 3 seconds later waits the rest of 15.
+        // Nothing else was loaded, so a fic started 3 seconds later waits the rest of 8.
         assert_eq!(
             p.first_page_wait(Site::Ffnet, t0 + Duration::from_secs(3)),
-            12_000
+            5_000
         );
     }
 
@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn between_pages_is_random_within_nine_to_fifteen_seconds() {
+    fn between_pages_is_random_within_four_to_seven_seconds() {
         let t0 = Instant::now();
         let mut p = Pacer::new(42);
         let mut seen = std::collections::BTreeSet::new();
@@ -149,7 +149,7 @@ mod tests {
             p.next_allowed(Site::Ffnet),
             Some(t0 + Duration::from_millis(w))
         );
-        // The next fic's first page then waits for that load plus 15 seconds.
-        assert_eq!(p.first_page_wait(Site::Ffnet, t0), w + 15_000);
+        // The next fic's first page then waits for that load plus 8 seconds.
+        assert_eq!(p.first_page_wait(Site::Ffnet, t0), w + 8_000);
     }
 }

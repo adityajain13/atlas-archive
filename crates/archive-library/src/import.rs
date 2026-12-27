@@ -5,6 +5,7 @@ use crate::build::{self, Prepared};
 use crate::error::{Error, Result};
 use crate::files::{self, sha256_hex, write_atomic};
 use crate::source::Identity;
+use crate::stamp;
 use crate::types::{ImportOutcome, ImportProgress, Site};
 use crate::Library;
 use archive_core::report::Outcome;
@@ -73,13 +74,13 @@ fn file_name(path: &Path) -> String {
 }
 
 /// Adding a book again brings it back when it had been removed.
-fn put_back(conn: &rusqlite::Connection, fic_id: i64) -> rusqlite::Result<()> {
+fn put_back(conn: &rusqlite::Connection, fic_id: i64) -> Result<()> {
     conn.execute("UPDATE fics SET removed = 0 WHERE id = ?1", params![fic_id])?;
-    Ok(())
+    stamp::clear(conn, fic_id, "removed")
 }
 
 /// Site, number and the seed that draws a book's pattern.
-fn seed_for(identity: &Identity, title: &str, author: &str) -> String {
+pub(crate) fn seed_for(identity: &Identity, title: &str, author: &str) -> String {
     match &identity.number {
         Some(n) => sha256_hex(format!("{}:{n}", identity.site.as_str()).as_bytes()),
         None => {
@@ -313,14 +314,15 @@ impl Library {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO fics (site, site_number, seed, title, author, added_at, reading_status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'to_read')",
+                "INSERT INTO fics (site, site_number, seed, title, author, added_at, reading_status, uid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
                 params![
                     identity.site.as_str(),
                     identity.number,
                     seed,
                     prepared.title,
                     prepared.author,
-                    files::now_rfc3339()
+                    files::now_rfc3339(),
+                    stamp::random_hex()?
                 ],
             )?;
             let id = tx.last_insert_rowid();
@@ -369,6 +371,9 @@ impl Library {
                 "UPDATE originals SET current = 1 WHERE sha256 = ?1",
                 params![sha],
             )?;
+            // A person chose this copy, so it is the newest choice for the book.
+            let at = stamp::next(&tx)?;
+            stamp::set(&tx, fic_id, "original", at)?;
             tx.execute(
                 "DELETE FROM pending_copies WHERE token = ?1",
                 params![token],
