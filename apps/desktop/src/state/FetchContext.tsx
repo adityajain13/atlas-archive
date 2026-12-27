@@ -217,12 +217,13 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     void api.site.show(true).catch(() => {});
   }, []);
 
-  // A fic link shared from another app opens the sheet and starts at once.
+  // A fic link shared from another app starts at once. The phone also opens the sheet; on the PC the links come from
+  // the browser while the app is out of sight or in use for something else, so nothing pops up.
   useEffect(() => {
     let unsubscribe: (() => void) | null = null;
     let disposed = false;
     void api.onLinksShared((text) => {
-      openSheet();
+      if (isAndroid()) openSheet();
       addLinks(text).catch(() => {});
     }).then((u) => {
       if (disposed) u();

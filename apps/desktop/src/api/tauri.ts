@@ -71,8 +71,16 @@ export function createBackend(): Backend {
     fetchPage: (key, pageUrl, html) => invoke<FetchStep>('fetch_page', { key, pageUrl, html }),
     fetchDrop: (key) => invoke('fetch_drop', { key }),
     site: tauriSite,
-    // The desktop does not get shared text; links are pasted or dropped into the sheet.
-    onLinksShared: async () => () => {},
+    // Links from the browser extension wait in a folder. They are taken at start and when the app says more came.
+    async onLinksShared(cb) {
+      const take = async () => {
+        const text = await invoke<string>('take_links');
+        if (text) cb(text);
+      };
+      const off = await listen('links-waiting', () => void take().catch(() => {}));
+      await take().catch(() => {});
+      return off;
+    },
     syncState: () => invoke<SyncState>('sync_state'),
     syncNow: () => invoke('sync_now'),
     syncForget: (peerId) => invoke('sync_forget', { peerId }),

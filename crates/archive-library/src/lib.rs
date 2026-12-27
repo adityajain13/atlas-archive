@@ -292,6 +292,38 @@ impl Library {
         Ok(found)
     }
 
+    /// `known_fic` for several books at once, for a library folder that may be open in another
+    /// program. Reads only; a folder with no library knows no book.
+    pub fn known_in(
+        root: impl AsRef<Path>,
+        books: &[(Site, String)],
+    ) -> Result<Vec<Option<KnownFic>>> {
+        use rusqlite::{OpenFlags, OptionalExtension};
+        let db = root.as_ref().join("library.db");
+        if !db.exists() {
+            return Ok(vec![None; books.len()]);
+        }
+        let conn = rusqlite::Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(std::time::Duration::from_secs(3))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, title, removed FROM fics WHERE site = ?1 AND site_number = ?2 ORDER BY id LIMIT 1",
+        )?;
+        let mut out = Vec::with_capacity(books.len());
+        for (site, number) in books {
+            out.push(
+                stmt.query_row(rusqlite::params![site.as_str(), number], |r| {
+                    Ok(KnownFic {
+                        fic_id: r.get(0)?,
+                        title: r.get(1)?,
+                        removed: r.get::<_, i64>(2)? != 0,
+                    })
+                })
+                .optional()?,
+            );
+        }
+        Ok(out)
+    }
+
     /// Copies the clean EPUB to `dest`.
     pub fn export_fic(&self, id: i64, dest: impl AsRef<Path>) -> Result<()> {
         let src = self.clean_path(id)?;

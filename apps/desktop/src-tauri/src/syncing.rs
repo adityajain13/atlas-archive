@@ -524,7 +524,8 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-/// Closing the window hides it to the tray while a phone is paired. Without one, it quits as before.
+/// Closing the window hides it to the tray while a phone is paired or the browser extension is
+/// in use. Without either, it quits as before.
 #[cfg(desktop)]
 pub fn hide_on_close(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -535,7 +536,7 @@ pub fn hide_on_close(app: &AppHandle) {
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             let has_peers = !archive_sync::peers(&handle.state::<SyncApp>().data_dir).is_empty();
-            if has_peers {
+            if has_peers || crate::browser::in_use(&handle) {
                 api.prevent_close();
                 let _ = win.hide();
             }

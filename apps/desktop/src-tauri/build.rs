@@ -29,6 +29,7 @@ fn main() {
             "make_copy",
             "parse_links",
             "fetch_begin",
+            "take_links",
             "fetch_page",
             "fetch_drop",
             "site_open",

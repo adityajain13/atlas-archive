@@ -5,6 +5,8 @@ on:
     paths:
       - "apps/desktop/**"
       - "crates/**"
+      - "apps/firefox/**"
+      - "tests/windows/**"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -78,3 +80,21 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
             apps/desktop/src-tauri/target/release/atlas-archive.exe
           retention-days: 14
+
+      - name: Pack the Firefox extension
+        working-directory: apps/firefox
+        run: 7z a -tzip ../../fanfiction-archive-firefox.zip *
+
+      - name: Upload the Firefox extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: fanfiction-archive-firefox
+          path: fanfiction-archive-firefox.zip
+          retention-days: 14
+
+      - name: Try the app and the extension in Firefox
+        working-directory: .
+        shell: bash
+        run: |
+          pip install --quiet selenium pillow
+          python tests/windows/run.py apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe fanfiction-archive-firefox.zip

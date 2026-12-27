@@ -11,6 +11,10 @@ EPUB. Everything else in the book is left byte-identical. Every decision is save
 in a JSON report, so any cut can be restored, and borderline text goes to a
 review list instead of being cut.
 
+## Firefox extension
+
+`apps/firefox` puts a small button by each fic on AO3 and FF.net that sends it to the app on the same PC, and marks the ones already in the library. It talks to the app through Firefox's native messaging, so nothing listens on the network.
+
 ## Sync on the same Wi-Fi
 
 The PC and the phone can keep the same books. While the PC app runs with a paired phone,

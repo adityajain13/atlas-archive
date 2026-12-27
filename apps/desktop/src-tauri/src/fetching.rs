@@ -28,7 +28,7 @@ pub struct KnownView {
     pub removed: bool,
 }
 
-fn lib_site(site: archive_fetch::Site) -> LibSite {
+pub(crate) fn lib_site(site: archive_fetch::Site) -> LibSite {
     match site {
         archive_fetch::Site::Ao3 => LibSite::Ao3,
         archive_fetch::Site::Ffnet => LibSite::Ffnet,

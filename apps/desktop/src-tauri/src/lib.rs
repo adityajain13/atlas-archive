@@ -2,6 +2,8 @@
 //! runs on a blocking thread; imports run on one worker thread, which reports
 //! progress with `import-progress` and ends with `library-changed`.
 
+#[cfg(desktop)]
+pub mod browser;
 mod fetching;
 mod incoming;
 mod site;
@@ -423,8 +425,13 @@ pub fn run() {
     // Desktop only: a second launch hands over to the first window, which keeps its own position and size.
     #[cfg(desktop)]
     let builder = builder
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            syncing::show_main(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Links from the browser wait in a folder. The page takes them without coming forward.
+            if args.iter().any(|a| a == browser::LINKS_ARG) {
+                let _ = app.emit("links-waiting", json!({}));
+            } else if !args.iter().any(|a| a == "--hidden") {
+                syncing::show_main(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
@@ -492,6 +499,9 @@ pub fn run() {
                     eprintln!("The tray icon could not be made: {e}");
                 }
                 syncing::start_at_launch(&sync);
+                if let Err(e) = browser::register(&data) {
+                    eprintln!("The browser extension could not be let in: {e}");
+                }
                 syncing::hide_on_close(app.handle());
                 // Started from start with Windows: the window stays in the tray.
                 if std::env::args().any(|a| a == "--hidden") {
@@ -537,6 +547,8 @@ pub fn run() {
             site::site_read,
             site::site_show,
             site::site_close,
+            #[cfg(desktop)]
+            browser::take_links,
             syncing::sync_state,
             syncing::sync_now,
             syncing::sync_forget,

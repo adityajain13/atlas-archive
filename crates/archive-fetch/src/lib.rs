@@ -15,7 +15,7 @@ pub mod xhtml;
 
 use serde::{Deserialize, Serialize};
 
-pub use links::{find_links, parse_link, FicRef};
+pub use links::{find_links, parse_link, FicRef, NOT_A_FIC_LINK};
 pub use pacing::Pacer;
 pub use session::{Clock, FetchStep, Fetcher};
 pub use story::{Chapter, Facts, Fic};

@@ -48,6 +48,7 @@
     "allow-sync-stop-pairing",
     "allow-sync-set-start-with-windows",
     "allow-sync-find",
-    "allow-sync-pair"
+    "allow-sync-pair",
+    "allow-take-links"
   ]
 }
