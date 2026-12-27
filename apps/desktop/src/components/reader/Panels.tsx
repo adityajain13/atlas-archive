@@ -148,7 +148,7 @@ export function ContentsPanel(p: ContentsProps) {
                   style={{ color: 'var(--r-text)', background: isCur ? 'var(--r-bg)' : 'transparent' }}
                 >
                   <span className="min-w-0 break-words">
-                    {i + 1}. {c.title}
+                    {/^(chapter )?\d/i.test(c.title) ? c.title : `${i + 1}. ${c.title}`}
                   </span>
                   <span className="shrink-0 tabular-nums text-xs" style={{ color: 'var(--r-muted)' }}>
                     {c.words.toLocaleString('en-US')} words

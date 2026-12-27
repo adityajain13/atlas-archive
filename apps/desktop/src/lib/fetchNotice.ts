@@ -11,6 +11,8 @@ export interface FetchNotice {
 
 export function fetchNotice(rows: FetchRow[], summary: FetchSummary): FetchNotice | null {
   if (summary.running === 0) return null;
+  // Every fic left is behind a rest: nothing to keep the phone awake for. It goes on when the app is next opened.
+  if (rows.every((r) => isFinished(r) || (r.state.status === 'waiting' && r.state.why))) return null;
   const at = Math.min(summary.finished + 1, rows.length);
   const now = rows.find((r) => r.state.status === 'needs_you') ?? rows.find((r) => r.state.status !== 'waiting' && !isFinished(r));
   const title = rows.length === 1 ? 'Getting a fic' : `Getting ${at} of ${rows.length}`;
@@ -24,6 +26,7 @@ export function fetchNotice(rows: FetchRow[], summary: FetchSummary): FetchNotic
 
 // The last word, once everything is finished.
 export function doneText(rows: FetchRow[]): string {
+  if (rows.some((r) => !isFinished(r))) return '';
   const count = (...s: string[]) => rows.filter((r) => s.includes(r.state.status)).length;
   const added = count('added');
   const failed = count('failed');

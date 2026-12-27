@@ -29,3 +29,9 @@ describe('the notification', () => {
     expect(doneText(rows)).toBe('1 fic added. 1 could not be added.');
   });
 });
+
+it('a queue that only waits for a rest to end shows nothing, and does not say it is finished', () => {
+  const rows = [{ key: 'ffnet-1', site: 'ffnet', url: '', decided: null, state: { status: 'waiting', why: 'Later.' } }] as FetchRow[];
+  expect(fetchNotice(rows, summarise(rows))).toBeNull();
+  expect(doneText(rows)).toBe('');
+});
