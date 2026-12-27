@@ -45,6 +45,7 @@ fn main() {
                 println!("fics {fics}");
             }
             Event::Failed { message } => println!("failed {message}"),
+            Event::Progress { .. } => {}
         }
         let _ = std::io::stdout().flush();
     });
