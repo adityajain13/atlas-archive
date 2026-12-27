@@ -47,6 +47,21 @@ impl FicRef {
     }
 }
 
+/// An FF.net author's page in its plain form, which lists each story with its summary. `None`
+/// for any other address.
+pub fn author_page(input: &str) -> Option<String> {
+    let url = Url::parse(input.trim()).ok()?;
+    let host = url.host_str()?;
+    let mut parts = url.path_segments()?;
+    let id = (parts.next()? == "u").then(|| parts.next())??;
+    let plain = url.scheme() == "https" && url.port().is_none() && url.username().is_empty();
+    if !(plain && ffnet_host(host) && is_digits(id)) {
+        return None;
+    }
+    let host = if host.starts_with("m.") { "m" } else { "www" };
+    Some(format!("https://{host}.fanfiction.net/u/{id}/"))
+}
+
 fn is_digits(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_DIGITS && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -184,6 +199,23 @@ mod tests {
             Err(NOT_A_FIC_LINK),
             "{input} should be rejected"
         );
+    }
+
+    #[test]
+    fn author_pages_are_only_ffnet_ones_in_plain_form() {
+        assert_eq!(
+            author_page("https://m.fanfiction.net/u/77/A-Name?a=b").as_deref(),
+            Some("https://m.fanfiction.net/u/77/")
+        );
+        for bad in [
+            "https://www.fanfiction.net/s/77/1/",
+            "https://www.fanfiction.net/u/x/",
+            "https://evilfanfiction.net/u/77/",
+            "http://www.fanfiction.net/u/77/",
+            "https://a@www.fanfiction.net/u/77/",
+        ] {
+            assert_eq!(author_page(bad), None, "{bad}");
+        }
     }
 
     #[test]

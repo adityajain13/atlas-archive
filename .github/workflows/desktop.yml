@@ -95,4 +95,6 @@ jobs:
         shell: bash
         run: |
           pip install --quiet selenium pillow psutil
-          python tests/windows/run.py apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe fanfiction-archive-firefox.zip
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout test.key -out test.crt -subj "/CN=Made up sites" \
+            -addext "subjectAltName=DNS:archiveofourown.org,DNS:fanfiction.net,DNS:www.fanfiction.net,DNS:m.fanfiction.net"
+          python tests/windows/run.py apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe fanfiction-archive-firefox.zip test.crt test.key

@@ -1,10 +1,10 @@
 """Installs the app on Windows, starts it, and drives the Firefox extension on made-up pages.
 
-Usage: python run.py <setup.exe> <extension.zip>
+Usage: python run.py <setup.exe> <extension.zip> <certificate> <its key>
 The two sites are never reached: Firefox goes through a small proxy here, and the hosts file
-points the app's own window at this machine.
+points the app's own window at a small copy of made-up pages on this machine.
 """
-import base64, ctypes, http.server, io, os, sqlite3, subprocess, sys, threading, time, traceback
+import base64, ctypes, http.server, io, os, sqlite3, ssl, subprocess, sys, threading, time, traceback
 from ctypes import wintypes
 
 import psutil
@@ -12,7 +12,7 @@ from PIL import ImageGrab
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 
-setup, xpi = map(os.path.abspath, sys.argv[1:3])
+setup, xpi, crt, key = map(os.path.abspath, sys.argv[1:5])
 DATA = os.path.join(os.environ["APPDATA"], "ca.adityajain.atlasarchive")
 EXE = os.path.join(os.environ["LOCALAPPDATA"], "Fanfiction Archive", "atlas-archive.exe")
 ID = "fanfiction-archive@adityajain.ca"
@@ -28,8 +28,55 @@ def blurb(n, title):
 PAGES = {
     "archiveofourown.org/works/900001/chapters/5": '<ul class="work navigation actions"><li><a href="#">Entire Work</a></li></ul><h2 class="title heading">Quay Ledger</h2><p>Made up.</p>',
     "archiveofourown.org/tags/x/works": f'<ol class="work index group">{blurb(900001, "Quay Ledger")}{blurb(900002, "Lamp Count")}{blurb(900003, "Tide Tables")}</ol>',
-    "www.fanfiction.net/s/800001/2/Salt": '<div id="profile_top"><b class="xcontrast_txt">What the Salt Kept</b></div>',
+    "www.fanfiction.net/s/5550001/2/Salt": '<div id="profile_top"><b class="xcontrast_txt">What the Salt Kept</b></div>',
 }
+
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "archive-fetch", "tests", "fixtures")
+
+
+def fixture(name):
+    with open(os.path.join(FIXTURES, name), encoding="utf-8") as f:
+        return f.read()
+
+
+# What the app's own window sees. The phone page has no summary, so the author's page is opened for it.
+SITES = {
+    "/works/900003": lambda: fixture("ao3_multi_facts.html") + fixture("ao3_multi_work.html"),
+    "/s/5550001/1/": lambda: fixture("ffnet_ch1.html"),
+    "/s/5550001/2/": lambda: fixture("ffnet_ch2.html"),
+    "/s/5550077/1/": lambda: '<div id="content"><div align="center"><b>Harbour Count</b> by <a href="/u/77/ila">ila</a></div><a href="/book/">Books</a> » <a href="/book/Quay/">Quay</a> Rated: T, English, Words: 1k+, Published: <span>1/2/2026</span><hr>Chapter 1: One<br></div><div id="storycontent">' + "".join(f"<p>Mara counted boat {i} and wrote it down in the long book.</p>" for i in range(30)) + "</div>",
+    "/u/77/": lambda: '<div class="bs"><a href="/s/5550077/1/Harbour-Count">Harbour Count</a> Mara counts boats and nobody asks why.<div class="gray">Quay, T, English</div></div>',
+}
+
+
+class Sites(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        page = SITES.get(self.path.split("?")[0])
+        self.send_response(200 if page else 404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(("<!DOCTYPE html><title>Made up</title><body>" + (page() if page else "Page not found")).encode())
+        print("        page", self.headers.get("Host"), self.path, flush=True)
+
+    def log_message(self, *a):
+        pass
+
+
+def serve_sites(crt, key):
+    subprocess.run(["certutil", "-addstore", "root", crt], check=True, capture_output=True)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(crt, key)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 443), Sites)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+def in_library(number):
+    con = sqlite3.connect(os.path.join(DATA, "library", "library.db"))
+    row = con.execute("SELECT title, summary, chapters FROM fics WHERE site_number = ?", (number,)).fetchone()
+    con.close()
+    return row
 
 
 class Proxy(http.server.BaseHTTPRequestHandler):
@@ -107,6 +154,7 @@ def main():
         for h in ("archiveofourown.org", "www.archiveofourown.org", "fanfiction.net", "www.fanfiction.net", "m.fanfiction.net"):
             f.write(f"\n127.0.0.1 {h}")
 
+    serve_sites(crt, key)
     subprocess.run([setup, "/S"], check=True, timeout=300)
     check("the setup installs the app", bool(until(lambda: os.path.exists(EXE), 60)), EXE)
     subprocess.Popen([EXE])
@@ -125,9 +173,13 @@ def main():
     # The same start the extension makes, without Firefox
     os.makedirs(os.path.join(DATA, "links"), exist_ok=True)
     with open(os.path.join(DATA, "links", "0.txt"), "w") as f:
-        f.write(f"{AO3}/works/900009")
+        f.write(f"{FF}/s/5550077/1/")
     subprocess.Popen([EXE, "--hidden", "--links"])
     check("a hidden start takes a waiting link", bool(until(lambda: waiting() == [], 40)), waiting())
+    got = until(lambda: in_library("5550077"), 60)
+    check("a fic from FF.net's phone page is added", bool(got) and got[0] == "Harbour Count", got)
+    got = until(lambda: (in_library("5550077") or (0, None))[1], 60)
+    check("its summary comes from the author's page", got == "Mara counts boats and nobody asks why.", got)
     check("a hidden start keeps running, unseen", len(running()) == 1 and not on_screen(), (running(), on_screen()))
     stop()
 
@@ -160,6 +212,8 @@ def main():
     check("the app starts by itself", bool(until(running)), running())
     check("the app takes the link", bool(until(lambda: waiting() == [], 40)), waiting())
     time.sleep(3)
+    got = until(lambda: in_library("900003"), 60)
+    check("the AO3 fic is added", bool(got) and got[2] == 2, got)
     check("the app stays out of sight", len(running()) == 1 and not on_screen(), (running(), on_screen()))
 
     ff.get(f"{AO3}/works/900001/chapters/5")
@@ -172,7 +226,7 @@ def main():
     ff.get(f"{AO3}/works/900001/chapters/5")
     until(lambda: buttons() == ["Archive"])
     ff.switch_to.new_window("tab")
-    ff.get(f"{FF}/s/800001/2/Salt")
+    ff.get(f"{FF}/s/5550001/2/Salt")
     check("an FF.net page has a button", bool(until(lambda: buttons() == ["Archive"])), buttons())
     with ff.context("chrome"):
         ff.execute_script(f"const e = WebExtensionPolicy.getByID('{ID}').extension; e.emit('webext-menu-menuitem-click', {{menuItemId: 'tabs', modifiers: [], editable: false}}, null);")
@@ -181,6 +235,9 @@ def main():
     check("send every open fic: the other tab", bool(until(lambda: buttons() == ["Sent"])), buttons())
     check("the app took them all", bool(until(lambda: waiting() == [], 40)), waiting())
 
+    got = until(lambda: in_library("5550001"), 90)
+    check("the FF.net fic is added with every chapter", bool(got) and got[2] == 2, got)
+    check("coming back marks it", bool(until(lambda: (ff.switch_to.window(ff.window_handles[1]), ff.refresh(), time.sleep(2), buttons() == ["In library"])[3], 30)), buttons())
     ff.quit()
     time.sleep(4)
     check("the app goes on after Firefox closes", len(running()) == 1, running())

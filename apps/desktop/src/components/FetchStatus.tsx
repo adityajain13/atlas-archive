@@ -14,7 +14,16 @@ export function FetchStatus() {
       </button>
     );
   }
-  if (summary.running === 0) return null;
+  if (summary.running === 0) {
+    // Fics sent from the browser have no sheet open to say that one did not work.
+    const failed = rows.filter((r) => r.state.status === 'failed').length;
+    if (failed === 0) return null;
+    return (
+      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-warnLight hover:underline lg:text-base">
+        {formatNumber(failed)} not added
+      </button>
+    );
+  }
   const at = Math.min(summary.finished + 1, rows.length);
   return (
     <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">

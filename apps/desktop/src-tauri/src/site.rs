@@ -60,12 +60,19 @@ pub fn allowed_navigation(url: &Url) -> bool {
 }
 
 /// Opens a fic's page in the site window. The first call creates the window, hidden; later calls
-/// navigate it. Only a fic link on AO3 or FF.net is accepted, and the page opened is the canonical one.
+/// navigate it. Only a fic on AO3 or FF.net, or an FF.net author, is accepted, and the page opened is
+/// the canonical one. Async, because on Windows making a window inside a plain command locks the app.
 #[cfg(desktop)]
 #[tauri::command]
-pub fn site_open(app: AppHandle, url: String) -> Result<(), String> {
-    let link = archive_fetch::parse_link(&url).map_err(String::from)?;
-    let target = Url::parse(&link.page_url(link.chapter)).map_err(|e| e.to_string())?;
+pub async fn site_open(app: AppHandle, url: String) -> Result<(), String> {
+    let page = match archive_fetch::author_page(&url) {
+        Some(page) => page,
+        None => {
+            let link = archive_fetch::parse_link(&url).map_err(String::from)?;
+            link.page_url(link.chapter)
+        }
+    };
+    let target = Url::parse(&page).map_err(|e| e.to_string())?;
     if let Some(window) = app.get_webview_window(SITE_LABEL) {
         return window
             .navigate(target)
@@ -126,7 +133,7 @@ pub async fn site_read(app: AppHandle) -> Result<String, String> {
 /// Shows and focuses the site window, or hides it.
 #[cfg(desktop)]
 #[tauri::command]
-pub fn site_show(app: AppHandle, show: bool) -> Result<(), String> {
+pub async fn site_show(app: AppHandle, show: bool) -> Result<(), String> {
     let window = app
         .get_webview_window(SITE_LABEL)
         .ok_or_else(|| WINDOW_GONE.to_string())?;
@@ -146,7 +153,7 @@ pub fn site_show(app: AppHandle, show: bool) -> Result<(), String> {
 /// Closes the site window when it is open.
 #[cfg(desktop)]
 #[tauri::command]
-pub fn site_close(app: AppHandle) -> Result<(), String> {
+pub async fn site_close(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(SITE_LABEL) {
         window
             .close()
@@ -158,7 +165,7 @@ pub fn site_close(app: AppHandle) -> Result<(), String> {
 /// The phone has no site window. These answer with a plain sentence.
 #[cfg(not(desktop))]
 #[tauri::command]
-pub fn site_open(url: String) -> Result<(), String> {
+pub async fn site_open(url: String) -> Result<(), String> {
     let _ = url;
     Err(NOT_ON_PHONE.into())
 }
@@ -171,14 +178,14 @@ pub async fn site_read() -> Result<String, String> {
 
 #[cfg(not(desktop))]
 #[tauri::command]
-pub fn site_show(show: bool) -> Result<(), String> {
+pub async fn site_show(show: bool) -> Result<(), String> {
     let _ = show;
     Err(NOT_ON_PHONE.into())
 }
 
 #[cfg(not(desktop))]
 #[tauri::command]
-pub fn site_close() -> Result<(), String> {
+pub async fn site_close() -> Result<(), String> {
     Err(NOT_ON_PHONE.into())
 }
 
