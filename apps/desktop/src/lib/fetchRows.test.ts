@@ -28,7 +28,7 @@ describe('fetch rows', () => {
   });
 
   it('AO3 has no chapters to count', () => {
-    expect(statusText(rowWith({ status: 'working', done: 0, total: null, title: null }), REAL_PACE)).toBe('Getting the fic');
+    expect(statusText(rowWith({ status: 'working', done: 0, total: null, title: null }), REAL_PACE)).toBe('Loading the page');
   });
 
   it('time left rounds to the nearest minute, and says less than a minute at the end', () => {

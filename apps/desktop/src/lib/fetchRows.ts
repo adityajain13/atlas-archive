@@ -63,14 +63,14 @@ export function statusText(row: FetchRow, pace: Pace): string {
     case 'waiting':
       return 'Waiting';
     case 'working': {
-      if (s.total === null) return 'Getting the fic';
+      if (s.total === null || s.total === 1 || row.site === 'ao3') return 'Loading the page';
       const chapter = Math.min(s.done + 1, s.total);
       const left = secondsLeft(s, pace);
       const tail = left === null ? '' : `, ${timeLeftText(left)}`;
       return `Chapter ${formatNumber(chapter)} of ${formatNumber(s.total)}${tail}`;
     }
     case 'needs_you':
-      return 'Needs you. Finish what the site asks in its window.';
+      return 'Needs you. Finish what the site asks on its page.';
     case 'adding':
       return 'Adding to your library';
     case 'added':

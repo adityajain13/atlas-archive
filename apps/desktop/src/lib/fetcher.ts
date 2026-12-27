@@ -110,7 +110,7 @@ interface LoadedPage {
 async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: FetchDeps): Promise<LoadedPage | FicEnd> {
   const { pace } = deps;
   const failLimit = deps.readFailLimit ?? 3;
-  await deps.site.open(url, job.title ?? job.key);
+  await deps.site.open(url, job.title ?? (job.site === 'ao3' ? 'AO3' : 'FF.net'));
   let last = Date.now();
   let waited = 0;
   let needed = 0;
