@@ -219,6 +219,9 @@ impl Library {
             chapter_words: prepared.chapter_words.clone(),
             typos: typo.fixes.clone(),
             chapter_labels: typo.labels.clone(),
+            chapter_paths: archive_core::epub::Epub::open(&prepared.clean)
+                .map(|b| b.chapters.into_iter().map(|c| c.path).collect())
+                .unwrap_or_default(),
             edit_places: typo.edit_places.clone(),
         };
         let json = serde_json::to_string(&stored)?;

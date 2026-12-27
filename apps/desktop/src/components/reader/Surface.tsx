@@ -13,6 +13,8 @@ import { createHold, type Hold } from '../../lib/reader/hold';
 
 // The reading line is this far below the top of the screen in scroll mode.
 const READ_LINE = 16;
+// How long a turned page takes to slide in.
+const SLIDE_MS = 260;
 // The top and bottom room of a page.
 const PAGE_PAD_Y = 16;
 // Chapter text kept in memory at most.
@@ -88,6 +90,13 @@ function keepWindow(r: { from: number; to: number }, c: number, n: number): { fr
   const from = Math.max(Math.min(r.from, c - 1), c - 3, 0);
   const to = Math.min(Math.max(r.to, c + 1), c + 3, n - 1);
   return from === r.from && to === r.to ? r : { from, to };
+}
+
+// Where a saved place is on the screen: the letter itself. An empty range at a line break is measured at the end of the
+// line before, which can be on the page before.
+function placeRect(block: HTMLElement, char: number): DOMRect {
+  const rects = rangeInBlock(block, char, 1)?.getClientRects();
+  return rects?.[rects.length - 1] ?? block.getBoundingClientRect();
 }
 
 // How much of a chapter has gone by, 0 to 1: 0 with its first line in view at the top, and 1 as soon as its
@@ -320,7 +329,14 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     (user: boolean, restore: boolean) => {
       const s = snapshot();
       if (!s) return;
-      lastSpot.current = s.spot;
+      // A new layout starts the page a little before the place it was put back to. That place stays the one to go back to,
+      // or every change of size (the keyboard, a turned phone) would slip a page towards the start.
+      const kept = lastSpot.current;
+      const onPage =
+        !user && pages && kept && kept.chapter === s.first.chapter && kept.chapter === s.last.chapter &&
+        (kept.block > s.first.block || (kept.block === s.first.block && kept.char >= s.first.char)) &&
+        kept.block <= s.last.block;
+      if (!onPage) lastSpot.current = s.spot;
       const at = pageAtRef.current;
       const page = pages ? { view: at.view < 0 ? Math.max(0, views - 1) : at.view, views } : null;
       onMoveRef.current({ place: { spot: s.spot, atEnd: s.atEnd }, fraction: s.fraction, first: s.first, last: s.last, user, restore, page });
@@ -414,11 +430,16 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
           const top = box.top + safeRef.current;
           ignoreScrollUntil.current = Date.now() + 150;
           sc.scrollTop += b.top - top + want.fraction * Math.max(0, b.height - (box.bottom - top));
+        } else if (section && want.block === 0 && want.char === 0) {
+          // The start of a chapter is its title, which is not a block of the text.
+          const box = sc.getBoundingClientRect();
+          ignoreScrollUntil.current = Date.now() + 150;
+          if (c === 0) sc.scrollTop = 0;
+          else sc.scrollTop += section.getBoundingClientRect().top - (box.top + safeRef.current + 12);
         } else if (section) {
           const block = findBlock(sc, c, want.block) ?? blocksIn(section).slice(-1)[0] ?? null;
           if (block) {
-            const rr = rangeInBlock(block, want.char);
-            const rect = (rr && rr.getClientRects()[0]) || block.getBoundingClientRect();
+            const rect = placeRect(block, want.char);
             const target = rect.top;
             ignoreScrollUntil.current = Date.now() + 150;
             sc.scrollTop += target - (sc.getBoundingClientRect().top + safeRef.current + READ_LINE);
@@ -450,8 +471,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     if (want && want.chapter === pageAt.chapter) {
       const block = findBlock(col, want.chapter, want.block) ?? blocksIn(col).slice(-1)[0] ?? null;
       if (block) {
-        const rr = rangeInBlock(block, want.char);
-        const rect = (rr && rr.getClientRects()[0]) || block.getBoundingClientRect();
+        const rect = placeRect(block, want.char);
         const relX = rect.left - col.getBoundingClientRect().left;
         const column = Math.max(0, Math.floor((relX - g.pad + 0.5) / g.layout.step));
         pendingRestore.current = null;
@@ -480,9 +500,19 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       emit(asked, true);
       return;
     }
-    const user = userTurn.current;
-    userTurn.current = false;
-    emit(user, false);
+    // While a turned page slides, what is on the screen is still the page before it. The place is taken when it has come
+    // to rest. A next turn before that starts the wait again, and is the person's as well.
+    const report = () => {
+      const user = userTurn.current;
+      userTurn.current = false;
+      emit(user, false);
+    };
+    if (!animate) {
+      report();
+      return;
+    }
+    const wait = window.setTimeout(report, SLIDE_MS + 30);
+    return () => window.clearTimeout(wait);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages, pageAt, views, html[pageAt.chapter], geoKey, settingsKey]);
 
@@ -877,7 +907,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
               columnWidth: geo.layout.column,
               columnGap: geo.layout.gap,
               transform: `translate3d(${translate}px, 0, 0)`,
-              transition: animate ? 'transform 260ms ease-out' : 'none',
+              transition: animate ? `transform ${SLIDE_MS}ms ease-out` : 'none',
               willChange: 'transform',
             }}
           >

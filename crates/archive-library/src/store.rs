@@ -21,6 +21,10 @@ pub struct StoredReport {
     /// The label of each chapter of the clean copy, by its spine index.
     #[serde(default)]
     pub chapter_labels: Vec<String>,
+    /// The files of the chapters that typo fixes and edits count, in order. The finished copy
+    /// has a cover page too, so its own numbering is another one.
+    #[serde(default)]
+    pub chapter_paths: Vec<String>,
     /// How many places each live edit changed, by edit id.
     #[serde(default)]
     pub edit_places: BTreeMap<String, usize>,

@@ -524,6 +524,12 @@ impl Library {
             });
         }
         // Where the sentence is, counted the way the clean copy counts it.
+        let paths = {
+            let conn = self.conn();
+            store::report(&conn, fic_id)?
+                .map(|s| s.chapter_paths)
+                .unwrap_or_default()
+        };
         let (spine, nth) = self.with_book(fic_id, |book| {
             if chapter < 0 || chapter as usize >= book.chapter_count() {
                 return Err(Error::Invalid("That place is not in this book.".into()));
@@ -540,7 +546,7 @@ impl Library {
                 &sentence_old,
             )
             .ok_or_else(|| Error::Invalid("That line has changed. Open it again.".into()))?;
-            Ok((book.spine_index(c), nth))
+            Ok((book.spine_index(c, &paths), nth))
         })?;
 
         let (target, undo, removed_now) = {

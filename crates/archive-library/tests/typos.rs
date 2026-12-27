@@ -232,3 +232,38 @@ fn a_reader_edit_that_grows_a_line_too_much_is_refused() {
     let long = format!("{} boats", "very ".repeat(120));
     assert!(lib.edit_save(id, 0, 1, 14, found.sentence, long).is_err());
 }
+
+/// The same line in every chapter, one of them inside a longer paragraph: only the line that
+/// was held changes. The first chapter is the one after the cover page.
+#[test]
+fn a_line_that_is_in_many_places_changes_only_where_it_was_held() {
+    let (dir, lib) = library("same-line");
+    let line = "Mara said nothing.";
+    let chapters = (1..=4)
+        .map(|n| {
+            chapter(
+                &format!("Part {n}"),
+                format!("<p>{line}</p><p>Lamp {n} went out. {line} The tide came in.</p>"),
+            )
+        })
+        .collect();
+    let bytes = book("Same Line", "Dev P", "urn:invented:same-line", chapters);
+    let id = fic_id(&import_one(&lib, &write(dir.path(), "same.epub", &bytes)));
+    for held in 0..4 {
+        let place = lib.edit_sentence_at(id, held, 1, 22).unwrap();
+        assert_eq!(place.sentence, line);
+        let new = format!("Mara said nothing {held}.");
+        lib.edit_save(id, held, 1, 22, place.sentence, new).unwrap();
+    }
+    for c in 0..4 {
+        let html = lib.reader_chapter(id, c).unwrap();
+        assert!(
+            html.contains(&format!("went out. Mara said nothing {c}. The tide")),
+            "{html}"
+        );
+        assert!(
+            html.contains(line),
+            "the first line of part {c} stays: {html}"
+        );
+    }
+}

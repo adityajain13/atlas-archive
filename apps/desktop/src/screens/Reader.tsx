@@ -99,6 +99,11 @@ function ReaderFor({ id }: { id: number }) {
   const statusRef = useRef<ReadingStatus | null>(null);
   const knownStamp = useRef(0);
   const movedRef = useRef(false);
+  const firstOpen = useRef(false);
+  const shortTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (shortTimer.current) clearTimeout(shortTimer.current);
+  }, []);
   const surface = useRef<SurfaceHandle>(null);
   const saverRef = useRef<Saver | null>(null);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -139,6 +144,7 @@ function ReaderFor({ id }: { id: number }) {
         setBook(b);
         setBookmarks(sortBookmarks(b.bookmarks));
         knownStamp.current = b.spot_at;
+        firstOpen.current = !b.spot;
         statusRef.current = b.reading_status;
         setOngoing(detail?.fic_status === 'ongoing');
         setState('ready');
@@ -270,15 +276,26 @@ function ReaderFor({ id }: { id: number }) {
       setLast(m);
       const saver = ensureSaver();
       if (m.user) {
+        if (shortTimer.current) clearTimeout(shortTimer.current);
         movedRef.current = true;
         barsTouched.current = true;
       }
-      if (m.restore && !m.user) saver.restored(m.place);
-      else if (m.restore && m.user) {
+      if (m.restore && !m.user) {
+        saver.restored(m.place);
+        // A story that is all on the first screen has nothing to scroll. A few seconds with it is reading it.
+        if (shortTimer.current) clearTimeout(shortTimer.current);
+        if (m.place.atEnd && firstOpen.current) {
+          shortTimer.current = setTimeout(() => {
+            saver.restored(null);
+            saver.moved(m.place);
+          }, 5000);
+        }
+      }
+      if (m.restore && m.user) {
         // A jump the person asked for is new: the place is saved, not taken as the one on screen.
         saver.restored(null);
         saver.moved(m.place);
-      } else if (m.user) saver.moved(m.place);
+      } else if (m.user && !m.restore) saver.moved(m.place);
       const afterJump = Date.now() < jumpUntil.current;
       if (m.user && !m.restore && panelRef.current === null && !afterJump) setBarsOn(false);
     },

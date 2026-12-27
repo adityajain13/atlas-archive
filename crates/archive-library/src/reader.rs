@@ -415,13 +415,10 @@ impl OpenBook {
 
     /// The index of reader chapter `c` among the clean copy's chapters, in spine order.
     /// Typo fixes and edits count chapters this way.
-    pub(crate) fn spine_index(&self, c: usize) -> usize {
+    /// `paths` are that copy's own chapters: this file has a cover page before them.
+    pub(crate) fn spine_index(&self, c: usize, paths: &[String]) -> usize {
         let path = &self.chapters[c].path;
-        self.epub
-            .chapters
-            .iter()
-            .position(|ch| &ch.path == path)
-            .unwrap_or(c)
+        paths.iter().position(|p| p == path).unwrap_or(c)
     }
 
     /// The block texts of reader chapter `c`, numbered as the reader numbers them.
