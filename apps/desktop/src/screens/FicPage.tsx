@@ -7,7 +7,7 @@ import { Cover } from '../components/Cover';
 import { Dialog } from '../components/Dialog';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
-import { btnDangerText, btnLinkText, btnPrimary, btnSecondary, chipCls, fieldCls, selectCls } from '../components/ui';
+import { btnDangerText, btnGuess, btnLinkText, btnPrimary, btnSecondary, chipCls, fieldCls, selectCls } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { exportFileName } from '../lib/fileName';
 import { formatNumber, plural, sentences } from '../lib/format';
@@ -80,6 +80,7 @@ export function FicPage() {
   };
 
   const progress = detail?.progress ?? null;
+  const toReview = detail && !detail.removed ? detail.review_count + detail.typos_unsure : 0;
   const chapterTotal = detail?.chapters ?? 0;
   const removedNow = detail?.removed ?? false;
   useEffect(() => {
@@ -274,6 +275,12 @@ export function FicPage() {
                   )}
                   {resume && <span className="text-sm text-muted">{resume}</span>}
                 </span>
+              )}
+              {toReview > 0 && (
+                // One way in for the whole fic: the notes first, and the typos when no note is left.
+                <Link to={`/review?fic=${id}${detail.review_count > 0 ? '' : '&tab=typos'}`} className={btnGuess}>
+                  Review {plural(toReview, 'part', 'parts')}
+                </Link>
               )}
               <button type="button" disabled={busy} onClick={() => void open()} className={btnSecondary}>
                 Open in another app

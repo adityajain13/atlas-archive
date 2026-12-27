@@ -54,14 +54,31 @@ export function FixSheet({ ficId, spot, wide, onClose, onChanged, onDone }: Prop
   }, [ficId, spot.chapter, spot.block, spot.char]);
 
   // Once the text is in the field, the held word is selected and the field has the focus.
-  useEffect(() => {
+  const pickWord = useRef(() => {});
+  pickWord.current = () => {
     const el = areaRef.current;
-    if (!el || !read || selected.current) return;
-    selected.current = true;
+    if (!el || !read) return;
     const r = wordRange(read.sentence, read.word_start, read.word);
     el.focus();
     el.setSelectionRange(r.start, r.end);
+  };
+  useEffect(() => {
+    if (!areaRef.current || !read || selected.current) return;
+    selected.current = true;
+    pickWord.current();
   }, [read]);
+
+  // On a phone the sheet opens while the finger is still down on the story. Lifting it would count as a click there and
+  // take the cursor out of the field, so that one lift does nothing but put the cursor back. It also brings the keyboard.
+  useEffect(() => {
+    const lift = (e: TouchEvent) => {
+      if ((e.target as Element | null)?.closest('[role="dialog"]')) return;
+      if (e.cancelable) e.preventDefault();
+      pickWord.current();
+    };
+    window.addEventListener('touchend', lift, { capture: true, passive: false, once: true });
+    return () => window.removeEventListener('touchend', lift, { capture: true });
+  }, []);
 
   useEffect(() => {
     if (offer) offerRef.current?.focus();

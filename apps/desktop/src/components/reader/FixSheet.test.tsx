@@ -42,6 +42,18 @@ describe('Fix this line', () => {
     expect(field().selectionEnd).toBe(16 + 'lanternto'.length);
   });
 
+  it('lifting the finger that held the word keeps the cursor in the field', async () => {
+    stubReader();
+    renderSheet();
+    await waitFor(() => expect(field().selectionStart).toBe(16));
+    field().blur();
+    expect(fireEvent.touchEnd(document.body), 'the lift is not a click on the story').toBe(false);
+    expect(document.activeElement).toBe(field());
+    expect(field().selectionEnd).toBe(16 + 'lanternto'.length);
+    // Only that one lift.
+    expect(fireEvent.touchEnd(document.body)).toBe(true);
+  });
+
   it('Save is off until the text has changed', async () => {
     stubReader();
     renderSheet();
