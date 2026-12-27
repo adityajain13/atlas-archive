@@ -5,8 +5,8 @@ import { errorText } from '../lib/errors';
 import { fetchFic, fetchSummary, GONE, TOO_LONG, type FetchDeps, type FicEnd } from '../lib/fetcher';
 import { gapAfterCheck, runCheck, type CheckDeps, type CheckRun } from '../lib/checks';
 import { doneText, fetchNotice } from '../lib/fetchNotice';
-import { isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
-import { afterFailure, nextJob, REST_MS } from '../lib/queue';
+import { isAside, isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
+import { afterFailure, nextJob, REST_MS, resting } from '../lib/queue';
 import { isAndroid } from '../lib/platform';
 import { useImport } from './ImportContext';
 
@@ -28,6 +28,8 @@ interface FetchState {
   cancelAll: () => void;
   retry: (key: string) => void;
   checkForNewer: (key: string) => void;
+  // The person is here to do the site's check for a fic that was set aside: it goes first, and the page comes up.
+  doCheck: (key: string) => void;
   // Resolves when the choice is saved; throws a plain sentence when it is not.
   decideNewer: (key: string, which: 'new' | 'mine') => Promise<void>;
   clearFinished: () => void;
@@ -77,6 +79,11 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const nextCheckAt = useRef(0);
   const restUntil = useRef<Partial<Record<'ao3' | 'ffnet', number>>>({});
   const polling = useRef(false);
+  // The wanted list was asked and has no fic without a row, for the sites that are not resting.
+  const wantedDry = useRef(false);
+  // Fics in a row, per site, that met its human check.
+  const checksMet = useRef<Partial<Record<'ao3' | 'ffnet', number>>>({});
+  const [more, setMore] = useState(false);
   const [pdfsUsed, setPdfsUsed] = useState(0);
   const pace = fetchPace();
 
@@ -148,21 +155,34 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     if (busy.current) return;
     const now = Date.now();
     const waitingRows = rowsRef.current.filter((r) => r.state.status === 'waiting');
+    // Nobody waits for an automatic summary, so it does not disturb a site that rests.
+    const canLook = (j: SummaryJob) => j.asked || !resting(restUntil.current, 'ffnet', now);
+    const summariesReady = summaries.current.filter(canLook).length;
     const decision = nextJob({
-      rowSites: waitingRows.map((r) => r.site),
-      summaries: summaries.current.length,
+      rows: waitingRows.map((r) => ({ site: r.site, aside: isAside(r) })),
+      moreWanted: !wantedDry.current,
+      summaries: summariesReady,
+      summariesResting: summaries.current.length - summariesReady,
       checks: checks.current.map((c) => ({ site: c.due.site, manual: c.manual, ficId: c.due.fic_id })),
       now,
       nextCheckAt: nextCheckAt.current,
       hidden: isAndroid() && document.visibilityState === 'hidden',
       restUntil: restUntil.current,
     });
+    if (decision.kind === 'ask') {
+      refreshWantedRef.current();
+      return;
+    }
     if (decision.kind === 'wait') {
-      window.setTimeout(() => pumpRef.current(), Math.max(decision.ms, 50));
+      window.setTimeout(() => {
+        // A site that was passed over may be back.
+        wantedDry.current = false;
+        pumpRef.current();
+      }, Math.max(decision.ms, 50));
       return;
     }
     const next = decision.kind === 'row' ? rowsRef.current.find((r) => r.key === waitingRows[decision.index]?.key) : undefined;
-    const job = decision.kind === 'summary' ? summaries.current.shift() : undefined;
+    const job = decision.kind === 'summary' ? summaries.current.splice(summaries.current.findIndex(canLook), 1)[0] : undefined;
     if (job) {
       busy.current = true;
       const abort = new AbortController();
@@ -219,7 +239,6 @@ export function FetchProvider({ children }: { children: ReactNode }) {
           });
         return;
       }
-      refreshWantedRef.current();
       void api.site.close().catch(() => {});
       return;
     }
@@ -247,15 +266,23 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       if (end.end === 'finished') {
         patch(key, (r) => ({ ...r, state: { status: 'adding' } }));
         triesRef.current.clear();
+        checksMet.current[next.site] = 0;
         void start([end.path], (outcomes) => onOutcome(key, outcomes));
       } else if (end.end === 'failed') {
         const tries = (triesRef.current.get(key) ?? 0) + 1;
         triesRef.current.set(key, tries);
         const gone = end.reason === GONE;
-        const again = afterFailure({ gone, blocked: end.blocked, needed: end.needed === true, timedOut: end.reason === TOO_LONG }, tries);
+        const needed = end.needed === true;
+        const met = needed ? (checksMet.current[next.site] ?? 0) + 1 : 0;
+        if (needed) checksMet.current[next.site] = met;
+        const again = afterFailure({ gone, blocked: end.blocked, needed, timedOut: end.reason === TOO_LONG }, tries, met);
         if (again) {
           restUntil.current[next.site] = Date.now() + again.rest;
-          patch(key, (r) => ({ ...r, state: { status: 'waiting', why: again.why } }));
+          // Behind all the others. The person has had their chance at it, so it no longer comes to the front by itself.
+          write([
+            ...rowsRef.current.filter((r) => r.key !== key),
+            ...rowsRef.current.filter((r) => r.key === key).map((r): FetchRow => ({ ...r, mine: false, state: { status: 'waiting', why: again.why, check: again.check } })),
+          ]);
           return;
         }
         patch(key, (r) => ({ ...r, state: { status: 'failed', reason: end.reason } }));
@@ -287,22 +314,37 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const pumpRef = useRef(pump);
   pumpRef.current = pump;
 
-  // Asks for the next wanted fic when nothing is waiting, and gives it a row. The Rust half keeps the order.
+  // Asks for the next wanted fic when no other is ready, and gives it a row. The Rust half keeps the order.
   const refreshWanted = useCallback(() => {
-    if (polling.current) return;
-    if (rowsRef.current.some((r) => r.state.status === 'waiting' || r.state.status === 'working')) return;
+    if (polling.current || busy.current) return;
+    const now = Date.now();
+    if (rowsRef.current.some((r) => r.state.status === 'waiting' && !isAside(r) && !resting(restUntil.current, r.site, now))) return;
     polling.current = true;
     void api
-      .wantedNext()
-      .then((w) => {
-        if (!w || !w.url || (w.site !== 'ao3' && w.site !== 'ffnet')) return;
-        if (rowsRef.current.some((r) => r.key === w.key)) return;
+      .wantedNext(
+        rowsRef.current.map((r) => r.key),
+        (['ao3', 'ffnet'] as const).filter((s) => resting(restUntil.current, s, now)),
+      )
+      .then(async (w) => {
+        const usable = w && w.url && (w.site === 'ao3' || w.site === 'ffnet') && !rowsRef.current.some((r) => r.key === w.key);
+        if (!usable) {
+          wantedDry.current = true;
+          // What is left behind a rest still counts as part of the batch.
+          const have = new Set(rowsRef.current.map((r) => r.key));
+          const list = await api.wantedList();
+          setMore(list.some((x) => x.state === 'waiting' && !have.has(x.key)));
+          return;
+        }
+        if (!w.url || (w.site !== 'ao3' && w.site !== 'ffnet')) return;
+        setMore(true);
         write([...rowsRef.current, { key: w.key, site: w.site, url: w.url, decided: null, state: { status: 'waiting' } }]);
-        pumpRef.current();
       })
-      .catch(() => {})
+      .catch(() => {
+        wantedDry.current = true;
+      })
       .finally(() => {
         polling.current = false;
+        pumpRef.current();
       });
   }, [write]);
   const refreshWantedRef = useRef(refreshWanted);
@@ -357,6 +399,19 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       pumpRef.current();
     },
     [patch],
+  );
+
+  const doCheck = useCallback(
+    (key: string) => {
+      const row = rowsRef.current.find((r) => r.key === key);
+      if (!row || row.state.status !== 'waiting') return;
+      delete restUntil.current[row.site];
+      checksMet.current[row.site] = 0;
+      wantedDry.current = false;
+      write([{ ...row, mine: true, state: { status: 'waiting' } }, ...rowsRef.current.filter((r) => r.key !== key)]);
+      pumpRef.current();
+    },
+    [write],
   );
 
   const decideNewer = useCallback(
@@ -452,7 +507,10 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     let disposed = false;
     void api.onChecksTick(() => void scheduleDueRef.current()).then((u) => (disposed ? u() : (offTick = u)));
     void api.onSyncChanged(() => void scheduleDueRef.current()).then((u) => (disposed ? u() : (offSync = u)));
-    void api.onWantedChanged(() => refreshWantedRef.current()).then((u) => (disposed ? u() : (offWanted = u)));
+    void api.onWantedChanged(() => {
+      wantedDry.current = false;
+      refreshWantedRef.current();
+    }).then((u) => (disposed ? u() : (offWanted = u)));
     refreshWantedRef.current();
     return () => {
       disposed = true;
@@ -487,7 +545,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const working = useRef(false);
   useEffect(() => {
     if (!isAndroid()) return;
-    const notice = fetchNotice(rows, summarise(rows));
+    const notice = fetchNotice(rows, summarise(rows), more);
     if (notice) {
       working.current = true;
       window.AtlasAndroid?.workUpdate?.(notice.title, notice.text, notice.needsYou);
@@ -495,7 +553,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       working.current = false;
       window.AtlasAndroid?.workEnd?.(doneText(rows));
     }
-  }, [rows]);
+  }, [rows, more]);
 
   useEffect(() => {
     const onCancelAll = () => cancelAll();
@@ -526,6 +584,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       cancelAll,
       retry,
       checkForNewer,
+      doCheck,
       decideNewer,
       clearFinished,
       showSite,
@@ -536,7 +595,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       retryWanted,
       forget,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

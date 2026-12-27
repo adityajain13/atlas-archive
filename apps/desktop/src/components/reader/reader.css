@@ -32,6 +32,10 @@
   line-height: 1.3;
   margin: 1.4em 0 0.6em;
 }
+/* A chapter starts at the top, without a gap. */
+.reader-text :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
 .reader-text ul,
 .reader-text ol {
   padding-left: 1.4em;
@@ -71,6 +75,28 @@
 }
 .reader-text .center {
   text-align: center;
+}
+.reader-text .right {
+  text-align: right;
+}
+/* What a site marks by style and not by tag. */
+.reader-text .i {
+  font-style: italic;
+}
+.reader-text :is(b, strong, .b) {
+  font-weight: 700;
+}
+.reader-text .u {
+  text-decoration: underline;
+}
+.reader-text .s {
+  text-decoration: line-through;
+}
+.reader-text .u.s {
+  text-decoration: underline line-through;
+}
+.reader-text :is(u, ins, .u) {
+  text-underline-offset: 0.15em;
 }
 .reader-text img {
   display: block;

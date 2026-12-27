@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Bookmark, FicDetail, FontRow, ReaderBook, ReadingStatus, SearchHit, Spot } from '../api/types';
-import { BottomBar, HitBar, TopBar, TopStrip } from '../components/reader/Chrome';
+import { BottomBar, HitBar, ProgressLine, TopBar, TopStrip } from '../components/reader/Chrome';
 import { ContentsPanel, SearchPanel, SettingsPanel } from '../components/reader/Panels';
 import { Surface, type Hit, type Move, type SurfaceHandle } from '../components/reader/Surface';
 import '../components/reader/reader.css';
@@ -160,7 +160,7 @@ function ReaderFor({ id }: { id: number }) {
     return () => clearTimeout(t);
   }, [surfaceReady]);
 
-  // Fonts the person added. A font that fails to load falls back to Literata with a notice.
+  // Fonts the person added. A font that fails to load falls back to Bitter with a notice.
   useEffect(() => {
     let live = true;
     api
@@ -176,7 +176,7 @@ function ReaderFor({ id }: { id: number }) {
         }
         if (!live) return;
         setFontOk(ok);
-        setFontProblems(bad.map((name) => `${name} could not be loaded. The text uses Literata.`));
+        setFontProblems(bad.map((name) => `${name} could not be loaded. The text uses Bitter.`));
       })
       .catch(() => {});
     return () => {
@@ -190,6 +190,13 @@ function ReaderFor({ id }: { id: number }) {
   }, [settings.theme]);
   useEffect(() => {
     return () => window.AtlasAndroid?.reading?.(false, 'app');
+  }, []);
+  const [safeTop, setSafeTop] = useState(0);
+  useEffect(() => {
+    const read = () => setSafeTop(window.AtlasAndroid?.topInset?.() ?? 0);
+    read();
+    window.addEventListener('atlas-inset', read);
+    return () => window.removeEventListener('atlas-inset', read);
   }, []);
 
   // Saves the place when the page is left or hidden, and asks the sync to run soon on the phone.
@@ -568,6 +575,8 @@ function ReaderFor({ id }: { id: number }) {
 
   const pageText = last?.page ? `Page ${last.page.view + 1} of ${last.page.views} in this chapter` : null;
   const percent = percentOf(share, atEnd);
+  // Pages know exactly how far the chapter is; a scrolled chapter goes by its length.
+  const chapterShare = atEnd ? 1 : last?.page ? (last.page.view + 1) / Math.max(1, last.page.views) : fraction;
   const left = leftText(chapters[cur]?.words ?? 0, fraction);
 
   return (
@@ -579,6 +588,7 @@ function ReaderFor({ id }: { id: number }) {
         settings={settings}
         wide={wide}
         spreadOn={spreadOn}
+        safeTop={safeTop}
         fontFamily={family}
         start={book.spot}
         hit={hit}
@@ -590,6 +600,7 @@ function ReaderFor({ id }: { id: number }) {
 
       {barsOn && (
         <TopBar
+          safeTop={safeTop}
           title={book.title}
           chapter={chapters[cur]?.title ?? ''}
           bookmarked={!!bookmarkHere}
@@ -598,6 +609,12 @@ function ReaderFor({ id }: { id: number }) {
           onBookmark={() => void toggleBookmark()}
           onContents={() => openPanel('contents')}
           onSettings={() => openPanel('settings')}
+        />
+      )}
+      {!barsOn && settings.progress !== 'off' && (
+        <ProgressLine
+          share={settings.progress === 'fic' ? (atEnd ? 1 : share) : chapterShare}
+          label={settings.progress === 'fic' ? 'Progress in this fic' : 'Progress in this chapter'}
         />
       )}
       {barsOn && !hitList && (
@@ -691,7 +708,7 @@ function ReaderFor({ id }: { id: number }) {
           onRemoveFont={(fid) => {
             void api.fontsRemove(fid).then(async () => {
               setFonts(await api.fontsList());
-              if (settingsRef.current.font === `own:${fid}`) change({ font: 'literata' });
+              if (settingsRef.current.font === `own:${fid}`) change({ font: 'bitter' });
             });
           }}
           spreadAvailable={wide}

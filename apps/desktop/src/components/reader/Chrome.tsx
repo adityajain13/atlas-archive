@@ -40,7 +40,8 @@ export const IconText = () => (
 );
 
 export function barStyle(): CSSProperties {
-  return { background: 'var(--r-raised)', color: 'var(--r-text)', borderColor: 'var(--r-muted)' };
+  // The page's own colour, so on a phone the bar and the strip beside the camera are one piece.
+  return { background: 'var(--r-bg)', color: 'var(--r-text)', borderColor: 'var(--r-muted)' };
 }
 
 export function IconButton({
@@ -62,7 +63,7 @@ export function IconButton({
       title={label}
       aria-pressed={pressed}
       className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg font-sans"
-      style={{ color: 'var(--r-text)', background: pressed ? 'var(--r-bg)' : 'transparent' }}
+      style={{ color: 'var(--r-text)', background: pressed ? 'var(--r-raised)' : 'transparent' }}
     >
       {children}
     </button>
@@ -88,8 +89,10 @@ export function TopBar({
   onBookmark,
   onContents,
   onSettings,
+  safeTop = 0,
 }: {
   title: string;
+  safeTop?: number;
   chapter: string;
   bookmarked: boolean;
   onBack: () => void;
@@ -100,7 +103,7 @@ export function TopBar({
 }) {
   const desktop = showsWindowControls();
   return (
-    <header className="reader-bar absolute inset-x-0 top-0 z-20 flex items-stretch gap-2 border-b pl-2 pr-0 py-1 font-sans" style={barStyle()} data-tauri-drag-region={desktop || undefined}>
+    <header className="reader-bar absolute inset-x-0 top-0 z-20 flex items-stretch gap-2 border-b pl-2 pr-0 py-1 font-sans" style={{ ...barStyle(), paddingTop: safeTop ? safeTop + 4 : undefined }} data-tauri-drag-region={desktop || undefined}>
       <div className="flex min-w-0 flex-1 items-center gap-2" data-tauri-drag-region={desktop || undefined}>
       <button type="button" onClick={onBack} aria-label="Back" title="Back" className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm lg:text-base" style={{ color: 'var(--r-text)' }}>
         <IconBack />
@@ -192,6 +195,16 @@ export function BottomBar({
         )}
       </div>
     </footer>
+  );
+}
+
+// With the bars away: a hair of a line along the bottom edge. Only to look at, so touches go through it.
+export function ProgressLine({ share, label }: { share: number; label: string }) {
+  const pct = Math.max(0, Math.min(100, share * 100));
+  return (
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} data-testid="progress-line" className="pointer-events-none absolute inset-x-0 bottom-0 z-10" style={{ height: 2 }}>
+      <div style={{ height: '100%', width: `${pct}%`, background: 'var(--r-link)', opacity: 0.8 }} />
+    </div>
   );
 }
 

@@ -1,35 +1,12 @@
 //! Commands for the wanted list: the fics still to get. The queue itself lives in the
-//! library (archive-library wanted.rs). Rust keeps the sites that answered "blocked" resting
-//! for an hour, and tells the page whenever the list changes.
+//! library (archive-library wanted.rs). The page decides when a site rests; Rust tells it
+//! whenever the list changes.
 
 use crate::{blocking, changed, AppState};
 use archive_library::{Site as LibSite, Wanted};
 use serde::Serialize;
 use serde_json::json;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
-
-/// How long a site that blocked us is passed over.
-const REST: Duration = Duration::from_secs(60 * 60);
-
-fn resting() -> &'static Mutex<HashMap<String, Instant>> {
-    static RESTING: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
-    RESTING.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// The sites that are resting now. Ones whose rest is over are forgotten.
-fn resting_sites() -> Vec<LibSite> {
-    let mut map = resting().lock().unwrap_or_else(|e| e.into_inner());
-    map.retain(|_, until| *until > Instant::now());
-    map.keys().map(|s| LibSite::parse(s)).collect()
-}
-
-fn rest_site(site: &str) {
-    let mut map = resting().lock().unwrap_or_else(|e| e.into_inner());
-    map.insert(site.to_string(), Instant::now() + REST);
-}
 
 fn tell(app: &AppHandle) {
     let _ = app.emit("wanted-changed", json!({}));
@@ -46,13 +23,17 @@ pub async fn wanted_list(state: State<'_, AppState>) -> Result<Vec<Wanted>, Stri
     blocking(move || lib.wanted_list().map_err(|e| e.to_string())).await
 }
 
-/// The next fic to fetch. Sites that are resting are passed over.
+/// The next fic to fetch, passing over sites that rest and fics the page already has.
 #[tauri::command]
-pub async fn wanted_next(state: State<'_, AppState>) -> Result<Option<Wanted>, String> {
+pub async fn wanted_next(
+    state: State<'_, AppState>,
+    skip: Vec<String>,
+    resting: Vec<String>,
+) -> Result<Option<Wanted>, String> {
     let lib = state.lib.clone();
     blocking(move || {
-        let sites = resting_sites();
-        lib.wanted_next(&sites).map_err(|e| e.to_string())
+        let sites: Vec<LibSite> = resting.iter().map(|s| LibSite::parse(s)).collect();
+        lib.wanted_next(&sites, &skip).map_err(|e| e.to_string())
     })
     .await
 }
@@ -70,7 +51,7 @@ pub async fn wanted_done(
 }
 
 /// A fetch failed. `gone` means the site no longer has it; with a PDF kept, the book is
-/// made from the PDF and `used_pdf` holds its id. `blocked` rests the fic's site for an hour.
+/// made from the PDF and `used_pdf` holds its id.
 #[tauri::command]
 pub async fn wanted_failed(
     app: AppHandle,
@@ -78,13 +59,7 @@ pub async fn wanted_failed(
     key: String,
     reason: String,
     gone: bool,
-    blocked: Option<bool>,
 ) -> Result<WantedFailed, String> {
-    if blocked == Some(true) {
-        if let Some(site) = key.split('-').next() {
-            rest_site(site);
-        }
-    }
     let lib = state.lib.clone();
     let used_pdf = blocking(move || {
         lib.wanted_failed(&key, &reason, gone)

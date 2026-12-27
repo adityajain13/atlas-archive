@@ -26,6 +26,9 @@ declare global {
     // Reader (spec-reader.md): keeps the screen on and colours the system bars to the theme. Optional: older shells
     // do not have it.
     reading?(on: boolean, theme: string): void;
+    // While reading, the page also has the strip beside the camera. This is its height in CSS pixels; the event
+    // 'atlas-inset' says that it changed. Optional.
+    topInset?(): number;
     // Font files: the picker answers through take_incoming, the same as pickFiles. Optional.
     pickFonts?(): void;
     // Opens an http or https page in the phone's browser. Returns false when no app takes it. Optional.

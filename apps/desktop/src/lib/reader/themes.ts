@@ -13,7 +13,7 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
-  { id: 'black', name: 'Black', bg: '#000000', text: '#e6e1d6', muted: '#9a958a', link: '#c3d480', raised: '#141414' },
+  { id: 'black', name: 'Black', bg: '#000000', text: '#e7e7ce', muted: '#9a9a86', link: '#c3d480', raised: '#141414' },
   { id: 'grey', name: 'Dark grey', bg: '#1c1e1d', text: '#dedbd2', muted: '#9c9a92', link: '#c3d480', raised: '#262928' },
   { id: 'sepia', name: 'Sepia', bg: '#f3e7cf', text: '#3b2f1e', muted: '#75664d', link: '#5a6b1c', raised: '#f8f0e0' },
   { id: 'white', name: 'White', bg: '#ffffff', text: '#1b1b1b', muted: '#5f5f5f', link: '#4c5c14', raised: '#f2f2f2' },

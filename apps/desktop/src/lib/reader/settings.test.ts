@@ -16,8 +16,8 @@ function memory(initial: Record<string, string> = {}): Storage {
 }
 
 describe('reader settings', () => {
-  it('defaults: scroll, black, Literata, 18 px on a phone and 20 px on a PC', () => {
-    expect(defaultSettings(false)).toMatchObject({ mode: 'scroll', theme: 'black', font: 'literata', size: 18, spacing: 'normal', margins: 'normal', justify: false });
+  it('defaults: scroll, black, Bitter, 18 px on a phone and 20 px on a PC', () => {
+    expect(defaultSettings(false)).toMatchObject({ mode: 'scroll', theme: 'black', font: 'bitter', size: 18, spacing: 'normal', margins: 'normal', justify: false });
     expect(defaultSettings(true).size).toBe(20);
   });
 
@@ -38,7 +38,7 @@ describe('reader settings', () => {
   });
 
   it('a font id that is not safe is not used', () => {
-    expect(cleanSettings({ font: '../../x' }, false).font).toBe('literata');
+    expect(cleanSettings({ font: '../../x' }, false).font).toBe('bitter');
   });
 
   it('a blocked store still gives the defaults and does not throw', () => {
@@ -54,8 +54,8 @@ describe('reader settings', () => {
     expect(() => saveSettings(defaultSettings(false), broken)).not.toThrow();
   });
 
-  it('an own font falls back to Literata until it loads', () => {
-    expect(fontFamily('own:1', null)).toContain('Literata');
+  it('an own font falls back to Bitter until it loads', () => {
+    expect(fontFamily('own:1', null)).toContain('Bitter');
     expect(fontFamily('own:1', 'own-1')).toContain('own-1');
   });
 });

@@ -1,29 +1,29 @@
 // The bundled fonts. They are imported here, so only the reader's own chunk carries them (latin and latin-ext, regular
 // and bold, upright and italic).
-import '@fontsource/literata/latin-400.css';
-import '@fontsource/literata/latin-400-italic.css';
-import '@fontsource/literata/latin-700.css';
-import '@fontsource/literata/latin-700-italic.css';
-import '@fontsource/literata/latin-ext-400.css';
-import '@fontsource/literata/latin-ext-400-italic.css';
-import '@fontsource/literata/latin-ext-700.css';
-import '@fontsource/literata/latin-ext-700-italic.css';
-import '@fontsource/source-serif-4/latin-400.css';
-import '@fontsource/source-serif-4/latin-400-italic.css';
-import '@fontsource/source-serif-4/latin-700.css';
-import '@fontsource/source-serif-4/latin-700-italic.css';
-import '@fontsource/source-serif-4/latin-ext-400.css';
-import '@fontsource/source-serif-4/latin-ext-400-italic.css';
-import '@fontsource/source-serif-4/latin-ext-700.css';
-import '@fontsource/source-serif-4/latin-ext-700-italic.css';
-import '@fontsource/atkinson-hyperlegible/latin-400.css';
-import '@fontsource/atkinson-hyperlegible/latin-400-italic.css';
-import '@fontsource/atkinson-hyperlegible/latin-700.css';
-import '@fontsource/atkinson-hyperlegible/latin-700-italic.css';
-import '@fontsource/atkinson-hyperlegible/latin-ext-400.css';
-import '@fontsource/atkinson-hyperlegible/latin-ext-400-italic.css';
-import '@fontsource/atkinson-hyperlegible/latin-ext-700.css';
-import '@fontsource/atkinson-hyperlegible/latin-ext-700-italic.css';
+import '@fontsource/bitter/latin-400.css';
+import '@fontsource/bitter/latin-400-italic.css';
+import '@fontsource/bitter/latin-700.css';
+import '@fontsource/bitter/latin-700-italic.css';
+import '@fontsource/bitter/latin-ext-400.css';
+import '@fontsource/bitter/latin-ext-400-italic.css';
+import '@fontsource/bitter/latin-ext-700.css';
+import '@fontsource/bitter/latin-ext-700-italic.css';
+import '@fontsource/merriweather/latin-400.css';
+import '@fontsource/merriweather/latin-400-italic.css';
+import '@fontsource/merriweather/latin-700.css';
+import '@fontsource/merriweather/latin-700-italic.css';
+import '@fontsource/merriweather/latin-ext-400.css';
+import '@fontsource/merriweather/latin-ext-400-italic.css';
+import '@fontsource/merriweather/latin-ext-700.css';
+import '@fontsource/merriweather/latin-ext-700-italic.css';
+import '@fontsource/noto-sans/latin-400.css';
+import '@fontsource/noto-sans/latin-400-italic.css';
+import '@fontsource/noto-sans/latin-700.css';
+import '@fontsource/noto-sans/latin-700-italic.css';
+import '@fontsource/noto-sans/latin-ext-400.css';
+import '@fontsource/noto-sans/latin-ext-400-italic.css';
+import '@fontsource/noto-sans/latin-ext-700.css';
+import '@fontsource/noto-sans/latin-ext-700-italic.css';
 
 // Loads the person's own font files. A file that fails is named in the result, so the reader can fall back with a
 // notice. The family is own-<id>, as the reader's CSS expects.

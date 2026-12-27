@@ -101,7 +101,8 @@ export interface Backend {
   onChecksTick(cb: () => void): Promise<() => void>;
   // The lasting list of fics to get, and the PDFs waiting for a link (spec-pdf-kobo-app.md).
   wantedList(): Promise<Wanted[]>;
-  wantedNext(): Promise<Wanted | null>;
+  // skip: fics that already have a row. resting: sites to pass over for now.
+  wantedNext(skip: string[], resting: string[]): Promise<Wanted | null>;
   wantedDone(key: string): Promise<void>;
   wantedFailed(key: string, reason: string, gone: boolean): Promise<{ usedPdf: number | null }>;
   wantedLink(key: string, url: string): Promise<Wanted>;

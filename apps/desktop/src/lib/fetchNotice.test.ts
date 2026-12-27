@@ -35,3 +35,8 @@ it('a queue that only waits for a rest to end shows nothing, and does not say it
   expect(fetchNotice(rows, summarise(rows))).toBeNull();
   expect(doneText(rows)).toBe('');
 });
+
+it('a stuck fic does not end the batch while the wanted list still holds others', () => {
+  const rows = [{ key: 'ffnet-1', site: 'ffnet', url: '', decided: null, state: { status: 'waiting', why: 'Later.' } }] as FetchRow[];
+  expect(fetchNotice(rows, summarise(rows), true)).toMatchObject({ needsYou: false, text: 'The site is resting. It goes on by itself.' });
+});

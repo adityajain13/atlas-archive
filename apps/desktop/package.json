@@ -11,10 +11,10 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible": "^6.0.0",
+    "@fontsource/bitter": "^5.3.1",
     "@fontsource/inter": "^5.1.0",
-    "@fontsource/literata": "^6.0.0",
-    "@fontsource/source-serif-4": "^6.0.0",
+    "@fontsource/merriweather": "^5.3.1",
+    "@fontsource/noto-sans": "^5.3.1",
     "@tauri-apps/api": "^2.1.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

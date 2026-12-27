@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import type { Bookmark, FontRow, SearchHit, Spot } from '../../api/types';
 import { focusables } from '../Dialog';
 import { registerBack } from '../../lib/backStack';
-import { BUNDLED_FONTS, LINE_SPACING, SIZE_MAX, SIZE_MIN, type Margins, type Mode, type ReaderSettings, type Spacing, type SpreadPref, type ThemeId } from '../../lib/reader/settings';
+import { BUNDLED_FONTS, LINE_SPACING, SIZE_MAX, SIZE_MIN, type Margins, type Mode, type ProgressPref, type ReaderSettings, type Spacing, type SpreadPref, type ThemeId } from '../../lib/reader/settings';
 import { THEMES } from '../../lib/reader/themes';
 import { btnLinkText } from '../ui';
+import { useSwipeAway } from './useSwipeAway';
 
 export function PanelShell({
   title,
@@ -60,6 +61,8 @@ export function PanelShell({
     };
   }, []);
 
+  useSwipeAway(panel, !wide, onCloseRef);
+
   const style: CSSProperties = wide
     ? { width: 360, top: 0, bottom: 0, left: 0, background: 'var(--r-raised)', color: 'var(--r-text)', borderRight: '1px solid var(--r-muted)' }
     : { left: 0, right: 0, bottom: 0, height: '85%', background: 'var(--r-raised)', color: 'var(--r-text)', borderTop: '1px solid var(--r-muted)', borderRadius: '16px 16px 0 0' };
@@ -72,13 +75,18 @@ export function PanelShell({
       className="reader-bar absolute z-30 flex flex-col overflow-hidden font-sans"
       style={style}
     >
+      {!wide && (
+        <div aria-hidden="true" className="flex justify-center pt-2">
+          <span className="block h-1 w-9 rounded-full" style={{ background: 'var(--r-muted)', opacity: 0.6 }} />
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3 border-b px-4 py-2" style={{ borderColor: 'var(--r-muted)' }}>
         <h2 className="text-lg font-semibold">{title}</h2>
         <button type="button" onClick={onClose} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm lg:text-base" style={{ color: 'var(--r-muted)' }}>
           Close
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+      <div data-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">{children}</div>
     </aside>
   );
 }
@@ -440,6 +448,17 @@ export function SettingsPanel(p: SettingsProps) {
           <span className="sr-only">Justify text</span>
           <span aria-hidden="true" className="inline-block h-6 w-6 rounded-full" style={{ background: s.justify ? 'var(--r-bg)' : 'var(--r-muted)', marginLeft: s.justify ? 36 : 6 }} />
         </button>
+      </div>
+
+      <div className={row}>
+        {label('Thin progress line')}
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Thin progress line">
+          {(['off', 'chapter', 'fic'] as ProgressPref[]).map((v) => (
+            <button key={v} type="button" aria-pressed={s.progress === v} onClick={() => p.onChange({ progress: v })} className={segCls(s.progress === v)} style={segStyle(s.progress === v)}>
+              {v === 'off' ? 'Off' : v === 'chapter' ? 'This chapter' : 'Whole fic'}
+            </button>
+          ))}
+        </div>
       </div>
 
       {p.spreadAvailable && s.mode === 'pages' && (

@@ -342,7 +342,7 @@ function WantedSection() {
 
 // One fic from a pasted link: its title or address, what it is doing in words, and the actions that fit that state.
 function FetchRowItem({ row }: { row: FetchRow }) {
-  const { cancel, retry, checkForNewer, decideNewer, showSite } = useFetch();
+  const { cancel, retry, checkForNewer, decideNewer, showSite, doCheck } = useFetch();
   const { closeSheet } = useImport();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -373,6 +373,11 @@ function FetchRowItem({ row }: { row: FetchRow }) {
       {error && <Notice className="mt-3">{error}</Notice>}
       {(s.status === 'waiting' || s.status === 'working') && (
         <div className={buttons}>
+          {s.status === 'waiting' && s.check && (
+            <button type="button" onClick={() => doCheck(row.key)} className={btnSecondary}>
+              Do the check
+            </button>
+          )}
           <button type="button" onClick={() => cancel(row.key)} className={btnSecondary}>
             Cancel
           </button>

@@ -13,7 +13,7 @@ import { LINE_SPACING, type ReaderSettings } from '../../lib/reader/settings';
 // The reading line is this far below the top of the screen in scroll mode.
 const READ_LINE = 16;
 // The top and bottom room of a page.
-const PAGE_PAD_Y = 24;
+const PAGE_PAD_Y = 16;
 // Chapter text kept in memory at most.
 const CACHE_MAX = 7;
 const HIGHLIGHT = 'reader-hit';
@@ -48,6 +48,7 @@ export interface SurfaceProps {
   settings: ReaderSettings;
   wide: boolean;
   spreadOn: boolean;
+  safeTop?: number;
   fontFamily: string;
   start: Spot | null;
   hit: Hit | null;
@@ -82,6 +83,15 @@ function keepWindow(r: { from: number; to: number }, c: number, n: number): { fr
   const from = Math.max(Math.min(r.from, c - 1), c - 3, 0);
   const to = Math.min(Math.max(r.to, c + 1), c + 3, n - 1);
   return from === r.from && to === r.to ? r : { from, to };
+}
+
+// How much of a chapter has gone by, 0 to 1: 0 with its first line at the top of the screen, and 1 as soon as its
+// last line is on the screen.
+function scrolledPart(section: Element, top: number, bottom: number): number {
+  const b = section.getBoundingClientRect();
+  const more = b.height - (bottom - top);
+  if (more <= 0) return b.bottom <= bottom + 2 ? 1 : 0;
+  return Math.max(0, Math.min(1, (top - b.top) / more));
 }
 
 function listOf(r: { from: number; to: number }): number[] {
@@ -143,7 +153,7 @@ function clearHighlight(root: HTMLElement) {
 }
 
 export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(props, ref) {
-  const { bookId, chapters, settings, wide, spreadOn, fontFamily, start, hit, endNote, onMove, onTap, onNotice } = props;
+  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice } = props;
   const n = chapters.length;
   const pages = settings.mode === 'pages';
   const settingsKey = JSON.stringify(settings);
@@ -183,7 +193,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   const wantedRef = useRef<number[]>([]);
   const inflight = useRef(new Set<number>());
 
-  const pendingRestore = useRef<Spot | null>(start);
+  const pendingRestore = useRef<(Spot & { fraction?: number }) | null>(start);
   // Pages mode: a restore is reported once the view it landed on is on screen.
   const restoreTarget = useRef<{ chapter: number; view: number } | null>(null);
   const lastSpot = useRef<Spot | null>(start);
@@ -197,9 +207,22 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   const wheelLock = useRef(0);
   const rafRef = useRef(0);
 
+  // The space beside the phone's camera. Scrolled text runs through it; a page and the reading line start below it.
+  const safeRef = useRef(safeTop);
+  safeRef.current = safeTop;
+
+  // The phone tells the height of the strip a moment after the fic opens. A fic at its very start stays there.
+  const atTop = useRef(true);
+  useLayoutEffect(() => {
+    if (!atTop.current || !scrollRef.current) return;
+    scrollRef.current.scrollTop = 0;
+    recordAnchor();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeTop]);
+
   // Layout numbers. A phone uses the padding; a PC window has a measure in ems, and a spread has two columns.
   const geo: Geo = useMemo(() => {
-    const colH = Math.max(0, box.h - 2 * PAGE_PAD_Y);
+    const colH = Math.max(0, box.h - 2 * PAGE_PAD_Y - safeTop);
     if (!wide) {
       const w = Math.floor(box.w);
       const pad = PHONE_PADDING[settings.margins];
@@ -209,7 +232,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     const measure = PC_MEASURE_REM[settings.margins] * 16;
     const contentW = Math.floor(spread ? Math.min(2 * measure + SPREAD_GAP, box.w - 96) : Math.min(measure, box.w - 96));
     return { pad: 0, contentW, offsetLeft: Math.max(0, Math.floor((box.w - contentW) / 2)), colH, layout: pageLayout(Math.max(1, contentW), 0, spread) };
-  }, [box.w, box.h, wide, spreadOn, settings.margins]);
+  }, [box.w, box.h, wide, spreadOn, settings.margins, safeTop]);
   const geoRef = useRef(geo);
   geoRef.current = geo;
   const geoKey = `${geo.contentW}|${geo.offsetLeft}|${geo.colH}|${geo.pad}|${geo.layout.step}|${geo.layout.perView}`;
@@ -227,19 +250,20 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       if (!sc) return null;
       const blocks = blocksIn(sc);
       const r = sc.getBoundingClientRect();
-      const line = r.top + READ_LINE;
+      const line = r.top + safeRef.current + READ_LINE;
       const el = firstBlockAtY(blocks, line);
       if (!el) return null;
       const spot = spotFor(el, boxRect(el).left + 2, line);
-      const firstEl = firstBlockAtY(blocks, r.top) ?? el;
+      const firstEl = firstBlockAtY(blocks, r.top + safeRef.current) ?? el;
       const lastEl = firstBlockAtY(blocks, r.bottom - READ_LINE) ?? el;
       const section = el.closest('[data-chapter]');
       return {
         spot,
-        first: spotFor(firstEl, boxRect(firstEl).left + 2, r.top),
+        first: spotFor(firstEl, boxRect(firstEl).left + 2, r.top + safeRef.current),
         last: spotFor(lastEl, boxRect(lastEl).left + 2, r.bottom - READ_LINE),
-        fraction: section ? fractionIn(section, el) : 0,
-        atEnd: spot.chapter === n - 1 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4,
+        fraction: section ? scrolledPart(section, r.top + safeRef.current, r.bottom) : 0,
+        // Done once the last line of the story is on the screen. The space and the end note under it do not count.
+        atEnd: spot.chapter === n - 1 && !!section && section.getBoundingClientRect().bottom <= r.bottom + 2 && htmlRef.current[n - 1] !== undefined,
       };
     }
     const v = viewRef.current;
@@ -248,7 +272,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     const g = geoRef.current;
     const vr = v.getBoundingClientRect();
     const b: Box = {
-      top: vr.top + PAGE_PAD_Y,
+      top: vr.top + PAGE_PAD_Y + safeRef.current,
       bottom: vr.bottom - PAGE_PAD_Y,
       left: vr.left + g.offsetLeft + g.pad,
       right: vr.left + g.offsetLeft + g.contentW - g.pad,
@@ -270,7 +294,8 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       first: spot,
       last,
       fraction: fractionIn(col, hitBlocks.first),
-      atEnd: at.chapter === n - 1 && shownView >= views - 1,
+      // The end note may stand on a page of its own; the story is done before that.
+      atEnd: at.chapter === n - 1 && (shownView >= views - 1 || hitBlocks.last === blocksIn(col).slice(-1)[0]),
     };
   }, [pages, n, views]);
 
@@ -297,7 +322,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     const sc = scrollRef.current;
     if (!sc) return;
     const r = sc.getBoundingClientRect();
-    const el = firstBlockAtY(blocksIn(sc), r.top + READ_LINE);
+    const el = firstBlockAtY(blocksIn(sc), r.top + safeRef.current + READ_LINE);
     anchor.current = el ? { el, top: el.getBoundingClientRect().top } : null;
   };
 
@@ -365,14 +390,21 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         const c = want.chapter;
         const section = sc.querySelector<HTMLElement>(`[data-chapter="${c}"]`);
         if (section && htmlRef.current[c] === undefined && !failedRef.current[c]) return;
-        if (section) {
+        if (section && want.fraction !== undefined) {
+          // The slider: the same measure as scrolledPart, so its knob stays under the finger.
+          const box = sc.getBoundingClientRect();
+          const b = section.getBoundingClientRect();
+          const top = box.top + safeRef.current;
+          ignoreScrollUntil.current = Date.now() + 150;
+          sc.scrollTop += b.top - top + want.fraction * Math.max(0, b.height - (box.bottom - top));
+        } else if (section) {
           const block = findBlock(sc, c, want.block) ?? blocksIn(section).slice(-1)[0] ?? null;
           if (block) {
             const rr = rangeInBlock(block, want.char);
             const rect = (rr && rr.getClientRects()[0]) || block.getBoundingClientRect();
             const target = rect.top;
             ignoreScrollUntil.current = Date.now() + 150;
-            sc.scrollTop += target - (sc.getBoundingClientRect().top + READ_LINE);
+            sc.scrollTop += target - (sc.getBoundingClientRect().top + safeRef.current + READ_LINE);
           } else {
             sc.scrollTop = 0;
           }
@@ -527,7 +559,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         const count = (htmlRef.current[chapter]?.match(/data-b="/g) ?? []).length;
         const block = count > 0 ? Math.min(count - 1, Math.max(0, Math.round(fraction * (count - 1)))) : 0;
         userJump.current = true;
-        pendingRestore.current = { chapter, block, char: 0, text: '' };
+        pendingRestore.current = { chapter, block, char: 0, text: '', fraction };
         if (!pages) setRange(around(chapter, n));
         else if (chapter !== pageAtRef.current.chapter) setPageAt({ chapter, view: 0 });
         setRestoreTick((t) => t + 1);
@@ -560,6 +592,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       if (!s) return;
       setCur(s.spot.chapter);
       recordAnchor();
+      atTop.current = range.from === 0 && sc.scrollTop < 2;
       if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 1.5 * sc.clientHeight) {
         setRange((r) => (r.to < n - 1 ? { ...r, to: r.to + 1 } : r));
       }
@@ -708,7 +741,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
           className="absolute inset-0 overflow-y-auto"
           style={{ overflowAnchor: 'none' }}
         >
-          <div style={{ maxWidth: measure, margin: '0 auto', padding: wide ? '96px 24px 140px' : `84px ${side}px 140px` }}>
+          <div style={{ maxWidth: measure, margin: '0 auto', padding: wide ? `${48 + safeTop}px 24px 140px` : `${12 + safeTop}px ${side}px 140px` }}>
             {listOf(range).map((c) => (
               <section key={c} data-chapter={c} style={{ marginTop: c === range.from ? 0 : '4em' }}>
                 {chapterBody(c)}
@@ -731,7 +764,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
           style={{ touchAction: 'pan-y' }}
         >
           {/* Clips to the page area: the next page sits beside this one and must not show at the window's edge. */}
-          <div className="absolute overflow-hidden" style={{ top: PAGE_PAD_Y, left: geo.offsetLeft, width: geo.contentW, height: geo.colH }}>
+          <div className="absolute overflow-hidden" style={{ top: PAGE_PAD_Y + safeTop, left: geo.offsetLeft, width: geo.contentW, height: geo.colH }}>
           <div
             ref={colRef}
             className="reader-cols absolute"

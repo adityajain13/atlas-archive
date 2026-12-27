@@ -4,8 +4,8 @@ import { secondsLeft, type Pace } from './fetcher';
 
 // The rows of the Add fics sheet for pasted links. Plain data and plain words; the context moves rows between states.
 export type RowState =
-  // why: it was tried, and this says when it goes on.
-  | { status: 'waiting'; why?: string }
+  // why: it was tried and set aside, and this says so. check: the site's human check is what stopped it.
+  | { status: 'waiting'; why?: string; check?: boolean }
   | { status: 'working'; done: number; total: number | null; title: string | null }
   | { status: 'needs_you' }
   | { status: 'adding' }
@@ -92,6 +92,11 @@ export function statusText(row: FetchRow, pace: Pace): string {
   }
 }
 
+// A fic that got stuck and waits behind the others.
+export function isAside(row: FetchRow): boolean {
+  return row.state.status === 'waiting' && row.state.why !== undefined;
+}
+
 export function isRunning(row: FetchRow): boolean {
   const s = row.state.status;
   return s === 'waiting' || s === 'working' || s === 'needs_you' || s === 'adding';
@@ -119,7 +124,7 @@ export function summarise(rows: FetchRow[]): FetchSummary {
   return {
     running,
     finished: rows.length - running,
-    needsYou: rows.some((r) => r.state.status === 'needs_you'),
+    needsYou: rows.some((r) => r.state.status === 'needs_you' || (r.state.status === 'waiting' && r.state.check === true)),
   };
 }
 

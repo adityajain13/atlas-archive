@@ -106,7 +106,7 @@ export const api: Backend & {
   checkFailed: async (id, reason) => (await load()).checkFailed(id, reason),
   onChecksTick: async (cb) => (await load()).onChecksTick(cb),
   wantedList: async () => (await load()).wantedList(),
-  wantedNext: async () => (await load()).wantedNext(),
+  wantedNext: async (skip, resting) => (await load()).wantedNext(skip, resting),
   wantedDone: async (key) => (await load()).wantedDone(key),
   wantedFailed: async (key, reason, gone) => (await load()).wantedFailed(key, reason, gone),
   wantedLink: async (key, url) => (await load()).wantedLink(key, url),

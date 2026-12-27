@@ -9,9 +9,13 @@ export interface QueueCheck {
 }
 
 export interface QueueInput {
-  // Sites of the rows that are waiting, in order.
-  rowSites: Site[];
+  // The rows that are waiting, in order. aside: it was tried and got stuck, so every other fic goes before it.
+  rows: { site: Site; aside: boolean }[];
+  // The wanted list (old PDFs, links from before a restart) may hold a fic that has no row yet.
+  moreWanted: boolean;
+  // Summaries that may be looked up now, and those behind FF.net's rest.
   summaries: number;
+  summariesResting: number;
   checks: QueueCheck[];
   now: number;
   // Earliest time the next automatic check may start (the gap between two fics).
@@ -24,6 +28,8 @@ export interface QueueInput {
 
 export type QueueJob =
   | { kind: 'row'; index: number }
+  // Ask the wanted list for its next fic.
+  | { kind: 'ask' }
   | { kind: 'summary' }
   | { kind: 'check'; index: number }
   | { kind: 'wait'; ms: number }
@@ -42,13 +48,22 @@ export interface Failure {
   timedOut: boolean;
 }
 
+export interface SetAside {
+  rest: number;
+  why: string;
+  // The person can get this one going by doing the site's check.
+  check: boolean;
+}
+
 // What a failed fic means for the queue. A long list must not fail one by one because the site, or the connection, had
-// a problem: such a fic keeps its place and its site rests. tries counts this fic's failures since another came in.
-export function afterFailure(f: Failure, tries: number): { rest: number; why: string } | null {
+// a problem. Such a fic is set aside, its site rests, and then the next fic goes first, so one stuck fic never holds up
+// a batch. tries counts this fic's failures since another came in. checks counts the fics in a row, this one included,
+// that met the site's human check: the first may be bad luck, but after a second the site means it and rests an hour.
+export function afterFailure(f: Failure, tries: number, checks = 1): SetAside | null {
   if (f.gone) return null;
-  if (f.blocked) return { rest: REST_MS, why: 'The site asked us to slow down, so it goes on in an hour.' };
-  if (f.needed) return { rest: REST_MS, why: 'The site wanted to see a person. It asks again in an hour.' };
-  if (f.timedOut && tries < TRIES) return { rest: SHORT_REST_MS, why: 'The site did not answer. It tries again in 5 minutes.' };
+  if (f.blocked) return { rest: REST_MS, why: 'The site asked us to slow down, so it goes on in an hour.', check: false };
+  if (f.needed) return { rest: checks > 1 ? REST_MS : SHORT_REST_MS, why: 'The site wants to see a person. Set aside, so the others can go on.', check: true };
+  if (f.timedOut && tries < TRIES) return { rest: SHORT_REST_MS, why: 'The site did not answer. It is tried again later.', check: false };
   return null;
 }
 
@@ -57,22 +72,27 @@ export function resting(restUntil: Partial<Record<Site, number>>, site: Site, no
 }
 
 export function nextJob(s: QueueInput): QueueJob {
-  // The first row whose site is not resting.
-  const row = s.rowSites.findIndex((site) => !resting(s.restUntil, site, s.now));
+  // The first row whose site is not resting. The stuck ones come after every fic that was not tried yet.
+  const ready = (aside: boolean) => s.rows.findIndex((r) => r.aside === aside && !resting(s.restUntil, r.site, s.now));
+  const row = ready(false);
   if (row >= 0) return { kind: 'row', index: row };
   // Rows waiting behind a rest: the queue waits for the rest to end, then goes on by itself.
-  const rowRests = s.rowSites.map((site) => s.restUntil[site] ?? 0).filter((t) => t > s.now);
+  const rowRests = s.rows.map((r) => s.restUntil[r.site] ?? 0).filter((t) => t > s.now);
   if (s.summaries > 0) return { kind: 'summary' };
+  if (s.moreWanted) return { kind: 'ask' };
+  const stuck = ready(true);
+  if (stuck >= 0) return { kind: 'row', index: stuck };
+  if (s.summariesResting > 0 && resting(s.restUntil, 'ffnet', s.now)) rowRests.push(s.restUntil.ffnet ?? 0);
 
   const hiddenBlocked = s.hidden;
-  const ready = s.checks.findIndex((c) => !resting(s.restUntil, c.site, s.now) && (c.manual || !hiddenBlocked));
-  if (ready >= 0) {
-    const c = s.checks[ready];
+  const due = s.checks.findIndex((c) => !resting(s.restUntil, c.site, s.now) && (c.manual || !hiddenBlocked));
+  if (due >= 0) {
+    const c = s.checks[due];
     if (!c.manual) {
       const wait = s.nextCheckAt - s.now;
       if (wait > 0) return { kind: 'wait', ms: wait };
     }
-    return { kind: 'check', index: ready };
+    return { kind: 'check', index: due };
   }
   // Checks that wait for a rest to end (or for a phone to be shown) come back when the rest ends.
   const restEnds = [...rowRests, ...s.checks.map((c) => s.restUntil[c.site] ?? 0).filter((t) => t > s.now)];

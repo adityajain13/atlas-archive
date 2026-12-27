@@ -103,8 +103,16 @@ fn pdf_with_link_is_queued_once_and_survives_restart() {
     // The queue is in the database, so a restart keeps it.
     let lib = Library::open(dir.path()).unwrap();
     assert_eq!(lib.wanted_list().unwrap().len(), 1);
-    assert_eq!(lib.wanted_next(&[]).unwrap().unwrap().key, "ao3-424242");
-    assert!(lib.wanted_next(&[Site::Ao3]).unwrap().is_none());
+    assert_eq!(
+        lib.wanted_next(&[], &[]).unwrap().unwrap().key,
+        "ao3-424242"
+    );
+    assert!(lib.wanted_next(&[Site::Ao3], &[]).unwrap().is_none());
+    let stuck = ["ao3-424242".to_string()];
+    assert_ne!(
+        lib.wanted_next(&[], &stuck).unwrap().map(|w| w.key),
+        Some(stuck[0].clone())
+    );
 }
 
 #[test]
@@ -118,7 +126,7 @@ fn pdf_without_link_waits_for_a_pasted_link() {
     };
     let key = format!("pdf-{token}");
     assert!(
-        lib.wanted_next(&[]).unwrap().is_none(),
+        lib.wanted_next(&[], &[]).unwrap().is_none(),
         "no link, nothing to fetch"
     );
     let linked = lib
@@ -126,7 +134,7 @@ fn pdf_without_link_waits_for_a_pasted_link() {
         .unwrap();
     assert_eq!(linked.key, "ffnet-777");
     assert_eq!(linked.state, "waiting");
-    assert_eq!(lib.wanted_next(&[]).unwrap().unwrap().key, "ffnet-777");
+    assert_eq!(lib.wanted_next(&[], &[]).unwrap().unwrap().key, "ffnet-777");
     lib.wanted_remove("ffnet-777").unwrap();
     assert!(lib.wanted_list().unwrap().is_empty());
 }
@@ -143,15 +151,15 @@ fn links_come_before_pdfs_and_failed_entries_retry() {
     import_one(&lib, &pdf);
     lib.wanted_add_link("https://archiveofourown.org/works/6")
         .unwrap();
-    assert_eq!(lib.wanted_next(&[]).unwrap().unwrap().key, "ao3-6");
+    assert_eq!(lib.wanted_next(&[], &[]).unwrap().unwrap().key, "ao3-6");
     lib.wanted_failed("ao3-6", "Could not be reached.", false)
         .unwrap();
-    assert_eq!(lib.wanted_next(&[]).unwrap().unwrap().key, "ao3-5");
+    assert_eq!(lib.wanted_next(&[], &[]).unwrap().unwrap().key, "ao3-5");
     lib.wanted_failed("ao3-5", "Could not be reached.", false)
         .unwrap();
     lib.wanted_retry().unwrap();
     // Both are waiting again; the link still goes first.
-    assert_eq!(lib.wanted_next(&[]).unwrap().unwrap().key, "ao3-6");
+    assert_eq!(lib.wanted_next(&[], &[]).unwrap().unwrap().key, "ao3-6");
 }
 
 #[test]

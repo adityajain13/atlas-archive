@@ -104,10 +104,10 @@ export function createMockCurrent(deps: CurrentDeps) {
     async wantedList(): Promise<Wanted[]> {
       return wanted.map((w) => ({ ...w }));
     },
-    async wantedNext(): Promise<Wanted | null> {
+    async wantedNext(skip: string[], rest: string[]): Promise<Wanted | null> {
       if (holdQueue) return null;
       const now = Date.now();
-      const next = wanted.find((w) => w.state === 'waiting' && (!w.site || (resting.get(w.site) ?? 0) < now));
+      const next = wanted.find((w) => w.state === 'waiting' && !skip.includes(w.key) && !rest.includes(w.site ?? '') && (!w.site || (resting.get(w.site) ?? 0) < now));
       return next ? { ...next } : null;
     },
     async wantedDone(key: string) {

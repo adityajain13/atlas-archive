@@ -211,8 +211,9 @@ impl Library {
     }
 
     /// The next entry to fetch. Entries whose fic has arrived are dropped on the way.
-    /// Sites in `resting` are passed over until their rest ends.
-    pub fn wanted_next(&self, resting: &[Site]) -> Result<Option<Wanted>> {
+    /// Sites in `resting` are passed over until their rest ends, and so are the keys in `skip`:
+    /// the page already has those.
+    pub fn wanted_next(&self, resting: &[Site], skip: &[String]) -> Result<Option<Wanted>> {
         let rows: Vec<Row> = {
             let conn = self.conn();
             let sql = format!(
@@ -227,6 +228,9 @@ impl Library {
             out
         };
         for row in rows {
+            if skip.contains(&row.key) {
+                continue;
+            }
             if let (Some(site), Some(number)) = (row.site.as_deref(), number_of(&row.key)) {
                 if self.live_here(site, number)? {
                     self.delete_entry(&row.key)?;

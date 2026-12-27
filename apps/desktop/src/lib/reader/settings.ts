@@ -4,6 +4,8 @@ export type ThemeId = 'black' | 'grey' | 'sepia' | 'white';
 export type Spacing = 'tight' | 'normal' | 'loose';
 export type Margins = 'narrow' | 'normal' | 'wide';
 export type SpreadPref = 'auto' | 'off';
+// The thin line along the bottom while the bars are away.
+export type ProgressPref = 'off' | 'chapter' | 'fic';
 
 export interface ReaderSettings {
   mode: Mode;
@@ -14,6 +16,7 @@ export interface ReaderSettings {
   margins: Margins;
   justify: boolean;
   spread: SpreadPref;
+  progress: ProgressPref;
 }
 
 export const SIZE_MIN = 14;
@@ -22,9 +25,9 @@ export const LINE_SPACING: Record<Spacing, number> = { tight: 1.35, normal: 1.6,
 export const SPREAD_MIN_WIDTH = 1100;
 
 export const BUNDLED_FONTS: { id: string; name: string; family: string }[] = [
-  { id: 'literata', name: 'Literata', family: "'Literata', Georgia, serif" },
-  { id: 'source-serif-4', name: 'Source Serif 4', family: "'Source Serif 4', Georgia, serif" },
-  { id: 'atkinson', name: 'Atkinson Hyperlegible', family: "'Atkinson Hyperlegible', Arial, sans-serif" },
+  { id: 'bitter', name: 'Bitter', family: "'Bitter', Georgia, serif" },
+  { id: 'merriweather', name: 'Merriweather', family: "'Merriweather', Georgia, serif" },
+  { id: 'noto-sans', name: 'Noto Sans', family: "'Noto Sans', Arial, sans-serif" },
 ];
 
 export const STORAGE_KEY = 'atlas-reader-settings-v1';
@@ -34,18 +37,20 @@ const THEMES: ThemeId[] = ['black', 'grey', 'sepia', 'white'];
 const SPACINGS: Spacing[] = ['tight', 'normal', 'loose'];
 const MARGINS: Margins[] = ['narrow', 'normal', 'wide'];
 const SPREADS: SpreadPref[] = ['auto', 'off'];
+const PROGRESS: ProgressPref[] = ['off', 'chapter', 'fic'];
 
 // The default size is larger on a PC window, where the text column is wider.
 export function defaultSettings(pc: boolean): ReaderSettings {
   return {
     mode: 'scroll',
     theme: 'black',
-    font: 'literata',
+    font: 'bitter',
     size: pc ? 20 : 18,
     spacing: 'normal',
     margins: 'normal',
     justify: false,
     spread: 'auto',
+    progress: 'chapter',
   };
 }
 
@@ -58,7 +63,7 @@ export function cleanSettings(raw: unknown, pc: boolean): ReaderSettings {
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Record<string, unknown>;
   const size = typeof r.size === 'number' && Number.isInteger(r.size) && r.size >= SIZE_MIN && r.size <= SIZE_MAX ? r.size : base.size;
-  const font = typeof r.font === 'string' && /^(literata|source-serif-4|atkinson|own:[A-Za-z0-9_-]{1,64})$/.test(r.font) ? r.font : base.font;
+  const font = typeof r.font === 'string' && /^(bitter|merriweather|noto-sans|own:[A-Za-z0-9_-]{1,64})$/.test(r.font) ? r.font : base.font;
   return {
     mode: pick(r.mode, MODES, base.mode),
     theme: pick(r.theme, THEMES, base.theme),
@@ -68,6 +73,7 @@ export function cleanSettings(raw: unknown, pc: boolean): ReaderSettings {
     margins: pick(r.margins, MARGINS, base.margins),
     justify: typeof r.justify === 'boolean' ? r.justify : base.justify,
     spread: pick(r.spread, SPREADS, base.spread),
+    progress: pick(r.progress, PROGRESS, base.progress),
   };
 }
 

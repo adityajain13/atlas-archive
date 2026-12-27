@@ -330,3 +330,41 @@ mod tests {
         assert_eq!(plain(kept_root), "One two three. Note Four");
     }
 }
+
+#[cfg(test)]
+mod spaces_between_words {
+    use scraper::{Html, Selector};
+
+    /// Words the site keeps apart must stay apart, whatever keeps them apart.
+    #[test]
+    fn no_two_words_are_glued() {
+        for gap in [
+            " ",
+            "\n",
+            "&nbsp;",
+            "\t",
+            "<br>",
+            "<br/>\n",
+            "<span> </span>",
+            "<em> </em>",
+            "</em> <em>",
+            "<b>&nbsp;</b>",
+            "&#8201;",
+            "<!-- x --> ",
+            "<font> </font>",
+        ] {
+            let html =
+                Html::parse_fragment(&format!("<div><p>a <em>boat{gap}near</em> it</p></div>"));
+            let root = html
+                .select(&Selector::parse("div").unwrap())
+                .next()
+                .unwrap();
+            let out = super::inner(root);
+            let text = Html::parse_fragment(&out.replace("<br/>", " "))
+                .root_element()
+                .text()
+                .collect::<String>();
+            assert!(!text.contains("boatnear"), "glued by {gap:?}: {out}");
+        }
+    }
+}

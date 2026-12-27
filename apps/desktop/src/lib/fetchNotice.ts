@@ -1,6 +1,6 @@
 import { fetchPace } from '../api';
 import { plural } from './format';
-import { isFinished, rowTitle, statusText, type FetchRow, type FetchSummary } from './fetchRows';
+import { isAside, isFinished, rowTitle, statusText, type FetchRow, type FetchSummary } from './fetchRows';
 
 // What the phone's notification says while fics are being fetched. Null when nothing is running.
 export interface FetchNotice {
@@ -9,14 +9,15 @@ export interface FetchNotice {
   needsYou: boolean;
 }
 
-export function fetchNotice(rows: FetchRow[], summary: FetchSummary): FetchNotice | null {
+// more: the wanted list still holds fics without a row, so a batch is not over yet.
+export function fetchNotice(rows: FetchRow[], summary: FetchSummary, more = false): FetchNotice | null {
   if (summary.running === 0) return null;
-  // Every fic left is behind a rest: nothing to keep the phone awake for. It goes on when the app is next opened.
-  if (rows.every((r) => isFinished(r) || (r.state.status === 'waiting' && r.state.why))) return null;
+  // Every fic left was tried and is stuck: nothing to keep the phone awake for. It goes on when the app is next opened.
+  if (!more && rows.every((r) => isFinished(r) || isAside(r))) return null;
   const at = Math.min(summary.finished + 1, rows.length);
   const now = rows.find((r) => r.state.status === 'needs_you') ?? rows.find((r) => r.state.status !== 'waiting' && !isFinished(r));
   const title = rows.length === 1 ? 'Getting a fic' : `Getting ${at} of ${rows.length}`;
-  if (!now) return { title, text: 'Starting', needsYou: false };
+  if (!now) return { title, text: rows.some(isAside) ? 'The site is resting. It goes on by itself.' : 'Starting', needsYou: false };
   const needsYou = now.state.status === 'needs_you';
   const text = needsYou
     ? `${now.site === 'ao3' ? 'AO3' : 'FF.net'} asks for a step only you can do. Tap to open it.`

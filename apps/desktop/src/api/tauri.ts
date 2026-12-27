@@ -118,7 +118,7 @@ export function createBackend(): Backend {
     checkFailed: (id, reason) => invoke('check_failed', { ficId: id, reason }),
     onChecksTick: async (cb) => listen('checks-tick', () => cb()),
     wantedList: () => invoke<Wanted[]>('wanted_list'),
-    wantedNext: () => invoke<Wanted | null>('wanted_next'),
+    wantedNext: (skip, resting) => invoke<Wanted | null>('wanted_next', { skip, resting }),
     wantedDone: (key) => invoke('wanted_done', { key }),
     wantedFailed: async (key, reason, gone) => {
       const r = await invoke<{ used_pdf: number | null }>('wanted_failed', { key, reason, gone });

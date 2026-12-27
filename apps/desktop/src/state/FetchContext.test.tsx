@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { api } from '../api';
 import { FAST_PACE } from '../lib/fetcher';
@@ -40,12 +40,13 @@ vi.mock('../api', () => {
 });
 
 function Probe() {
-  const { rows } = useFetch();
+  const { rows, doCheck } = useFetch();
   return (
     <ul>
       {rows.map((r) => (
         <li key={r.key}>
           {r.key} {r.state.status}
+          <button aria-label={`check ${r.key}`} onClick={() => doCheck(r.key)} />
         </li>
       ))}
     </ul>
@@ -88,5 +89,55 @@ describe('the fetch queue after a restart', () => {
     );
     await waitFor(() => expect(api.wantedNext).toHaveBeenCalled());
     expect(screen.queryByText(/ffnet-/)).toBeNull();
+  });
+});
+
+describe('a batch left alone overnight', () => {
+  it('sets a fic that needs a person aside, gets all the others, and tries it again when asked', async () => {
+    vi.useFakeTimers();
+    try {
+      const link = (site: 'ao3' | 'ffnet', n: number) => ({
+        key: `${site}-${n}`, site, title: `Invented ${n}`, from: 'pdf', state: 'waiting', reason: null, has_pdf: true,
+        url: site === 'ao3' ? `https://archiveofourown.org/works/${n}` : `https://www.fanfiction.net/s/${n}/1/`,
+      });
+      let list = [link('ffnet', 1), link('ffnet', 2), link('ao3', 3), link('ffnet', 4)];
+      let person = false;
+      const opened: string[] = [];
+      const got: string[] = [];
+      vi.mocked(api.wantedNext).mockImplementation(async (skip, resting) => (list.find((w) => !skip.includes(w.key) && !resting.includes(w.site)) ?? null) as never);
+      vi.mocked(api.wantedList).mockImplementation(async () => list as never);
+      vi.mocked(api.fetchBegin).mockImplementation(async (url) => ({ finished: null, next_url: url, wait_ms: 0, title: null, done: 0, total: null }) as never);
+      vi.mocked(api.site.open).mockImplementation(async (url) => void opened.push(url));
+      vi.mocked(api.site.read).mockImplementation(async () => {
+        const url = opened[opened.length - 1];
+        const stopped = url.includes('/s/1/') && !person;
+        return { kind: stopped ? 'check' : 'fic', url, html: stopped ? null : '<p>made up</p>' } as never;
+      });
+      vi.mocked(api.fetchPage).mockImplementation(async (key) => {
+        got.push(key);
+        list = list.filter((w) => w.key !== key);
+        return { finished: `/made-up/${key}.epub`, next_url: null, wait_ms: 0, title: null, done: 1, total: 1 } as never;
+      });
+      render(
+        <FetchProvider>
+          <Probe />
+        </FetchProvider>,
+      );
+      await act(() => vi.advanceTimersByTimeAsync(FAST_PACE.neededLimitMs + 60_000));
+      // FF.net rests a little, and AO3 goes on meanwhile.
+      expect(got).toEqual(['ao3-3']);
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+      expect(got).toEqual(['ao3-3', 'ffnet-2', 'ffnet-4']);
+      // It never came to the front of the screen by itself.
+      expect(vi.mocked(api.site.show).mock.calls.some(([front]) => front)).toBe(false);
+
+      person = true;
+      const before = got.length;
+      fireEvent.click(screen.getByLabelText('check ffnet-1'));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(got.slice(before)).toEqual(['ffnet-1']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
