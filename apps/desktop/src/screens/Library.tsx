@@ -72,8 +72,8 @@ function Welcome() {
       <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Welcome to Fanfiction Archive</h1>
       <p className="mt-4 text-base text-muted lg:text-lg">
         {isAndroid()
-          ? 'Add your fics to start. You can also share an EPUB to Fanfiction Archive from another app.'
-          : 'Add your fics to start. Files or folders can be dropped anywhere in this window, a Calibre library folder included.'}
+          ? 'Paste a link from AO3 or FF.net, or add EPUB files. You can also share either one to this app.'
+          : 'Paste a link from AO3 or FF.net, or add EPUB files. Files or folders can be dropped anywhere in this window, a Calibre library folder included.'}
       </p>
       <div className="mt-8">
         <button type="button" onClick={openSheet} className={btnPrimary}>

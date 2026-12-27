@@ -268,44 +268,9 @@ function LinksSection() {
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <label htmlFor="links-input" className="text-base font-medium">
-          Paste links
-        </label>
-        <textarea
-          id="links-input"
-          rows={Math.min(8, Math.max(3, lines))}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="https://archiveofourown.org/works/..."
-          aria-describedby="links-help"
-          spellCheck={false}
-          autoCapitalize="off"
-          className={areaCls}
-        />
-        <p id="links-help" className="text-sm text-muted lg:text-base">
-          AO3 or FF.net, one or many.
-        </p>
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <button type="button" disabled={busy || text.trim() === ''} onClick={submit} className={btnPrimary}>
-          Get fics
-        </button>
-        {canPaste && (
-          <button type="button" onClick={paste} className={btnSecondary}>
-            Paste
-          </button>
-        )}
-      </div>
-      {error && <Notice>{error}</Notice>}
-      {info && (
-        <p className="text-sm text-muted lg:text-base" aria-live="polite">
-          {info}
-        </p>
-      )}
-
+      {/* What is being fetched comes first, so it is on screen without scrolling. */}
       {total > 0 && (
-        <div className="flex flex-col gap-3 border-t border-line pt-4">
+        <div className="flex flex-col gap-3 border-b border-line pb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-base font-medium" aria-live="polite">
               {summary.running > 0 ? `Getting ${formatNumber(Math.min(finished + 1, total))} of ${formatNumber(total)}` : `${formatNumber(total)} ${total === 1 ? 'fic' : 'fics'} from links`}
@@ -332,6 +297,41 @@ function LinksSection() {
             ))}
           </ul>
         </div>
+      )}
+      <div className="flex flex-col gap-2">
+        <label htmlFor="links-input" className="text-base font-medium">
+          {total > 0 ? 'Add more links' : 'Paste links'}
+        </label>
+        <textarea
+          id="links-input"
+          rows={Math.min(8, Math.max(3, lines))}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="https://archiveofourown.org/works/..."
+          aria-describedby="links-help"
+          spellCheck={false}
+          autoCapitalize="off"
+          className={areaCls}
+        />
+        <p id="links-help" className="text-sm text-muted lg:text-base">
+          AO3 or FF.net, one or many.
+        </p>
+      </div>
+      <div className="flex gap-3">
+        <button type="button" disabled={busy || text.trim() === ''} onClick={submit} className={`${btnPrimary} flex-1 sm:flex-none`}>
+          Get fics
+        </button>
+        {canPaste && (
+          <button type="button" onClick={paste} className={`${btnSecondary} flex-1 sm:flex-none`}>
+            Paste
+          </button>
+        )}
+      </div>
+      {error && <Notice>{error}</Notice>}
+      {info && (
+        <p className="text-sm text-muted lg:text-base" aria-live="polite">
+          {info}
+        </p>
       )}
     </section>
   );
@@ -362,14 +362,17 @@ export function AddFicsSheet() {
   const fraction = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
   const finishedAll = !running && results !== null;
   const showingProgress = running && progress && !quiet;
+  // File progress and results take the sheet for themselves, unless fics are being fetched as well.
+  const filesAtWork = showingProgress || finishedAll || (!running && copying !== null);
+  const { rows } = useFetch();
 
   return (
     <Dialog open={sheetOpen} onClose={closeSheet} title="Add fics" full testId="add-fics">
       <div className="flex flex-col gap-8">
-        <LinksSection />
+        {(!filesAtWork || rows.length > 0) && <LinksSection />}
 
-        <div className="flex flex-col gap-6 border-t border-line pt-6">
-          <h3 className="text-base font-medium">Or add files you have</h3>
+        <div className={filesAtWork ? 'order-first flex flex-col gap-6' : 'flex flex-col gap-6 border-t border-line pt-6'}>
+          {!filesAtWork && <h3 className="text-base font-medium">Or add files you have</h3>}
           {pickError && <Notice>{pickError}</Notice>}
           {error && <Notice>{error}</Notice>}
 
@@ -383,10 +386,10 @@ export function AddFicsSheet() {
             <div className="flex flex-col gap-6">
               <p className="text-base text-muted lg:text-base">
                 {isAndroid()
-                  ? 'You can also share a link or an EPUB to this app. Android does not let apps read the whole Download folder, so pick files there, or a folder inside it.'
+                  ? 'You can also share an EPUB to this app. For the Download folder, choose files: Android keeps the folder itself closed to apps.'
                   : 'Files or folders can also be dropped anywhere in this window, a Calibre library folder included.'}
               </p>
-              <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-wrap gap-3">
                 <button type="button" disabled={picking} onClick={() => choose('files')} className={btnSecondary}>
                   Choose files
                 </button>
@@ -435,7 +438,7 @@ export function AddFicsSheet() {
                     dismissResults();
                     closeSheet();
                   }}
-                  className={btnSecondary}
+                  className={btnPrimary}
                 >
                   Done
                 </button>
