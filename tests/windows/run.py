@@ -103,6 +103,15 @@ def main():
     con.close()
     stop()
 
+    # The same start the extension makes, without Firefox
+    os.makedirs(os.path.join(DATA, "links"), exist_ok=True)
+    with open(os.path.join(DATA, "links", "0.txt"), "w") as f:
+        f.write(f"{AO3}/works/900009")
+    subprocess.Popen([EXE, "--hidden", "--links"])
+    check("a hidden start takes a waiting link", bool(until(lambda: waiting() == [], 40)), waiting())
+    check("a hidden start keeps running, unseen", len(running()) == 1 and running()[0][1] == 0, running())
+    stop()
+
     proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
     o = webdriver.FirefoxOptions()
@@ -126,6 +135,9 @@ def main():
 
     ff.find_elements(By.CLASS_NAME, "fanfiction-archive-button")[2].click()
     check("the button says sent", bool(until(lambda: buttons()[2] == "Sent")), buttons())
+    for _ in range(4):
+        print(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"name='atlas-archive.exe'\" | ForEach-Object { \"$($_.ProcessId) parent $($_.ParentProcessId) $($_.CommandLine)\" }"], capture_output=True, text=True).stdout.strip(), "| links", waiting(), flush=True)
+        time.sleep(2)
     check("the app starts by itself", bool(until(running)), running())
     check("the app takes the link", bool(until(lambda: waiting() == [], 40)), waiting())
     time.sleep(3)
