@@ -91,7 +91,7 @@ pub struct FandomRef {
     pub colour: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FicSummary {
     pub id: i64,
     pub title: String,
@@ -108,6 +108,14 @@ pub struct FicSummary {
     /// Absolute path of the small png.
     pub cover: String,
     pub removed: bool,
+    /// 0 to 1 by words read. `None` when the book was never opened in the reader.
+    pub progress: Option<f64>,
+    /// RFC 3339 UTC time of the newest saved spot, if any.
+    pub last_read_at: Option<String>,
+    /// Chapters that a check added since the reader was last opened.
+    pub new_chapters: i64,
+    /// The book was not found on its site at the last look.
+    pub gone: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,10 +127,13 @@ pub struct ChapterRow {
     pub reviews: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FicDetail {
     #[serde(flatten)]
     pub fic: FicSummary,
+    /// The book was made from a PDF, because its fic is no longer on the site.
+    #[serde(default)]
+    pub from_pdf: bool,
     pub summary: Option<String>,
     pub source_url: Option<String>,
     pub rating: Option<String>,
@@ -233,8 +244,23 @@ pub enum ImportOutcome {
         old_chapters: i64,
         new_chapters: i64,
     },
-    Pdf {
-        name: String,
+    /// A PDF with its link found, waiting for a fresh copy of the fic.
+    PdfQueued {
+        file: String,
+        title: String,
+        site: Site,
+    },
+    /// A PDF whose fic is already in the library (removed books count).
+    PdfHere {
+        file: String,
+        fic_id: i64,
+        title: String,
+    },
+    /// A PDF with no link. Kept; the person can paste the link or use the PDF.
+    PdfNoLink {
+        file: String,
+        token: String,
+        title: String,
     },
     Failed {
         name: String,
@@ -268,4 +294,114 @@ pub struct RemovalAsk {
     pub from_name: String,
     /// RFC 3339 UTC time the other device removed the book, when known.
     pub removed_at: Option<String>,
+}
+
+/// A place in a book. `chapter` and `block` are indexes; `char` counts code points into
+/// the block's text. `text` holds the block's first 48 code points, so the place can be
+/// found again after the book's text changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spot {
+    pub chapter: i64,
+    pub block: i64,
+    #[serde(rename = "char")]
+    pub ch: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bookmark {
+    pub id: String,
+    pub spot: Spot,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReaderChapter {
+    pub title: String,
+    pub words: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReaderBook {
+    pub fic_id: i64,
+    pub title: String,
+    pub author: String,
+    pub cover_url_path: Option<String>,
+    pub chapters: Vec<ReaderChapter>,
+    pub words: i64,
+    /// The saved spot, resolved against the current text.
+    pub spot: Option<Spot>,
+    /// Milliseconds since the Unix epoch of the saved spot; 0 when there is none.
+    pub spot_at: i64,
+    /// Name of the other device when the newest spot came from sync, else `None`.
+    pub spot_device: Option<String>,
+    pub bookmarks: Vec<Bookmark>,
+    pub reading_status: ReadingStatus,
+}
+
+/// What `reader_open` returns, and whether opening changed the reading status.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReaderOpen {
+    pub book: ReaderBook,
+    pub status_changed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub chapter: i64,
+    pub block: i64,
+    #[serde(rename = "char")]
+    pub ch: i64,
+    pub len: i64,
+    pub before: String,
+    pub hit: String,
+    pub after: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchResult {
+    pub hits: Vec<SearchHit>,
+    pub more: bool,
+}
+
+/// A font the person added. `path` is the file on disk, for `assetUrl()`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontRow {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FontsAdded {
+    pub added: Vec<FontRow>,
+    pub problems: Vec<String>,
+}
+
+/// One fic still to get. `state` is one of `waiting`, `failed`, `gone` or `no_link`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wanted {
+    pub key: String,
+    pub url: Option<String>,
+    pub site: Option<Site>,
+    pub title: String,
+    /// `pdf` when it came from a PDF, `link` when a link was pasted, shared or opened.
+    pub from: String,
+    pub state: String,
+    pub reason: Option<String>,
+    pub has_pdf: bool,
+}
+
+/// A book on the device side: what the Kobo sync needs to copy it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveBook {
+    pub fic_id: i64,
+    pub uid: String,
+    pub title: String,
+    pub author: String,
+    pub fandoms: Vec<String>,
+    pub clean: std::path::PathBuf,
+    /// Changes when the book's text or cover changes, so the sync knows to copy it again.
+    pub version: String,
 }

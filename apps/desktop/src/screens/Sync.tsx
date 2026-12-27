@@ -2,12 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import type { FoundPc, RemovalAsk, SyncPeer, SyncState } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { KoboCard } from '../components/KoboCard';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { btnDangerText, btnLinkText, btnPrimary, btnSecondary, fieldCls } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { plural } from '../lib/format';
 import { askLocalNetwork, LOCAL_NETWORK_DENIED } from '../lib/localNetwork';
+import { isAndroid } from '../lib/platform';
 import { codeDigits, codeGroups, lastSyncedText, PC_NOT_FOUND, resultWords } from '../lib/sync';
 import { useNow } from '../lib/useNow';
 import { useSync } from '../state/SyncContext';
@@ -33,6 +35,7 @@ export function Sync() {
       {error && <Notice>{error}</Notice>}
       {state.asks.length > 0 && <Asks asks={state.asks} onDone={refresh} onError={setError} />}
       {state.role === 'pc' ? <PcSync state={state} onError={setError} /> : <PhoneSync state={state} onError={setError} />}
+      {state.role === 'pc' && !isAndroid() && <KoboCard />}
     </div>
   );
 }

@@ -242,11 +242,91 @@ pub fn fic_status(ao3_chapters: Option<&str>, status: Option<&str>) -> FicStatus
         }
     }
     if let Some(s) = status {
-        if s.to_lowercase().contains("complete") {
+        let s = s.to_lowercase();
+        if s.contains("complete") {
             return FicStatus::Finished;
+        }
+        // The PC writes "In-Progress" for a story that is still being written.
+        if s.contains("in-progress") || s.contains("in progress") {
+            return FicStatus::Ongoing;
         }
     }
     FicStatus::Unknown
+}
+
+/// Unix milliseconds for a date as a story page writes it: "2026-12-10", "10 Dec 2026",
+/// "Dec 10, 2026", or "Dec 10" with no year, which means the last such date before `now`.
+pub fn date_ms(text: &str, now: i64) -> Option<i64> {
+    static ISO: OnceLock<Regex> = OnceLock::new();
+    static DAY_FIRST: OnceLock<Regex> = OnceLock::new();
+    static MONTH_FIRST: OnceLock<Regex> = OnceLock::new();
+    let iso = ISO.get_or_init(|| Regex::new(r"(\d{4})-(\d{2})-(\d{2})").expect("valid pattern"));
+    if let Some(c) = iso.captures(text) {
+        let (y, m, d) = (c[1].parse().ok()?, c[2].parse().ok()?, c[3].parse().ok()?);
+        return Some(days_from_civil(y, m, d) * 86_400_000);
+    }
+    let day_first = DAY_FIRST.get_or_init(|| {
+        Regex::new(r"(?i)\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(\d{4})\b")
+            .expect("valid pattern")
+    });
+    if let Some(c) = day_first.captures(text) {
+        let m = month_number(&c[2])?;
+        return Some(days_from_civil(c[3].parse().ok()?, m, c[1].parse().ok()?) * 86_400_000);
+    }
+    let month_first = MONTH_FIRST.get_or_init(|| {
+        Regex::new(r"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\b")
+            .expect("valid pattern")
+    });
+    let c = month_first.captures(text)?;
+    let m = month_number(&c[1])?;
+    let d: i64 = c[2].parse().ok()?;
+    let days_now = now.div_euclid(86_400_000);
+    let year = match c.get(3) {
+        Some(y) => y.as_str().parse().ok()?,
+        None => {
+            let (y, _, _) = civil_from_days(days_now);
+            // A date with no year that is still ahead is last year's.
+            if days_from_civil(y, m, d) > days_now + 1 {
+                y - 1
+            } else {
+                y
+            }
+        }
+    };
+    Some(days_from_civil(year, m, d) * 86_400_000)
+}
+
+fn month_number(name: &str) -> Option<i64> {
+    let names = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let low = name.to_ascii_lowercase();
+    names.iter().position(|m| *m == low).map(|i| i as i64 + 1)
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The year, month and day for a count of days since 1970-01-01.
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
 }
 
 /// Words in a fragment of XHTML: tags removed, entities decoded.
@@ -351,6 +431,8 @@ mod tests {
             FicStatus::Finished
         );
         assert_eq!(fic_status(None, None), FicStatus::Unknown);
+        assert_eq!(fic_status(None, Some("In-Progress")), FicStatus::Ongoing);
+        assert_eq!(fic_status(None, Some("Complete")), FicStatus::Finished);
     }
 
     #[test]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kobo-sync"
+description = "Enables the kobo_sync command without any pre-configured scope."
+commands.allow = ["kobo_sync"]
+
+[[permission]]
+identifier = "deny-kobo-sync"
+description = "Denies the kobo_sync command without any pre-configured scope."
+commands.deny = ["kobo_sync"]

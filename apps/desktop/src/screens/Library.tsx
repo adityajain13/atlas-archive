@@ -22,6 +22,14 @@ const SHELVES: { status: ReadingStatus; title: string }[] = [
   { status: 'read', title: 'Read' },
 ];
 
+// The Reading shelf is in the order it was last read, newest first. A fic never opened goes last.
+function byLastRead(a: FicSummary, b: FicSummary): number {
+  if (a.last_read_at === b.last_read_at) return a.id - b.id;
+  if (a.last_read_at === null) return 1;
+  if (b.last_read_at === null) return -1;
+  return a.last_read_at < b.last_read_at ? 1 : -1;
+}
+
 // The first two rows of covers. Each shelf has room for as many as fit in two rows.
 function Shelf({ title, status, list }: { title: string; status: ReadingStatus; list: FicSummary[] }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -49,9 +57,19 @@ function Shelf({ title, status, list }: { title: string; status: ReadingStatus; 
             className="relative block rounded-lg focus-visible:outline-offset-4"
           >
             <Cover fic={fic} />
-            {fic.review_count > 0 && (
-              <span className="absolute -top-2 right-2 rounded-full border border-mossEdge bg-mossDeep px-2 py-0.5 text-xs text-mossLight">
-                {formatNumber(fic.review_count)} to review
+            {(fic.new_chapters > 0 || fic.review_count > 0) && (
+              // New chapters come first, then the review count; both stay in the link's name.
+              <span className="absolute -top-2 right-2 flex gap-1">
+                {fic.new_chapters > 0 && (
+                  <span className="rounded-full border border-mossEdge bg-mossDeep px-2 py-0.5 text-xs text-mossLight">
+                    {formatNumber(fic.new_chapters)} new
+                  </span>
+                )}
+                {fic.review_count > 0 && (
+                  <span className="rounded-full border border-mossEdge bg-mossDeep px-2 py-0.5 text-xs text-mossLight">
+                    {formatNumber(fic.review_count)} to review
+                  </span>
+                )}
               </span>
             )}
           </Link>
@@ -98,11 +116,14 @@ export function Library() {
     const active = fics.filter((f) => !f.removed);
     return SHELVES.map((s) => ({
       ...s,
-      list: sortFics(
-        active.filter((f) => f.reading_status === s.status),
-        'title',
-        'asc',
-      ),
+      list:
+        s.status === 'reading'
+          ? active.filter((f) => f.reading_status === 'reading').sort(byLastRead)
+          : sortFics(
+              active.filter((f) => f.reading_status === s.status),
+              'title',
+              'asc',
+            ),
     }));
   }, [fics]);
 
@@ -122,6 +143,7 @@ export function Library() {
   if (fics.every((f) => f.removed)) return <Welcome />;
 
   const count = fics.filter((f) => !f.removed).length;
+  const newFics = (fics ?? []).filter((f) => !f.removed && f.new_chapters > 0).length;
   return (
     <div>
       <header className="mb-8">
@@ -135,6 +157,13 @@ export function Library() {
         </div>
       </header>
       {error && <Notice className="mb-6">{error}</Notice>}
+      {newFics > 0 && (
+        <p className="-mt-4 mb-8 text-sm text-mossLight lg:text-base">
+          <Link to="/all?new=1" className="hover:underline">
+            New chapters in {plural(newFics, 'fic', 'fics')}
+          </Link>
+        </p>
+      )}
       {shelves.filter((s) => s.list.length > 0).map((s) => (
         <Shelf key={s.status} title={s.title} status={s.status} list={s.list} />
       ))}

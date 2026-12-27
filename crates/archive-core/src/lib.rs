@@ -2,6 +2,7 @@
 //! and similar non-story text at the edges of fanfic chapters, and cuts them out
 //! of an EPUB. Everything else in the book is left byte-identical.
 
+pub mod append;
 pub mod blocks;
 pub mod decide;
 pub mod details;

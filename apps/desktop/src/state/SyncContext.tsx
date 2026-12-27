@@ -18,6 +18,8 @@ interface SyncCtx {
   refresh: () => Promise<void>;
   // A run the person asked for. Its errors are thrown, for the card to show.
   syncNow: () => Promise<void>;
+  // An automatic run soon, on the same pacing as a library change made here. Used when the reader's place moves.
+  syncSoon: () => void;
 }
 
 const SyncCtxValue = createContext<SyncCtx | null>(null);
@@ -68,6 +70,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     syncNow().catch(() => {});
   }, [syncNow]);
 
+  const scheduleSoon = useCallback(() => {
+    if (changeTimer.current) clearTimeout(changeTimer.current);
+    changeTimer.current = setTimeout(() => {
+      changeTimer.current = null;
+      autoSync();
+    }, AUTO_AFTER_CHANGE_MS);
+  }, [autoSync]);
+
   useEffect(() => {
     alive.current = true;
     void refresh();
@@ -81,11 +91,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (!s || s.role !== 'phone' || s.peers.length === 0) return;
       // A change that came from a sync (or right after one) is not a change made here.
       if (busy.current || s.activity.kind === 'syncing' || Date.now() < quietUntil.current) return;
-      if (changeTimer.current) clearTimeout(changeTimer.current);
-      changeTimer.current = setTimeout(() => {
-        changeTimer.current = null;
-        autoSync();
-      }, AUTO_AFTER_CHANGE_MS);
+      scheduleSoon();
     }).then((u) => {
       unlistenLibrary = u;
     });
@@ -95,7 +101,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       unlistenLibrary?.();
       if (changeTimer.current) clearTimeout(changeTimer.current);
     };
-  }, [refresh, autoSync]);
+  }, [refresh, autoSync, scheduleSoon]);
 
   // The first sync, once the state is known.
   useEffect(() => {
@@ -119,12 +125,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     };
   }, [autoSync]);
 
-  const value = useMemo(() => ({ state, loadError, refresh, syncNow }), [state, loadError, refresh, syncNow]);
+  const value = useMemo(() => ({ state, loadError, refresh, syncNow, syncSoon: scheduleSoon }), [state, loadError, refresh, syncNow, scheduleSoon]);
   return <SyncCtxValue.Provider value={value}>{children}</SyncCtxValue.Provider>;
 }
 
 // Outside a provider (a screen rendered alone in a test) sync is simply not there: nothing is paired and nothing runs.
-const NO_SYNC: SyncCtx = { state: null, loadError: null, refresh: async () => {}, syncNow: async () => {} };
+const NO_SYNC: SyncCtx = { state: null, loadError: null, refresh: async () => {}, syncNow: async () => {}, syncSoon: () => {} };
 
 export function useSync(): SyncCtx {
   return useContext(SyncCtxValue) ?? NO_SYNC;

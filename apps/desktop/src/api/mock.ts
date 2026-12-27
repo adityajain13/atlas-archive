@@ -2,6 +2,8 @@
 import type { Backend, DropEvent, SiteWindow } from './backend';
 import { findLinks } from '../lib/links';
 import { createMockSync } from './mockSync';
+import { createMockReader } from './mockReader';
+import { createMockCurrent } from './mockCurrent';
 import type {
   Decision,
   FandomRef,
@@ -282,6 +284,12 @@ function buildStore(seeds: Seed[]): Stored[] {
       added_at: new Date(Date.UTC(2026, 9, 1 + (id % 80))).toISOString(),
       cover,
       removed: s.removed ?? false,
+      // A few fics show the new-chapter badge and the gone line, so both can be looked at in the browser.
+      new_chapters: id % 7 === 3 ? 2 : 0,
+      gone: id % 11 === 5,
+      // Reading seeds start part way through, so the Continue line and the cover shelf have something to show.
+      progress: s.reading === 'read' ? 1 : s.reading === 'reading' ? ((id * 13) % 80 + 10) / 100 : null,
+      last_read_at: s.reading === 'read' || s.reading === 'reading' ? new Date(Date.UTC(2026, 11, 1 + (id % 25))).toISOString() : null,
     };
     const detail: FicDetail = {
       ...summary,
@@ -536,7 +544,7 @@ export function createMockBackend(): Backend {
       const total = paths.length;
       const results: ImportOutcome[] = [];
       // Every outcome kind appears in a run, so the summary can be checked against each one.
-      const kinds: ImportOutcome['kind'][] = ['added', 'added', 'already_here', 'pdf', 'newer_copy', 'failed', 'added'];
+      const kinds: ImportOutcome['kind'][] = ['added', 'added', 'already_here', 'pdf_queued', 'newer_copy', 'failed', 'pdf_no_link', 'added'];
       let done = 0;
       const emit = (current: string | null, finished: boolean) => {
         const p: ImportProgress = { job, done, total, current, finished, results: [...results] };
@@ -575,8 +583,12 @@ export function createMockBackend(): Backend {
           const token = `token-${job}-${done}`;
           newerCopies.set(token, { fic_id: fic.summary.id, new_chapters: fic.summary.chapters + 2 });
           outcome = { kind, fic_id: fic.summary.id, title: fic.summary.title, token, old_chapters: fic.summary.chapters, new_chapters: fic.summary.chapters + 2 };
-        } else if (kind === 'pdf') {
-          outcome = { kind, name };
+        } else if (kind === 'pdf_queued') {
+          outcome = { kind, file: name, title: fic.summary.title, site: 'ffnet' };
+        } else if (kind === 'pdf_no_link') {
+          outcome = { kind, file: name, token: `token-pdf-${job}-${done}`, title: name.replace(/\.pdf$/i, '') };
+        } else if (kind === 'failed') {
+          outcome = { kind: 'failed', name, reason: 'This file could not be read. It may be damaged or not an EPUB.' };
         } else {
           outcome = { kind: 'failed', name, reason: 'This file could not be read. It may be damaged or not an EPUB.' };
         }
@@ -697,6 +709,32 @@ export function createMockBackend(): Backend {
     async onLinksShared() {
       return () => {};
     },
+    ...createMockCurrent({
+      ficsForChecks: () =>
+        store.map((st) => ({
+          id: st.summary.id,
+          title: st.summary.title,
+          site: st.summary.site,
+          ongoing: st.summary.fic_status === 'ongoing',
+          url: st.summary.site === 'ao3' ? `https://archiveofourown.org/works/${st.summary.id}` : `https://www.fanfiction.net/s/${st.summary.id}/${st.summary.chapters}/`,
+        })),
+      addChapters: (id, n) => {
+        const st = store.find((x) => x.summary.id === id);
+        if (!st) return;
+        st.summary.chapters += n;
+        st.summary.new_chapters += n;
+        st.detail.chapters = st.summary.chapters;
+      },
+      pdfToFic: () => 0,
+      changed: () => emitLibrary(),
+    }),
+    ...createMockReader({
+      find: (id) => {
+        const s = byId(id);
+        return { summary: s.summary, detail: s.detail };
+      },
+      changed: () => emitLibrary(),
+    }),
     ...createMockSync({
       ficSummary: (id) => {
         const s = store.find((x) => x.summary.id === id);
@@ -753,7 +791,9 @@ function mockSite(state: { url: string | null; reads: number }): SiteWindow {
       state.reads += 1;
       const link = findLinks(state.url)[0];
       const fixture = link ? FETCH_FIXTURES[link.key] : undefined;
-      if (!link || !fixture) return { kind: 'missing', url: state.url, html: null };
+      // A library fic's own page (a check) always reads as a fic in the mock; a link that is not a fic is missing.
+      if (!link) return { kind: 'missing', url: state.url, html: null };
+      if (!fixture) return { kind: 'fic', url: state.url, html: '<div class="mock-page">Invented text.</div>' };
       if (fixture.missing) return { kind: 'missing', url: state.url, html: null };
       if (fixture.check && state.reads <= fixture.check) return { kind: 'check', url: state.url, html: null };
       if (state.reads === 1) return { kind: 'loading', url: state.url, html: null };

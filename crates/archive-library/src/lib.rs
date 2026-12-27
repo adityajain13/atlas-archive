@@ -7,12 +7,18 @@
 //! never blocks reads from the UI.
 
 mod build;
+pub mod checks;
 mod colour;
 mod cover;
+mod device;
 mod edit;
 mod error;
 mod files;
+mod fonts;
 mod import;
+mod reader;
+mod reader_html;
+mod reader_search;
 mod rebuild;
 mod review;
 mod schema;
@@ -21,6 +27,7 @@ mod stamp;
 mod store;
 mod sync;
 pub mod types;
+mod wanted;
 
 use files::Layout;
 use rusqlite::Connection;
@@ -47,6 +54,11 @@ pub struct Library {
     pub(crate) layout: Layout,
     pub(crate) db: Mutex<Connection>,
     pub(crate) work: Mutex<()>,
+    /// The book the reader has open, kept between calls.
+    pub(crate) reader: Mutex<Option<reader::OpenBook>>,
+    /// How many times each book's clean copy has been rebuilt in this run. The reader
+    /// compares it so a rebuild is seen even when the file size and time do not change.
+    pub(crate) builds: Mutex<std::collections::HashMap<i64, u64>>,
 }
 
 impl Library {
@@ -67,6 +79,8 @@ impl Library {
             layout,
             db: Mutex::new(conn),
             work: Mutex::new(()),
+            reader: Mutex::new(None),
+            builds: Mutex::new(std::collections::HashMap::new()),
         };
         files::sweep_temp(&[
             lib.layout.root.clone(),
@@ -191,8 +205,10 @@ impl Library {
                 });
             }
         }
+        let from_pdf = wanted::pdf_sourced(&conn, id)?;
         Ok(FicDetail {
             fic: summary,
+            from_pdf,
             summary: row.summary.clone(),
             source_url: row.source_url.clone(),
             rating: row.rating.clone(),

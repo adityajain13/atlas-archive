@@ -6,7 +6,8 @@ use crate::{blocking, AppState};
 use archive_fetch::{find_links, Clock, FetchStep};
 use archive_library::{KnownFic, Site as LibSite};
 use serde::Serialize;
-use tauri::State;
+use serde_json::json;
+use tauri::{AppHandle, Emitter, State};
 
 /// One fic link found in the pasted text.
 #[derive(Debug, Clone, Serialize)]
@@ -38,13 +39,16 @@ pub(crate) fn lib_site(site: archive_fetch::Site) -> LibSite {
 /// Every AO3 or FF.net fic link in the text, in order, each once.
 #[tauri::command]
 pub async fn parse_links(
+    app: AppHandle,
     state: State<'_, AppState>,
     text: String,
 ) -> Result<Vec<LinkView>, String> {
     let lib = state.lib.clone();
-    blocking(move || {
+    let views = blocking(move || {
         let mut out = Vec::new();
         for (link, url) in find_links(&text) {
+            // A pasted link joins the wanted list; a fic already here is not queued.
+            let _ = lib.wanted_add_link(&url);
             let known = lib
                 .known_fic(lib_site(link.site), &link.number)
                 .map_err(|e| e.to_string())?
@@ -62,7 +66,9 @@ pub async fn parse_links(
         }
         Ok(out)
     })
-    .await
+    .await?;
+    let _ = app.emit("wanted-changed", json!({}));
+    Ok(views)
 }
 
 /// Starts a fic from a pasted link, or resumes it. Says what to load next and how long to wait.

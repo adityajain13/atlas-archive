@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, fetchPace } from '../api';
-import type { ImportOutcome, LinkView } from '../api/types';
+import type { CheckReason, CheckResult, DueCheck, ImportOutcome, LinkView } from '../api/types';
 import { errorText } from '../lib/errors';
-import { fetchFic, fetchSummary, type FetchDeps, type FicEnd } from '../lib/fetcher';
+import { fetchFic, fetchSummary, GONE, TOO_LONG, type FetchDeps, type FicEnd } from '../lib/fetcher';
+import { gapAfterCheck, runCheck, type CheckDeps, type CheckRun } from '../lib/checks';
 import { doneText, fetchNotice } from '../lib/fetchNotice';
-import { failWaitingOnSite, isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
+import { isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
+import { afterFailure, nextJob, REST_MS } from '../lib/queue';
 import { isAndroid } from '../lib/platform';
 import { useImport } from './ImportContext';
 
@@ -32,6 +34,22 @@ interface FetchState {
   showSite: () => void;
   // Gets a missing summary from FF.net, after any fics that are waiting. Resolves to false when the site has none.
   getSummary: (ficId: number, storyUrl: string) => Promise<boolean>;
+  // The button on a fic page: checks now, ignoring the times. Resolves to what the check found, or why it stopped.
+  checkNow: (ficId: number) => Promise<CheckRun>;
+  // Fics from the wanted list that the PDF stood in for this session, for the sheet's line about them.
+  pdfsUsed: number;
+  // Looks for the next wanted fic when nothing is running, and sets the failed ones waiting again.
+  refreshWanted: () => void;
+  retryWanted: () => void;
+  // Takes a row out of the list when it is not being fetched now (the wanted list's Remove).
+  forget: (key: string) => void;
+}
+
+interface CheckJob {
+  due: DueCheck;
+  manual: boolean;
+  done: (r: CheckRun) => void;
+  failed: (e: unknown) => void;
 }
 
 interface SummaryJob {
@@ -53,6 +71,13 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const busy = useRef(false);
   const current = useRef<{ key: string; abort: AbortController } | null>(null);
   const summaries = useRef<SummaryJob[]>([]);
+  const triesRef = useRef(new Map<string, number>());
+  const checks = useRef<CheckJob[]>([]);
+  // Between two fics from the checks the site rests 20 to 40 seconds; the person's own fics never wait.
+  const nextCheckAt = useRef(0);
+  const restUntil = useRef<Partial<Record<'ao3' | 'ffnet', number>>>({});
+  const polling = useRef(false);
+  const [pdfsUsed, setPdfsUsed] = useState(0);
   const pace = fetchPace();
 
   const write = useCallback((next: FetchRow[]) => {
@@ -82,6 +107,10 @@ export function FetchProvider({ children }: { children: ReactNode }) {
           })
           .catch(() => {});
       }
+      // A fic that is in the library, or added now, is off the wanted list.
+      if (o && (o.kind === 'added' || o.kind === 'already_here' || o.kind === 'newer_copy')) void api.wantedDone(key).catch(() => {});
+      // Anything else must also leave its place, or the ones behind it would wait for ever.
+      else void api.wantedFailed(key, o?.kind === 'failed' ? o.reason : 'It could not be added.', false).catch(() => {});
       patch(key, (r) => {
         if (!o) return { ...r, state: { status: 'cancelled' } };
         switch (o.kind) {
@@ -102,8 +131,10 @@ export function FetchProvider({ children }: { children: ReactNode }) {
                 new_chapters: o.new_chapters,
               },
             };
-          case 'pdf':
-            return { ...r, state: { status: 'failed', reason: 'This is a PDF. Reading PDFs comes later.' } };
+          case 'pdf_queued':
+          case 'pdf_here':
+          case 'pdf_no_link':
+            return { ...r, state: { status: 'failed', reason: 'This is a PDF, not a fic link.' } };
           case 'failed':
             return { ...r, state: { status: 'failed', reason: o.reason } };
         }
@@ -112,11 +143,26 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     [patch],
   );
 
-  // Starts the next waiting fic, if none is running. When the queue is empty the site window is closed.
+  // Starts the next job, if none is running: the person's fics, then summaries, then checks (see lib/queue.ts).
   const pump = useCallback(() => {
     if (busy.current) return;
-    const next = rowsRef.current.find((r) => r.state.status === 'waiting');
-    const job = next ? undefined : summaries.current.shift();
+    const now = Date.now();
+    const waitingRows = rowsRef.current.filter((r) => r.state.status === 'waiting');
+    const decision = nextJob({
+      rowSites: waitingRows.map((r) => r.site),
+      summaries: summaries.current.length,
+      checks: checks.current.map((c) => ({ site: c.due.site, manual: c.manual, ficId: c.due.fic_id })),
+      now,
+      nextCheckAt: nextCheckAt.current,
+      hidden: isAndroid() && document.visibilityState === 'hidden',
+      restUntil: restUntil.current,
+    });
+    if (decision.kind === 'wait') {
+      window.setTimeout(() => pumpRef.current(), Math.max(decision.ms, 50));
+      return;
+    }
+    const next = decision.kind === 'row' ? rowsRef.current.find((r) => r.key === waitingRows[decision.index]?.key) : undefined;
+    const job = decision.kind === 'summary' ? summaries.current.shift() : undefined;
     if (job) {
       busy.current = true;
       const abort = new AbortController();
@@ -135,6 +181,45 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (!next) {
+      if (decision.kind === 'check') {
+        const check = checks.current.splice(decision.index, 1)[0];
+        busy.current = true;
+        const abort = new AbortController();
+        current.current = { key: `check-${check.due.fic_id}`, abort };
+        const deps: CheckDeps = {
+          begin: api.fetchBegin,
+          page: api.fetchPage,
+          drop: api.fetchDrop,
+          site: api.site,
+          pace,
+          report: () => {},
+          // A fic the person added waits for the page in hand to finish, then the check pauses.
+          yieldNow: () => rowsRef.current.some((r) => r.state.status === 'waiting'),
+          checkPage: api.checkPage,
+          checkFailed: api.checkFailed,
+        };
+        void runCheck(check.due, abort.signal, deps)
+          .then((r) => {
+            if ('paused' in r) {
+              // Back to the front of the checks, from the page that was next.
+              checks.current.unshift({ ...check, due: { ...check.due, url: r.paused.url } });
+              return;
+            }
+            if ('failed' in r && (r.failed === 'blocked' || r.failed === 'check')) {
+              restUntil.current[check.due.site] = Date.now() + REST_MS;
+            }
+            check.done(r);
+          })
+          .catch(check.failed)
+          .finally(() => {
+            current.current = null;
+            busy.current = false;
+            if (!check.manual) nextCheckAt.current = Date.now() + gapAfterCheck(Math.random());
+            pumpRef.current();
+          });
+        return;
+      }
+      refreshWantedRef.current();
       void api.site.close().catch(() => {});
       return;
     }
@@ -161,15 +246,30 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       current.current = null;
       if (end.end === 'finished') {
         patch(key, (r) => ({ ...r, state: { status: 'adding' } }));
+        triesRef.current.clear();
         void start([end.path], (outcomes) => onOutcome(key, outcomes));
       } else if (end.end === 'failed') {
-        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: end.reason } }));
-        if (end.blocked) {
-          // The site asked us to slow down: the rest of its fics wait for a later try, not this one.
-          write(failWaitingOnSite(rowsRef.current, next.site, end.reason));
+        const tries = (triesRef.current.get(key) ?? 0) + 1;
+        triesRef.current.set(key, tries);
+        const gone = end.reason === GONE;
+        const again = afterFailure({ gone, blocked: end.blocked, needed: end.needed === true, timedOut: end.reason === TOO_LONG }, tries);
+        if (again) {
+          restUntil.current[next.site] = Date.now() + again.rest;
+          patch(key, (r) => ({ ...r, state: { status: 'waiting', why: again.why } }));
+          return;
         }
+        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: end.reason } }));
+        // A fic gone from the site turns its PDF into the fic; the wanted list is told either way.
+        await api
+          .wantedFailed(key, end.reason, gone)
+          .then((r) => {
+            if (r.usedPdf !== null) setPdfsUsed((n) => n + 1);
+          })
+          .catch(() => {});
       } else {
         patch(key, (r) => (r.state.status === 'cancelled' ? r : { ...r, state: { status: 'cancelled' } }));
+        // Out of the way of the next one, and still in the list to try again.
+        await api.wantedFailed(key, 'Cancelled.', false).catch(() => {});
       }
     };
     void run()
@@ -186,6 +286,27 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   // The finally block calls the latest pump, so a chain of fics never calls a stale one.
   const pumpRef = useRef(pump);
   pumpRef.current = pump;
+
+  // Asks for the next wanted fic when nothing is waiting, and gives it a row. The Rust half keeps the order.
+  const refreshWanted = useCallback(() => {
+    if (polling.current) return;
+    if (rowsRef.current.some((r) => r.state.status === 'waiting' || r.state.status === 'working')) return;
+    polling.current = true;
+    void api
+      .wantedNext()
+      .then((w) => {
+        if (!w || !w.url || (w.site !== 'ao3' && w.site !== 'ffnet')) return;
+        if (rowsRef.current.some((r) => r.key === w.key)) return;
+        write([...rowsRef.current, { key: w.key, site: w.site, url: w.url, decided: null, state: { status: 'waiting' } }]);
+        pumpRef.current();
+      })
+      .catch(() => {})
+      .finally(() => {
+        polling.current = false;
+      });
+  }, [write]);
+  const refreshWantedRef = useRef(refreshWanted);
+  refreshWantedRef.current = refreshWanted;
 
   const addLinks = useCallback(
     async (text: string): Promise<AddResult> => {
@@ -265,6 +386,85 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const checkNow = useCallback((ficId: number) => {
+    return new Promise<CheckRun>((done, failed) => {
+      void api
+        .checkNow(ficId)
+        .then((due) => {
+          checks.current.unshift({ due, manual: true, done, failed });
+          pumpRef.current();
+        })
+        .catch(failed);
+    });
+  }, []);
+
+  // Asks the Rust half what is due, but only when nothing else is running: the person's fics go first.
+  const scheduleDue = useCallback(async () => {
+    if (busy.current || rowsRef.current.some((r) => r.state.status === 'waiting')) return;
+    try {
+      const paired = isAndroid() ? (await api.syncState()).peers.length > 0 : false;
+      const due = await api.checksDue(paired);
+      const queued = new Set(checks.current.map((c) => c.due.fic_id));
+      for (const d of due) {
+        if (queued.has(d.fic_id)) continue;
+        checks.current.push({ due: d, manual: false, done: () => {}, failed: () => {} });
+      }
+      pumpRef.current();
+    } catch {
+      // A check that cannot be asked for is tried at the next time.
+    }
+  }, []);
+  const scheduleDueRef = useRef(scheduleDue);
+  scheduleDueRef.current = scheduleDue;
+
+  const retryWanted = useCallback(() => {
+    void api
+      .wantedRetry()
+      .then(() => {
+        write(rowsRef.current.map((r) => (r.state.status === 'failed' && r.url ? { ...r, state: { status: 'waiting' } } : r)));
+        pumpRef.current();
+      })
+      .catch(() => {});
+  }, [write]);
+
+  const forget = useCallback(
+    (key: string) => {
+      write(rowsRef.current.filter((r) => r.key !== key || r.state.status === 'working' || r.state.status === 'adding'));
+      void api.wantedRemove(key).catch(() => {});
+    },
+    [write],
+  );
+
+  // Times for the checks: 20 seconds after start, when the Rust half ticks (every 10 minutes and after a sync), when
+  // a sync changes, and every 10 minutes while the window is in view.
+  useEffect(() => {
+    const first = window.setTimeout(() => void scheduleDueRef.current(), 20_000);
+    const every = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void scheduleDueRef.current();
+    }, 10 * 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') pumpRef.current();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    let offTick: (() => void) | null = null;
+    let offSync: (() => void) | null = null;
+    let offWanted: (() => void) | null = null;
+    let disposed = false;
+    void api.onChecksTick(() => void scheduleDueRef.current()).then((u) => (disposed ? u() : (offTick = u)));
+    void api.onSyncChanged(() => void scheduleDueRef.current()).then((u) => (disposed ? u() : (offSync = u)));
+    void api.onWantedChanged(() => refreshWantedRef.current()).then((u) => (disposed ? u() : (offWanted = u)));
+    refreshWantedRef.current();
+    return () => {
+      disposed = true;
+      window.clearTimeout(first);
+      window.clearInterval(every);
+      document.removeEventListener('visibilitychange', onVisible);
+      offTick?.();
+      offSync?.();
+      offWanted?.();
+    };
+  }, []);
+
   // A fic link shared from another app starts at once. The phone also opens the sheet; on the PC the links come from
   // the browser while the app is out of sight or in use for something else, so nothing pops up.
   useEffect(() => {
@@ -330,8 +530,13 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       clearFinished,
       showSite,
       getSummary,
+      checkNow,
+      pdfsUsed,
+      refreshWanted,
+      retryWanted,
+      forget,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, decideNewer, clearFinished, showSite, getSummary],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

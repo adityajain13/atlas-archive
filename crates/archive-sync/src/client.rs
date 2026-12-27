@@ -245,6 +245,7 @@ fn run_session(
         fics_out: summary.theirs.added,
         changes_in: summary.mine.changed + summary.mine.asks_added,
         changes_out: summary.theirs.changed + summary.theirs.asks_added,
+        quiet: summary.mine.quiet,
     })
 }
 

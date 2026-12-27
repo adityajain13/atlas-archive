@@ -4,10 +4,15 @@
 
 #[cfg(desktop)]
 pub mod browser;
+mod checking;
 mod fetching;
 mod incoming;
+#[cfg(desktop)]
+mod kobo;
+mod reader;
 mod site;
 mod syncing;
+mod wanted;
 
 use archive_library::{
     Decision, FandomRow, FicDetail, FicPatch, FicSummary, ImportProgress, ItemRef, Library,
@@ -40,14 +45,19 @@ pub struct AppState {
     queue: Mutex<mpsc::Sender<ImportJob>>,
     /// Steps of the pasted fic links. One at a time, so the pacing holds across fics.
     fetcher: Arc<Mutex<archive_fetch::Fetcher>>,
+    /// Checks of fics already in the library, kept current.
+    checks: checking::Shared,
+    /// The Kobo watch and copy state. The Kobo is a PC feature only.
+    #[cfg(desktop)]
+    kobo: Arc<kobo::Shared>,
 }
 
-fn changed(app: &AppHandle) {
+pub(crate) fn changed(app: &AppHandle) {
     let _ = app.emit("library-changed", json!({}));
 }
 
 /// Runs blocking library work off the UI thread.
-async fn blocking<T, F>(f: F) -> Result<T, String>
+pub(crate) async fn blocking<T, F>(f: F) -> Result<T, String>
 where
     F: FnOnce() -> Result<T, String> + Send + 'static,
     T: Send + 'static,
@@ -492,12 +502,25 @@ pub fn run() {
                 incoming_root,
             );
             let sync = syncing::SyncApp::new(app.handle().clone(), lib.clone(), data.join("sync"));
+            let checks = Arc::new(Mutex::new(checking::CheckState::new(
+                data.join("checking"),
+                fetch_seed,
+            )));
+            #[cfg(desktop)]
+            checking::start_clock(app.handle().clone());
+            #[cfg(desktop)]
+            let kobo = kobo::Shared::new();
+            #[cfg(desktop)]
+            kobo::start_watch(app.handle().clone(), lib.clone(), kobo.clone());
             app.manage(AppState {
                 lib,
                 jobs,
                 next_job: AtomicU64::new(0),
                 queue: Mutex::new(queue),
                 fetcher: Arc::new(Mutex::new(fetcher)),
+                checks,
+                #[cfg(desktop)]
+                kobo,
             });
             app.manage(sync);
             #[cfg(desktop)]
@@ -519,6 +542,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            checking::checks_due,
+            checking::check_now,
+            checking::check_page,
+            checking::check_failed,
             list_fics,
             get_fic,
             update_fic,
@@ -550,6 +577,17 @@ pub fn run() {
             fetching::fetch_page,
             fetching::fetch_drop,
             fetching::read_summary,
+            reader::reader_open,
+            reader::reader_chapter,
+            reader::reader_save_spot,
+            reader::reader_search,
+            reader::bookmark_add,
+            reader::bookmark_update,
+            reader::bookmark_remove,
+            reader::fonts_list,
+            reader::fonts_add,
+            reader::fonts_remove,
+            reader::pick_font_paths,
             site::site_open,
             site::site_read,
             site::site_show,
@@ -566,7 +604,31 @@ pub fn run() {
             syncing::sync_set_start_with_windows,
             syncing::sync_find,
             syncing::sync_pair,
+            wanted::wanted_list,
+            wanted::wanted_next,
+            wanted::wanted_done,
+            wanted::wanted_failed,
+            wanted::wanted_link,
+            wanted::wanted_use_pdf,
+            wanted::wanted_remove,
+            wanted::wanted_retry,
+            wanted::open_url,
+            #[cfg(desktop)]
+            kobo::kobo_state,
+            #[cfg(desktop)]
+            kobo::kobo_sync,
+            #[cfg(desktop)]
+            kobo::kobo_cancel,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Fanfiction Archive");
+        .build(tauri::generate_context!())
+        .expect("error while building Fanfiction Archive")
+        .run(|app, event| {
+            // Exit asks a running Kobo copy to stop before its next book.
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AppState>().kobo.cancel();
+            }
+            #[cfg(not(desktop))]
+            let _ = (app, event);
+        });
 }

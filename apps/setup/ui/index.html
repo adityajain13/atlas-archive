@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Install Fanfiction Archive</title>
+    <link rel="stylesheet" href="setup.css" />
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <div class="shelf" data-tauri-drag-region aria-hidden="true">
+      <img src="icon.png" alt="" data-tauri-drag-region />
+    </div>
+    <main>
+      <div class="bar" data-tauri-drag-region>
+        <button type="button" id="hide" aria-label="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8" /></svg></button>
+        <button type="button" id="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7" /></svg></button>
+      </div>
+
+      <form id="choose">
+        <h1>Fanfiction Archive</h1>
+        <p class="lead" id="lead">Your fics in one place, without the author's notes.</p>
+        <fieldset>
+          <legend class="unseen">Options</legend>
+          <label><input type="checkbox" id="start_menu" /><span class="box"></span>Start menu shortcut</label>
+          <label><input type="checkbox" id="desktop" /><span class="box"></span>Desktop shortcut</label>
+          <label><input type="checkbox" id="with_windows" /><span class="box"></span><span>Start with Windows<small>Waits by the clock, so your phone can sync</small></span></label>
+        </fieldset>
+        <div class="folder">
+          <span id="folder_name">Folder</span>
+          <output id="folder" aria-labelledby="folder_name"></output>
+          <button type="button" class="link" id="change">Change</button>
+        </div>
+        <p class="problem" id="problem" role="alert"></p>
+        <div class="end"><button type="submit" class="main" id="go">Install</button></div>
+      </form>
+
+      <section id="working" hidden>
+        <h1>Installing</h1>
+        <p class="lead" role="status">This takes a few seconds.</p>
+        <div class="line"><span></span></div>
+      </section>
+
+      <section id="done" hidden>
+        <h1 tabindex="-1" id="done_title">Installed</h1>
+        <p class="lead" id="done_lead">Fanfiction Archive is ready.</p>
+        <div class="end">
+          <button type="button" class="plain" id="leave">Close</button>
+          <button type="button" class="main" id="open">Open</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

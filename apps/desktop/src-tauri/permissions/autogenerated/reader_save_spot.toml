@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reader-save-spot"
+description = "Enables the reader_save_spot command without any pre-configured scope."
+commands.allow = ["reader_save_spot"]
+
+[[permission]]
+identifier = "deny-reader-save-spot"
+description = "Denies the reader_save_spot command without any pre-configured scope."
+commands.deny = ["reader_save_spot"]

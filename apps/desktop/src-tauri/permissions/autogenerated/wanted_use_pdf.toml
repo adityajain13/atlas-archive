@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wanted-use-pdf"
+description = "Enables the wanted_use_pdf command without any pre-configured scope."
+commands.allow = ["wanted_use_pdf"]
+
+[[permission]]
+identifier = "deny-wanted-use-pdf"
+description = "Denies the wanted_use_pdf command without any pre-configured scope."
+commands.deny = ["wanted_use_pdf"]

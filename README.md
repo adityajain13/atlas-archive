@@ -15,6 +15,14 @@ review list instead of being cut.
 
 `apps/firefox` puts a small button by each fic on AO3 and FF.net that sends it to the app on the same PC, and marks the ones already in the library. It talks to the app through Firefox's native messaging, so nothing listens on the network.
 
+## Reading
+
+The built-in reader is the same on Windows and Android: scroll or pages, four themes, bundled fonts or your own, contents, bookmarks and search. The spot and the bookmarks sync between the phone and the PC.
+
+## New chapters, old PDFs and a Kobo
+
+Ongoing fics are checked once a day and new chapters are added by themselves. Changes to chapters you already have are never taken without asking. A PDF from an old fic site is swapped for a fresh copy through the link inside it, or turned into a fic when the story is gone. A Kobo plugged into the PC gets every fic, and keeps up to date.
+
 ## Sync on the same Wi-Fi
 
 The PC and the phone can keep the same books. While the PC app runs with a paired phone,

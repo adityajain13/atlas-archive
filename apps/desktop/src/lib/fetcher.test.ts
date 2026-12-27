@@ -145,7 +145,7 @@ describe('fetchFic: the person is needed', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(updates).toContainEqual({ state: 'needs_you' });
     await vi.advanceTimersByTimeAsync(1500);
-    expect(await run).toEqual({ end: 'failed', reason: TOO_LONG, blocked: false });
+    expect(await run).toEqual({ end: 'failed', reason: TOO_LONG, blocked: false, needed: true });
   });
 });
 
@@ -180,7 +180,7 @@ describe('fetchFic: plain failures', () => {
     const { d } = deps(f.site);
     const run = fetchFic(AO3, new AbortController().signal, d);
     await vi.advanceTimersByTimeAsync(2500);
-    expect(await run).toEqual({ end: 'failed', reason: TOO_LONG, blocked: false });
+    expect(await run).toEqual({ end: 'failed', reason: TOO_LONG, blocked: false, needed: false });
   });
 
   it('a page the reader cannot use fails with the Rust sentence and keeps the saved pages', async () => {

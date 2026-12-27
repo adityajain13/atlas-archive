@@ -11,6 +11,7 @@ import { btnDangerText, btnLinkText, btnPrimary, btnSecondary, chipCls, fieldCls
 import { errorText } from '../lib/errors';
 import { exportFileName } from '../lib/fileName';
 import { formatNumber, plural, sentences } from '../lib/format';
+import { checkWords as checkWordsFor } from '../lib/checks';
 import { FIC_STATUS_LABEL, POSITION_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { useFetch } from '../state/FetchContext';
 import { useLibrary } from '../state/LibraryContext';
@@ -25,7 +26,7 @@ export function FicPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { fics } = useLibrary();
-  const { getSummary } = useFetch();
+  const { getSummary, checkNow } = useFetch();
   const [detail, setDetail] = useState<FicDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -35,7 +36,11 @@ export function FicPage() {
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [summaryBusy, setSummaryBusy] = useState(false);
+  const [checkBusy, setCheckBusy] = useState(false);
+  const [checkWords, setCheckWords] = useState<string | null>(null);
   const [allChapters, setAllChapters] = useState(false);
+  // Where the reader last was, in words the button can show. Only asked for a fic that has been opened.
+  const [resume, setResume] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -50,6 +55,28 @@ export function FicPage() {
   useEffect(() => {
     void load();
   }, [load, fics]);
+
+  const progress = detail?.progress ?? null;
+  const chapterTotal = detail?.chapters ?? 0;
+  const removedNow = detail?.removed ?? false;
+  useEffect(() => {
+    if (progress === null || removedNow) {
+      setResume(null);
+      return;
+    }
+    let live = true;
+    api
+      .readerOpen(id)
+      .then((book) => {
+        if (live && book.spot) setResume(`Chapter ${book.spot.chapter + 1} of ${chapterTotal}, ${Math.round(progress * 100)}%`);
+      })
+      .catch(() => {
+        if (live) setResume(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, progress, chapterTotal, removedNow]);
 
   const back = () => {
     if (location.key !== 'default') navigate(-1);
@@ -81,6 +108,27 @@ export function FicPage() {
       setActionError(errorText(e, 'The summary could not be fetched. Try again.'));
     } finally {
       setSummaryBusy(false);
+    }
+  };
+
+  // Checks now, ignoring the times. The words say what the check found; new chapters reload the page.
+  const checkFic = async () => {
+    setCheckBusy(true);
+    setCheckWords(null);
+    setActionError(null);
+    try {
+      const r = await checkNow(id);
+      if ('failed' in r) setCheckWords(checkWordsFor('failed', 0, r.failed));
+      else if ('cancelled' in r) setCheckWords('The check was stopped. Try again.');
+      else if ('paused' in r) setCheckWords('The check is paused while other fics are added. It will finish after them.');
+      else {
+        setCheckWords(checkWordsFor(r.result, r.added));
+        if (r.result === 'added' || r.result === 'filled' || r.result === 'asks') await load();
+      }
+    } catch (e) {
+      setActionError(errorText(e, 'The check could not be started. Try again.'));
+    } finally {
+      setCheckBusy(false);
     }
   };
 
@@ -158,6 +206,21 @@ export function FicPage() {
             </button>
           )}
 
+          {detail.gone && !detail.removed && <p className="-mt-3 text-sm text-muted lg:text-base">This fic is not on FF.net any more. Your copy is safe.</p>}
+          {detail.from_pdf && <p className="-mt-3 text-sm text-muted lg:text-base">Made from your PDF, because it is not on FF.net any more.</p>}
+          {!detail.removed && (detail.site === 'ao3' || detail.site === 'ffnet') && detail.source_url && (
+            <div className="-mt-3 flex flex-col items-start gap-2">
+              <button type="button" disabled={checkBusy} onClick={() => void checkFic()} className={`${btnLinkText} w-fit`}>
+                {checkBusy ? 'Checking' : 'Check for new chapters'}
+              </button>
+              {checkWords && (
+                <p role="status" className="text-sm text-mossLight lg:text-base">
+                  {checkWords}
+                </p>
+              )}
+            </div>
+          )}
+
           {notice && (
             <p role="status" className="text-sm text-mossLight lg:text-base">
               {notice}
@@ -174,8 +237,23 @@ export function FicPage() {
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" disabled={busy} onClick={() => void open()} className={btnPrimary}>
-                Open
+              {progress === null ? (
+                <Link to={`/read/${id}`} className={btnPrimary}>
+                  Read
+                </Link>
+              ) : (
+                <span className="flex flex-col gap-1">
+                  <Link to={`/read/${id}`} className={btnPrimary}>
+                    Continue
+                  </Link>
+                  {detail.new_chapters > 0 && (
+                    <span className="text-sm text-mossLight">{plural(detail.new_chapters, 'new chapter', 'new chapters')}</span>
+                  )}
+                  {resume && <span className="text-sm text-muted">{resume}</span>}
+                </span>
+              )}
+              <button type="button" disabled={busy} onClick={() => void open()} className={btnSecondary}>
+                Open in another app
               </button>
               <button type="button" disabled={busy} onClick={() => void save()} className={btnSecondary}>
                 Save a copy
@@ -221,7 +299,7 @@ export function FicPage() {
 
           <dl className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
             <Fact label="Pairing" value={detail.pairing ?? 'No pairing'} />
-            <Fact label="Status" value={FIC_STATUS_LABEL[detail.fic_status]} />
+            <Fact label="Story" value={FIC_STATUS_LABEL[detail.fic_status]} />
             <Fact label="Source" value={sourceLabel} />
             <Fact label="Fandom" value={fandoms} />
             <Fact label="Words" value={formatNumber(detail.words)} />
@@ -526,7 +604,7 @@ function EditSheet({
         </div>
         <div className="flex flex-col gap-2">
           <label htmlFor="ed-status" className="text-sm text-muted lg:text-base">
-            Fic status
+            Story
           </label>
           <select id="ed-status" value={status} onChange={(e) => setStatus(e.target.value as FicDetail['fic_status'])} className={`${selectCls} w-full rounded-lg`}>
             {(['finished', 'ongoing', 'abandoned', 'unknown'] as const).map((s) => (

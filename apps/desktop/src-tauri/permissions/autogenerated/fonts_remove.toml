@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fonts-remove"
+description = "Enables the fonts_remove command without any pre-configured scope."
+commands.allow = ["fonts_remove"]
+
+[[permission]]
+identifier = "deny-fonts-remove"
+description = "Denies the fonts_remove command without any pre-configured scope."
+commands.deny = ["fonts_remove"]

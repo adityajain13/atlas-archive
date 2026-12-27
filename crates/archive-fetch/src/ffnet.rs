@@ -94,6 +94,11 @@ fn is_genre_line(seg: &str) -> bool {
 
 /// Reads a chapter page. Errors are plain sentences.
 pub fn parse(html: &str) -> Result<Page, String> {
+    parse_at(html, now_secs())
+}
+
+/// `parse` with the clock passed in, so the status rules can be tested on fixed dates.
+fn parse_at(html: &str, now: i64) -> Result<Page, String> {
     let doc = Html::parse_fragment(html);
     let mobile = doc.select(&sel("#storycontent")).next();
     let story_el = mobile
@@ -105,7 +110,7 @@ pub fn parse(html: &str) -> Result<Page, String> {
     }
     let story = xhtml::inner(story_el);
     if mobile.is_some() {
-        return Ok(mobile_page(&doc, story, story_text));
+        return Ok(mobile_page(&doc, story, story_text, now));
     }
 
     let title = doc
@@ -134,6 +139,13 @@ pub fn parse(html: &str) -> Result<Page, String> {
     if let Some(line) = grey_line(&doc) {
         read_grey_line(&line, &mut facts);
     }
+    let published = grey_published(&doc).or_else(|| {
+        facts
+            .published
+            .as_deref()
+            .and_then(|t| date_text_secs(t, now))
+    });
+    full_status(&mut facts, total, published, now);
 
     Ok(Page {
         title,
@@ -214,7 +226,7 @@ pub fn find_summary(html: &str, number: &str) -> SummaryFound {
 
 /// The page FF.net gives to phones. It has no summary, and word counts are rounded there
 /// (the app counts words itself).
-fn mobile_page(doc: &Html, story: String, story_text: String) -> Page {
+fn mobile_page(doc: &Html, story: String, story_text: String, now: i64) -> Page {
     let text_of = |el: ElementRef<'_>| tidy(&el.text().collect::<Vec<_>>().join(" "));
     let content = doc.select(&sel("#content")).next();
     let title = content
@@ -258,6 +270,12 @@ fn mobile_page(doc: &Html, story: String, story_text: String) -> Page {
         .max()
         .unwrap_or(1);
     let selected = selected.unwrap_or(1);
+    let total = linked.max(listed).max(selected);
+    let published = facts
+        .published
+        .as_deref()
+        .and_then(|t| date_text_secs(t, now));
+    phone_status(&mut facts, total, published, now);
     Page {
         title,
         authors,
@@ -266,10 +284,134 @@ fn mobile_page(doc: &Html, story: String, story_text: String) -> Page {
         facts,
         heading,
         selected,
-        total: linked.max(listed).max(selected),
+        total,
         story,
         story_text,
     }
+}
+
+/// Seconds a one-chapter story counts as new, so it still reads as being written.
+const NEW_STORY_SECS: i64 = 60 * 86_400;
+
+/// The full FF.net page's status. A story that says "Complete" is complete. More than one
+/// chapter means it is still going. One chapter is still going only when it was published
+/// within 60 days; with no readable date it is taken as finished.
+fn full_status(facts: &mut Facts, total: u32, published: Option<i64>, now: i64) {
+    if let Some(known) = known_status(facts) {
+        facts.status = Some(known);
+        return;
+    }
+    let ongoing = total > 1 || published.is_some_and(|t| now - t <= NEW_STORY_SECS);
+    facts.status = Some(if ongoing { "In-Progress" } else { "Complete" }.into());
+}
+
+/// The phone page only shows "Complete". Anything else is unknown, except a one-chapter
+/// story whose date can be read, which follows the 60-day rule.
+fn phone_status(facts: &mut Facts, total: u32, published: Option<i64>, now: i64) {
+    if known_status(facts).is_some() {
+        facts.status = Some("Complete".into());
+        return;
+    }
+    facts.status = None;
+    if total != 1 {
+        return;
+    }
+    if let Some(t) = published {
+        let ongoing = now - t <= NEW_STORY_SECS;
+        facts.status = Some(if ongoing { "In-Progress" } else { "Complete" }.into());
+    }
+}
+
+/// "Complete" or "In-Progress" when the page states it, in any case.
+fn known_status(facts: &Facts) -> Option<String> {
+    let s = facts.status.as_deref()?.to_ascii_lowercase();
+    if s.contains("complete") {
+        Some("Complete".into())
+    } else if s.contains("in-progress") || s.contains("in progress") {
+        Some("In-Progress".into())
+    } else {
+        None
+    }
+}
+
+/// Unix seconds for the time now.
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Unix seconds for a date like "Nov 2" or "Nov 2, 2025". With no year, the last such
+/// date before `now` is meant.
+fn date_text_secs(text: &str, now: i64) -> Option<i64> {
+    static DATE: OnceLock<Regex> = OnceLock::new();
+    let re = DATE.get_or_init(|| {
+        Regex::new(r"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\b")
+            .expect("valid pattern")
+    });
+    let c = re.captures(text)?;
+    let month = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ]
+    .iter()
+    .position(|m| *m == c[1].to_ascii_lowercase())? as i64
+        + 1;
+    let day: i64 = c[2].parse().ok()?;
+    if !(1..=31).contains(&day) {
+        return None;
+    }
+    let days_now = now.div_euclid(86_400);
+    let (now_year, _, _) = civil_from_days(days_now);
+    let year = match c.get(3) {
+        Some(y) => y.as_str().parse().ok()?,
+        None => {
+            // Last year's date is meant when this year's would be in the future.
+            let this = days_from_civil(now_year, month, day);
+            if this > days_now + 1 {
+                now_year - 1
+            } else {
+                now_year
+            }
+        }
+    };
+    Some(days_from_civil(year, month, day) * 86_400)
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The year, month and day for a count of days since 1970-01-01.
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
+/// The publish time from the full page's grey line, which FF.net writes as a Unix time.
+fn grey_published(doc: &Html) -> Option<i64> {
+    static PUB: OnceLock<Regex> = OnceLock::new();
+    let re = PUB.get_or_init(|| {
+        Regex::new(r#"Published:\s*<[^>]*?data-xutime="(\d+)""#).expect("valid pattern")
+    });
+    let span = grey_span(doc)?;
+    let inner = span.inner_html();
+    re.captures(&inner)?[1].parse().ok()
 }
 
 /// Splits "... Updated: May 2 14 Chapter 3: The Quay" into the facts, the chapter's name and its number.
@@ -304,6 +446,15 @@ fn read_mobile_facts(text: &str, facts: &mut Facts) {
     });
     let status = STATUS.get_or_init(|| Regex::new(r"\bComplete\b").expect("valid pattern"));
     let text = text.trim_start_matches("Rated:");
+    // The date is kept for the 60-day rule on a one-chapter story.
+    static PUBLISHED: OnceLock<Regex> = OnceLock::new();
+    let published = PUBLISHED.get_or_init(|| {
+        Regex::new(r"Published:\s*([A-Za-z]{3,9}\.?\s+\d{1,2}(?:,\s*\d{4})?)")
+            .expect("valid pattern")
+    });
+    if let Some(c) = published.captures(text) {
+        facts.published = Some(c[1].to_string());
+    }
     let (head, tail) = match key.find(text) {
         Some(m) => text.split_at(m.start()),
         None => (text, ""),
@@ -414,9 +565,13 @@ fn crumbs(pre: ElementRef<'_>) -> Vec<String> {
 
 /// The grey facts line: the first span in the profile block whose text starts with "Rated:".
 fn grey_line(doc: &Html) -> Option<String> {
+    grey_span(doc).map(|s| tidy(&s.text().collect::<Vec<_>>().join(" ")))
+}
+
+/// The grey line's element on a full page.
+fn grey_span(doc: &Html) -> Option<ElementRef<'_>> {
     doc.select(&sel("#profile_top span"))
-        .map(|s| tidy(&s.text().collect::<Vec<_>>().join(" ")))
-        .find(|t| t.starts_with("Rated:"))
+        .find(|s| tidy(&s.text().collect::<Vec<_>>().join(" ")).starts_with("Rated:"))
 }
 
 /// Reads the grey line in any order of its parts. Its parts are separated by " - ":
@@ -481,7 +636,7 @@ fn read_grey_line(line: &str, facts: &mut Facts) {
 mod tests {
     use super::*;
 
-    fn phone(facts: &str, heading: &str, nav: &str) -> String {
+    pub(super) fn phone(facts: &str, heading: &str, nav: &str) -> String {
         format!(
             "<div id=\"content\"><div align=\"center\"><b>Lamp Count</b> by <a href=\"/u/7/\">Oren Vale</a></div><hr><a href=\"/book/\">Books</a> » <a href=\"/book/Lamp-Song/\">Lamp Song</a> {facts}<hr><span><a href=\"/r/5/\">14</a></span> {heading}<br></div><div id=\"storycontent\"><p>Mara lit the lamp.</p><p>Chapter 9 was her favourite.</p></div><div id=\"story_nav\">{nav}</div>"
         )
@@ -628,6 +783,7 @@ mod tests {
 
 #[cfg(test)]
 mod summary_tests {
+    use super::tests::phone;
     use super::*;
 
     #[test]
@@ -650,5 +806,155 @@ mod summary_tests {
         let full = r##"<div class="z-list mystories"><a class="stitle" href="/s/12/1/Quay">Quay</a> <a class="reviews" href="/r/12/">reviews</a> <div class="z-indent z-padtop">Mara counts boats &amp; <i>nobody</i> asks why.<div class="z-padtop2 xgray">Rated: T</div></div></div>"##;
         assert_eq!(find_summary(full, "12").summary.as_deref(), want);
         assert_eq!(find_summary(full, "1").summary, None);
+    }
+
+    fn full(grey: &str, chapters: usize) -> String {
+        let options: String = (1..=chapters)
+            .map(|n| {
+                format!(
+                    "<option value=\"{n}\"{}>{n}. Part</option>",
+                    if n == 1 { " selected" } else { "" }
+                )
+            })
+            .collect();
+        let select = if chapters > 1 {
+            format!("<select id=\"chap_select\">{options}</select>")
+        } else {
+            String::new()
+        };
+        format!(
+            "<div id=\"profile_top\"><b class=\"xcontrast_txt\">Lamp Count</b> <a href=\"/u/7/\">Oren Vale</a><div class=\"xcontrast_txt\">A short summary.</div><span>Rated: Fiction  T - English - Romance - Words: 5 - {grey}</span></div>{select}<div id=\"storytext\"><p>Mara lit the lamp.</p></div>"
+        )
+    }
+
+    // Invented dates: "now" is 2026-12-27 UTC.
+    const NOW: i64 = 1_798_329_600;
+    const RECENT: i64 = 1_796_860_800; // 2026-12-10
+    const OLD: i64 = 1_682_899_200; // 2023-05-01
+
+    fn full_status_of(html: &str) -> Option<String> {
+        parse_at(html, NOW).unwrap().facts.status
+    }
+
+    #[test]
+    fn full_page_that_says_complete_is_complete_whatever_the_chapters() {
+        let html = full(
+            &format!("Published: <span data-xutime=\"{RECENT}\">Dec 10</span> - Status: Complete"),
+            3,
+        );
+        assert_eq!(full_status_of(&html).as_deref(), Some("Complete"));
+    }
+
+    #[test]
+    fn full_page_with_several_chapters_and_no_complete_is_in_progress() {
+        let html = full(
+            &format!("Published: <span data-xutime=\"{OLD}\">May 1</span>"),
+            2,
+        );
+        assert_eq!(full_status_of(&html).as_deref(), Some("In-Progress"));
+    }
+
+    #[test]
+    fn full_page_one_chapter_published_recently_is_in_progress() {
+        let html = full(
+            &format!("Published: <span data-xutime=\"{RECENT}\">Dec 10</span>"),
+            1,
+        );
+        assert_eq!(full_status_of(&html).as_deref(), Some("In-Progress"));
+    }
+
+    #[test]
+    fn full_page_one_chapter_published_long_ago_is_complete() {
+        let html = full(
+            &format!("Published: <span data-xutime=\"{OLD}\">May 1</span>"),
+            1,
+        );
+        assert_eq!(full_status_of(&html).as_deref(), Some("Complete"));
+    }
+
+    #[test]
+    fn full_page_one_chapter_with_no_date_is_complete() {
+        let html = full("Words: 5", 1);
+        assert_eq!(full_status_of(&html).as_deref(), Some("Complete"));
+    }
+
+    #[test]
+    fn full_page_one_chapter_reads_a_text_date_when_there_is_no_timestamp() {
+        let html = full("Published: Dec 10", 1);
+        assert_eq!(full_status_of(&html).as_deref(), Some("In-Progress"));
+        let old = full("Published: May 1, 2023", 1);
+        assert_eq!(full_status_of(&old).as_deref(), Some("Complete"));
+    }
+
+    #[test]
+    fn full_page_that_says_in_progress_stays_in_progress() {
+        let html = full(
+            &format!("Published: <span data-xutime=\"{OLD}\">May 1</span> - In-Progress"),
+            1,
+        );
+        assert_eq!(full_status_of(&html).as_deref(), Some("In-Progress"));
+    }
+
+    #[test]
+    fn phone_page_only_trusts_complete() {
+        let html = phone(
+            "Rated: T, English, Romance, Words: 5, Complete",
+            "Chapter 1: The Quay",
+            r#"<a href="/s/5/2/">2</a>"#,
+        );
+        assert_eq!(
+            parse_at(&html, NOW).unwrap().facts.status.as_deref(),
+            Some("Complete")
+        );
+        let several = phone(
+            "Rated: T, English, Romance, Words: 5, Updated: Dec 10",
+            "Chapter 1: The Quay",
+            r#"<a href="/s/5/2/">2</a>"#,
+        );
+        assert_eq!(parse_at(&several, NOW).unwrap().facts.status, None);
+    }
+
+    #[test]
+    fn phone_page_one_chapter_follows_the_date_when_it_can_be_read() {
+        let recent = phone(
+            "Rated: T, English, Romance, Words: 5, Published: Dec 10",
+            "Chapter 1: The Quay",
+            "",
+        );
+        assert_eq!(
+            parse_at(&recent, NOW).unwrap().facts.status.as_deref(),
+            Some("In-Progress")
+        );
+        let old = phone(
+            "Rated: T, English, Romance, Words: 5, Published: May 1, 2023",
+            "Chapter 1: The Quay",
+            "",
+        );
+        assert_eq!(
+            parse_at(&old, NOW).unwrap().facts.status.as_deref(),
+            Some("Complete")
+        );
+        let undated = phone(
+            "Rated: T, English, Romance, Words: 5",
+            "Chapter 1: The Quay",
+            "",
+        );
+        assert_eq!(parse_at(&undated, NOW).unwrap().facts.status, None);
+    }
+
+    #[test]
+    fn date_text_reads_with_and_without_a_year() {
+        assert_eq!(date_text_secs("Dec 10", NOW), Some(RECENT));
+        assert_eq!(date_text_secs("May 1, 2023", NOW), Some(OLD));
+        // A day with no year that is still ahead is last year's.
+        assert_eq!(
+            date_text_secs("Dec 30", NOW),
+            Some(days_from_civil(2025, 12, 30) * 86_400)
+        );
+        assert_eq!(date_text_secs("Someday", NOW), None);
+        assert_eq!(
+            civil_from_days(days_from_civil(2026, 12, 27)),
+            (2026, 12, 27)
+        );
     }
 }

@@ -7,6 +7,7 @@ on:
       - "crates/**"
       - "apps/firefox/**"
       - "tests/windows/**"
+      - "apps/setup/**"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -64,7 +65,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/desktop/src-tauri/target
-          key: ${{ runner.os }}-cargo-desktop-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+            apps/setup/target
+          key: ${{ runner.os }}-cargo-desktop-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'apps/setup/Cargo.lock') }}
 
       - name: Install JavaScript dependencies
         run: npm ci
@@ -72,11 +74,19 @@ jobs:
       - name: Build the installer and the program
         run: npx tauri build
 
+      - name: Build the installer window around it
+        shell: bash
+        run: |
+          export APP_SETUP="$(cygpath -w "$(ls "$PWD"/src-tauri/target/release/bundle/nsis/*-setup.exe)")"
+          cd ../setup
+          cargo build --release
+          cp target/release/fanfiction-archive-setup.exe "../../Fanfiction Archive Setup.exe"
+
       - name: Upload the installer
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-archive-windows
-          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          name: fanfiction-archive-windows
+          path: Fanfiction Archive Setup.exe
           retention-days: 14
 
       - name: Pack the Firefox extension
@@ -90,11 +100,13 @@ jobs:
           path: fanfiction-archive-firefox.zip
           retention-days: 14
 
-      - name: Try the app and the extension in Firefox
+      - name: Try the installer, the app and the extension
         working-directory: .
         shell: bash
         run: |
-          pip install --quiet selenium pillow psutil
+          pip install --quiet selenium pillow psutil pyautogui playwright reportlab
+          python tests/windows/setup.py "Fanfiction Archive Setup.exe"
           MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout test.key -out test.crt -subj "/CN=Made up sites" \
             -addext "subjectAltName=DNS:archiveofourown.org,DNS:fanfiction.net,DNS:www.fanfiction.net,DNS:m.fanfiction.net"
           python tests/windows/run.py apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe fanfiction-archive-firefox.zip test.crt test.key
+          python tests/windows/app.py test.crt test.key

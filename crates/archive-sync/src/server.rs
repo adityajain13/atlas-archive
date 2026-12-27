@@ -39,6 +39,8 @@ pub enum Event {
         changes_in: usize,
         /// What the phone took from this PC.
         changes_out: usize,
+        /// Reading spots and bookmarks that came in. Not counted in `changes_in`.
+        quiet: usize,
     },
     Failed {
         message: String,
@@ -483,6 +485,7 @@ fn sync(shared: &Core, mut stream: TcpStream, phone_id_bytes: &[u8]) -> Result<(
         fics_out: summary.theirs.added,
         changes_in: summary.mine.changed + summary.mine.asks_added,
         changes_out: summary.theirs.changed + summary.theirs.asks_added,
+        quiet: summary.mine.quiet,
     };
     let now = crate::client::now_rfc3339();
     let _ = peers::update(&shared.data_dir, |list| {
@@ -496,6 +499,7 @@ fn sync(shared: &Core, mut stream: TcpStream, phone_id_bytes: &[u8]) -> Result<(
         name: summary.peer_name.clone(),
         changes_in: result.fics_in + result.changes_in,
         changes_out: result.fics_out + result.changes_out,
+        quiet: result.quiet,
     });
     Ok(())
 }

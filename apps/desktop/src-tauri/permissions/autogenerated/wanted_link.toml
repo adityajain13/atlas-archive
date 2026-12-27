@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wanted-link"
+description = "Enables the wanted_link command without any pre-configured scope."
+commands.allow = ["wanted_link"]
+
+[[permission]]
+identifier = "deny-wanted-link"
+description = "Denies the wanted_link command without any pre-configured scope."
+commands.deny = ["wanted_link"]

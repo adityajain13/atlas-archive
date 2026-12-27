@@ -113,6 +113,15 @@ pub fn summary(layout: &Layout, conn: &Connection, row: &FicRow) -> Result<FicSu
         .cover(row.id, &row.cover_version, true)
         .to_string_lossy()
         .into_owned();
+    let (progress, at) = crate::reader::list_progress(conn, row.id)?;
+    let (new_chapters, gone): (i64, i64) = conn
+        .query_row(
+            "SELECT new_chapters, gone FROM checks WHERE fic_id = ?1",
+            params![row.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((0, 0));
     Ok(FicSummary {
         id: row.id,
         title: row.title.clone(),
@@ -128,6 +137,10 @@ pub fn summary(layout: &Layout, conn: &Connection, row: &FicRow) -> Result<FicSu
         added_at: row.added_at.clone(),
         cover,
         removed: row.removed,
+        progress,
+        last_read_at: at.map(|ms| crate::files::format_unix(ms / 1000)),
+        new_chapters,
+        gone: gone != 0,
     })
 }
 

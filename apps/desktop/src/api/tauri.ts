@@ -2,7 +2,26 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { Backend, DropEvent, SiteWindow } from './backend';
-import type { FetchStep, FoundPc, ImportProgress, LinkView, SiteRead, SummaryFound, SyncPeer, SyncState } from './types';
+import type {
+  Bookmark,
+  FetchStep,
+  FontRow,
+  FontsAdded,
+  FoundPc,
+  ImportProgress,
+  LinkView,
+  ReaderBook,
+  SearchResult,
+  SiteRead,
+  Spot,
+  SummaryFound,
+  SyncPeer,
+  SyncState,
+  DueCheck,
+  CheckStep,
+  Wanted,
+  KoboView,
+} from './types';
 
 // The site window, driven by the desktop's commands. read() runs the reader script in the window (in Rust) and parses
 // the JSON string it returns. A closed window makes the command fail, which the fetch treats as a cancel.
@@ -82,6 +101,39 @@ export function createBackend(): Backend {
       await take().catch(() => {});
       return off;
     },
+    readerOpen: (id) => invoke<ReaderBook>('reader_open', { id }),
+    readerChapter: (id, chapter) => invoke<string>('reader_chapter', { id, chapter }),
+    readerSaveSpot: (id, spot: Spot, atEnd) => invoke('reader_save_spot', { id, spot, atEnd }),
+    readerSearch: (id, query) => invoke<SearchResult>('reader_search', { id, query }),
+    bookmarkAdd: (id, spot: Spot, note) => invoke<Bookmark>('bookmark_add', { id, spot, note }),
+    bookmarkUpdate: (id, bookmarkId, note) => invoke('bookmark_update', { id, bookmarkId, note }),
+    bookmarkRemove: (id, bookmarkId) => invoke('bookmark_remove', { id, bookmarkId }),
+    fontsList: () => invoke<FontRow[]>('fonts_list'),
+    fontsAdd: (paths) => invoke<FontsAdded>('fonts_add', { paths }),
+    fontsRemove: (id) => invoke('fonts_remove', { id }),
+    openUrl: (url) => invoke('open_url', { url }),
+    checksDue: (paired) => invoke<DueCheck[]>('checks_due', { paired }),
+    checkNow: (id) => invoke<DueCheck>('check_now', { id }),
+    checkPage: (id, pageUrl, html) => invoke<CheckStep>('check_page', { id, pageUrl, html }),
+    checkFailed: (id, reason) => invoke('check_failed', { id, reason }),
+    onChecksTick: async (cb) => listen('checks-tick', () => cb()),
+    wantedList: () => invoke<Wanted[]>('wanted_list'),
+    wantedNext: () => invoke<Wanted | null>('wanted_next'),
+    wantedDone: (key) => invoke('wanted_done', { key }),
+    wantedFailed: async (key, reason, gone) => {
+      const r = await invoke<{ used_pdf: number | null }>('wanted_failed', { key, reason, gone });
+      return { usedPdf: r.used_pdf };
+    },
+    wantedLink: (key, url) => invoke<Wanted>('wanted_link', { key, url }),
+    wantedUsePdf: (key) => invoke<number>('wanted_use_pdf', { key }),
+    wantedRemove: (key) => invoke('wanted_remove', { key }),
+    wantedRetry: () => invoke('wanted_retry'),
+    onWantedChanged: async (cb) => listen('wanted-changed', () => cb()),
+    koboState: () => invoke<KoboView>('kobo_state'),
+    koboSync: () => invoke('kobo_sync'),
+    koboCancel: () => invoke('kobo_cancel'),
+    onKoboChanged: async (cb) => listen('kobo-changed', () => cb()),
+    pickFonts: () => invoke<string[] | null>('pick_font_paths'),
     syncState: () => invoke<SyncState>('sync_state'),
     syncNow: () => invoke('sync_now'),
     syncForget: (peerId) => invoke('sync_forget', { peerId }),

@@ -9,6 +9,12 @@ const NO_READER = 'No app on this phone can open EPUB files yet. Install a readi
 const SAVE_FAILED = 'The copy could not be saved. Try again.';
 const SITE_NO_ANSWER = 'The site did not answer. Try again.';
 const SITE_READER_MISSING = 'The site reader is not in this build.';
+const FONTS_MISSING = 'Fonts cannot be picked on this phone yet.';
+const LINK_MISSING = 'This link cannot be opened on this phone yet.';
+
+// A font pick waits here. Its files come through take_incoming like any picked files, but they are handed to the
+// picker's caller instead of starting an import.
+let fontWaiter: ((paths: string[]) => void) | null = null;
 // How long one read waits for the page to answer, the same limit as the desktop.
 const SITE_ANSWER_MS = 6000;
 
@@ -107,6 +113,31 @@ export function createAndroidBackend(): Backend {
       return null;
     },
 
+    // Resolves with the picked paths when the files arrive. A cancelled pick arrives as an empty list, when the page
+    // comes back into view.
+    pickFonts() {
+      return new Promise<string[] | null>((resolve, reject) => {
+        const pick = androidBridge().pickFonts;
+        if (typeof pick !== 'function') {
+          reject(new Error(FONTS_MISSING));
+          return;
+        }
+        fontWaiter = resolve;
+        try {
+          pick.call(androidBridge());
+        } catch (err) {
+          fontWaiter = null;
+          reject(err);
+        }
+      });
+    },
+
+    async openUrl(url) {
+      const open = androidBridge().openUrl;
+      if (typeof open !== 'function') throw new Error(LINK_MISSING);
+      if (!open.call(androidBridge(), url)) throw new Error(LINK_MISSING);
+    },
+
     // Files arrive when the shell says so, once at start, and when the page comes back into view. Checks run one
     // after another, so two batches reach the callback in the order they were copied.
     async onFileDrop(cb) {
@@ -117,6 +148,12 @@ export function createAndroidBackend(): Backend {
           .then(async () => {
             if (!open) return;
             const paths = await invoke<string[]>('take_incoming');
+            if (fontWaiter) {
+              const waiting = fontWaiter;
+              fontWaiter = null;
+              waiting(paths);
+              return;
+            }
             if (open && paths.length > 0) cb({ kind: 'drop', paths } satisfies DropEvent);
           })
           .catch((e: unknown) => console.error('The incoming files could not be taken', e));

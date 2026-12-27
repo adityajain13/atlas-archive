@@ -7,6 +7,7 @@ use crate::files::{self, sha256_hex, write_atomic};
 use crate::source::Identity;
 use crate::stamp;
 use crate::types::{ImportOutcome, ImportProgress, Site};
+use crate::wanted::pdf_sourced;
 use crate::Library;
 use archive_core::report::Outcome;
 use archive_core::{Answers, Options};
@@ -77,6 +78,15 @@ fn file_name(path: &Path) -> String {
 fn put_back(conn: &rusqlite::Connection, fic_id: i64) -> Result<()> {
     conn.execute("UPDATE fics SET removed = 0 WHERE id = ?1", params![fic_id])?;
     stamp::clear(conn, fic_id, "removed")
+}
+
+/// Where a book's bytes came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Origin {
+    /// An EPUB the person picked, pasted from a site, or downloaded.
+    Epub,
+    /// An EPUB made from a PDF of the fic.
+    Pdf,
 }
 
 /// Site, number and the seed that draws a book's pattern.
@@ -170,12 +180,78 @@ impl Library {
             .extension()
             .map(|e| e.to_string_lossy().eq_ignore_ascii_case("pdf"))
             .unwrap_or(false);
-        if is_pdf {
-            return ImportOutcome::Pdf { name };
-        }
-        match self.import_epub(path) {
+        let result = if is_pdf {
+            self.import_pdf(path)
+        } else {
+            self.import_epub(path)
+        };
+        match result {
             Ok(o) => o,
             Err(reason) => ImportOutcome::Failed { name, reason },
+        }
+    }
+
+    /// A PDF is read for its link. A link that is already here is reported; otherwise the
+    /// PDF is kept and its fic is queued (by link, or without one until the link is pasted).
+    fn import_pdf(&self, path: &Path) -> std::result::Result<ImportOutcome, String> {
+        let name = file_name(path);
+        let meta = fs::metadata(path).map_err(|e| format!("It could not be read: {e}."))?;
+        if meta.len() > archive_pdf::MAX_INPUT_BYTES as u64 {
+            return Err("This PDF is larger than 300 MB, so it was not read.".into());
+        }
+        let bytes = fs::read(path).map_err(|e| format!("It could not be read: {e}."))?;
+        let facts = archive_pdf::find_link(&bytes).map_err(|e| e.to_string())?;
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| name.clone());
+        let title = facts
+            .title
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or(stem);
+        let sha = sha256_hex(&bytes);
+        let link = facts
+            .link
+            .as_deref()
+            .and_then(|l| archive_fetch::links::parse_link(l).ok());
+        let map = |e: Error| e.to_string();
+        match link {
+            Some(link) => {
+                let site = Site::parse(link.site.as_str());
+                if let Some(known) = self.known_fic(site, &link.number).map_err(map)? {
+                    return Ok(ImportOutcome::PdfHere {
+                        file: name,
+                        fic_id: known.fic_id,
+                        title: known.title,
+                    });
+                }
+                let url = facts.link.clone();
+                self.queue_pdf(
+                    &link.key(),
+                    url.as_deref(),
+                    Some(link.site.as_str()),
+                    &title,
+                    &sha,
+                    &bytes,
+                )
+                .map_err(map)?;
+                Ok(ImportOutcome::PdfQueued {
+                    file: name,
+                    title,
+                    site,
+                })
+            }
+            None => {
+                let token = crate::wanted::token_for(&sha);
+                self.queue_pdf(&format!("pdf-{token}"), None, None, &title, &sha, &bytes)
+                    .map_err(map)?;
+                Ok(ImportOutcome::PdfNoLink {
+                    file: name,
+                    token,
+                    title,
+                })
+            }
         }
     }
 
@@ -185,7 +261,25 @@ impl Library {
             return Err("It is larger than 200 MB, so it was skipped.".into());
         }
         let bytes = fs::read(path).map_err(|e| format!("It could not be read: {e}."))?;
-        let sha = sha256_hex(&bytes);
+        self.import_bytes(&bytes)
+    }
+
+    /// Imports a book that is already in memory, with the same rules as a file.
+    pub(crate) fn import_bytes(&self, bytes: &[u8]) -> std::result::Result<ImportOutcome, String> {
+        self.import_bytes_as(bytes, Origin::Epub)
+    }
+
+    /// `import_bytes`, knowing where the book came from. A book made from a PDF is marked,
+    /// and a normal copy of it later takes its place as the current original.
+    pub(crate) fn import_bytes_as(
+        &self,
+        bytes: &[u8],
+        origin: Origin,
+    ) -> std::result::Result<ImportOutcome, String> {
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err("It is larger than 200 MB, so it was skipped.".into());
+        }
+        let sha = sha256_hex(bytes);
 
         // Same bytes as a book already here.
         {
@@ -207,7 +301,7 @@ impl Library {
                     return Ok(ImportOutcome::AlreadyHere { fic_id, title });
                 };
                 // Offered before and never answered, so it is offered again.
-                let again = build::prepare(&bytes, &Options::default(), &Answers::default())
+                let again = build::prepare(bytes, &Options::default(), &Answers::default())
                     .map_err(|_| NOT_A_BOOK.to_string())?;
                 return Ok(ImportOutcome::NewerCopy {
                     fic_id,
@@ -219,7 +313,7 @@ impl Library {
             }
         }
 
-        let prepared = build::prepare(&bytes, &Options::default(), &Answers::default())
+        let prepared = build::prepare(bytes, &Options::default(), &Answers::default())
             .map_err(|_| NOT_A_BOOK.to_string())?;
         let identity = prepared.identity.clone();
         let existing = self
@@ -228,19 +322,41 @@ impl Library {
 
         if let Some((fic_id, old_title, old_chapters)) = existing {
             put_back(&self.conn(), fic_id).map_err(|e| e.to_string())?;
+            let from_pdf = pdf_sourced(&self.conn(), fic_id).map_err(|e| e.to_string())?;
+            if origin == Origin::Epub && from_pdf {
+                // The book was made from a PDF; a normal copy is better, so it is taken.
+                let cut = build::note_cut_count(&prepared.report) as usize;
+                let review = prepared.report.count(Outcome::Review);
+                self.take_original_locked(fic_id, bytes)
+                    .map_err(|e| e.to_string())?;
+                self.conn()
+                    .execute("DELETE FROM pdf_sources WHERE fic_id = ?1", params![fic_id])
+                    .map_err(|e| e.to_string())?;
+                return Ok(ImportOutcome::Added {
+                    fic_id,
+                    title: old_title,
+                    cut,
+                    review,
+                });
+            }
             return self
                 .stage_newer_copy(
                     fic_id,
                     &old_title,
                     old_chapters,
                     &sha,
-                    &bytes,
+                    bytes,
                     prepared.chapters,
                 )
                 .map_err(|e| e.to_string());
         }
-        self.add_new_book(&sha, &bytes, prepared)
-            .map_err(|e| e.to_string())
+        let outcome = self
+            .add_new_book(&sha, bytes, prepared)
+            .map_err(|e| e.to_string())?;
+        if let (Origin::Pdf, ImportOutcome::Added { fic_id, .. }) = (origin, &outcome) {
+            self.mark_pdf_source(*fic_id).map_err(|e| e.to_string())?;
+        }
+        Ok(outcome)
     }
 
     /// A book with the same site and number, or with no number and the same title
@@ -406,6 +522,16 @@ impl Library {
             params![token],
         )?;
         tx.commit()?;
+        drop(conn);
+        // Remember this text as declined, so a check does not offer it again. A copy that
+        // cannot be read has no text to remember, and then nothing is stored.
+        if let Ok(bytes) = std::fs::read(self.layout.original(&sha)) {
+            if let Ok(prepared) = build::prepare(&bytes, &Options::default(), &Answers::default()) {
+                if let Ok(texts) = crate::checks::story_texts(&prepared.clean) {
+                    self.set_declined(fic_id, &crate::checks::story_hash(&texts))?;
+                }
+            }
+        }
         Ok(())
     }
 }

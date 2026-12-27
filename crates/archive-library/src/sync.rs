@@ -35,8 +35,37 @@ pub struct AnswerState {
     pub at: i64,
 }
 
-/// One book as the other side sees it.
+/// The reading spot of a book, as the other side has it. The newest `at` wins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpotState {
+    pub chapter: i64,
+    pub block: i64,
+    #[serde(rename = "char")]
+    pub ch: i64,
+    pub text: String,
+    pub progress: f64,
+    pub at: i64,
+}
+
+/// A bookmark as the other side has it. A removed bookmark stays as a row, so the
+/// removal can reach devices that never saw the bookmark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookmarkState {
+    pub id: String,
+    pub chapter: i64,
+    pub block: i64,
+    #[serde(rename = "char")]
+    pub ch: i64,
+    pub text: String,
+    pub note: Option<String>,
+    pub created_at: String,
+    pub at: i64,
+    #[serde(default)]
+    pub removed: bool,
+}
+
+/// One book as the other side sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FicState {
     pub uid: String,
     pub site: String,
@@ -61,6 +90,24 @@ pub struct FicState {
     /// JSON array of fandom names, in order.
     pub fandoms: Stamped,
     pub answers: BTreeMap<String, AnswerState>,
+    /// The reading spot. Older versions do not send it.
+    #[serde(default)]
+    pub spot: Option<SpotState>,
+    /// Bookmarks, removed ones included. Older versions do not send them.
+    #[serde(default)]
+    pub bookmarks: Vec<BookmarkState>,
+    /// When the book was last checked, in ms. Older versions do not send it.
+    #[serde(default)]
+    pub checked_at: i64,
+    /// Chapters a check added since the reader was last opened.
+    #[serde(default)]
+    pub new_chapters: i64,
+    /// The book was not found on its site at the last look.
+    #[serde(default)]
+    pub gone: bool,
+    /// When chapters were last added, in ms; 0 when never.
+    #[serde(default)]
+    pub last_added_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +118,7 @@ pub struct FandomState {
 }
 
 /// Everything one side sends about its library.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LibraryState {
     pub device_id: String,
     pub device_name: String,
@@ -97,6 +144,10 @@ pub struct ApplyReport {
     pub asks_cleared: usize,
     pub skipped: usize,
     pub errors: Vec<String>,
+    /// Books whose spot or bookmarks changed. Nothing is rebuilt and the counts above do
+    /// not include these; the page is only asked to refresh.
+    #[serde(default)]
+    pub quiet: usize,
 }
 
 /// Whether the other side's value wins. Newer stamp wins; equal stamps go to the larger
@@ -109,6 +160,11 @@ fn stamped_wins(local: &Stamped, remote: &Stamped) -> bool {
         return remote.at > local.at;
     }
     remote.value > local.value
+}
+
+/// Ties between two spots with the same stamp go to the larger place, so both sides agree.
+fn spot_order(s: &SpotState) -> (i64, i64, i64, &str) {
+    (s.chapter, s.block, s.ch, s.text.as_str())
 }
 
 /// Whether the other side's original becomes the current one. Newer choice first; then
@@ -187,6 +243,14 @@ fn merge_view(f: &FicState) -> FicState {
     v.shas.clear();
     v.added_at.clear();
     v.uid.clear();
+    // Spots and bookmarks move on their own; a change to them is not a change to the book.
+    v.spot = None;
+    v.bookmarks.clear();
+    // Checks run on each side and are not a change to the book. Their merge is quiet too.
+    v.checked_at = 0;
+    v.new_chapters = 0;
+    v.gone = false;
+    v.last_added_at = 0;
     v
 }
 
@@ -340,6 +404,49 @@ impl Library {
         } else {
             0
         };
+        let spot = conn
+            .query_row(
+                "SELECT chapter, block, char, text, progress, at FROM spots WHERE fic_id = ?1",
+                params![id],
+                |r| {
+                    Ok(SpotState {
+                        chapter: r.get(0)?,
+                        block: r.get(1)?,
+                        ch: r.get(2)?,
+                        text: r.get(3)?,
+                        progress: r.get(4)?,
+                        at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()?;
+        let bookmarks = {
+            let mut stmt = conn.prepare(
+                "SELECT id, chapter, block, char, text, note, created_at, at, removed FROM bookmarks WHERE fic_id = ?1 ORDER BY id",
+            )?;
+            let rows = stmt.query_map(params![id], |r| {
+                Ok(BookmarkState {
+                    id: r.get(0)?,
+                    chapter: r.get(1)?,
+                    block: r.get(2)?,
+                    ch: r.get(3)?,
+                    text: r.get(4)?,
+                    note: r.get(5)?,
+                    created_at: r.get(6)?,
+                    at: r.get(7)?,
+                    removed: r.get::<_, i64>(8)? != 0,
+                })
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let (checked_at, new_chapters, gone, last_added_at): (i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT checked_at, new_chapters, gone, last_added_at FROM checks WHERE fic_id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?
+            .unwrap_or((0, 0, 0, 0));
         Ok(FicState {
             uid: row.uid.clone(),
             site: row.site.as_str().to_string(),
@@ -360,6 +467,12 @@ impl Library {
             reading_status: stamped("reading_status", row.reading_status.as_str().to_string())?,
             fandoms: stamped("fandoms", serde_json::to_string(&names)?)?,
             answers,
+            spot,
+            bookmarks,
+            checked_at,
+            new_chapters,
+            gone: gone != 0,
+            last_added_at,
         })
     }
 
@@ -604,8 +717,10 @@ impl Library {
                 report.skipped += 1;
                 return Ok(());
             };
+            let mut quiet = false;
             let built = self.state_of(id).and_then(|local| {
                 self.merge_live(id, &local, rf, fandom_info)?;
+                quiet = self.merge_reader(id, &local, rf, from_name, true)?;
                 // With no answers the book just read is already the finished one.
                 let ready = rf.answers.is_empty().then_some(prepared);
                 self.rebuild_locked(id, ready)
@@ -617,6 +732,9 @@ impl Library {
                 return Err(e);
             }
             report.added += 1;
+            if quiet {
+                report.quiet += 1;
+            }
             return Ok(());
         };
         let local = self.state_of(id)?;
@@ -642,6 +760,9 @@ impl Library {
         }
         if local.removed {
             return Ok(());
+        }
+        if self.merge_reader(id, &local, rf, from_name, false)? {
+            report.quiet += 1;
         }
         if self.merge_live(id, &local, rf, fandom_info)? {
             self.rebuild_locked(id, None)?;
@@ -692,6 +813,97 @@ impl Library {
         }
         tx.commit()?;
         Ok(Some((id, prepared)))
+    }
+
+    /// Merges the reading spot, bookmarks and checks of one live book. The newest spot
+    /// wins, the newest version of each bookmark wins, and a removal is kept. The checks
+    /// merge quietly too. Returns whether anything changed. Nothing is rebuilt for this.
+    /// `fresh` is true for a book made from `rf`'s own original just now.
+    fn merge_reader(
+        &self,
+        id: i64,
+        local: &FicState,
+        rf: &FicState,
+        from_name: &str,
+        fresh: bool,
+    ) -> Result<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let mut changed = false;
+        let mut spot_arrived_at = 0;
+
+        if let Some(rs) = &rf.spot {
+            let wins = match &local.spot {
+                None => true,
+                Some(ls) => rs.at > ls.at || (rs.at == ls.at && spot_order(rs) > spot_order(ls)),
+            };
+            if wins && local.spot.as_ref() != Some(rs) {
+                tx.execute(
+                    "INSERT OR REPLACE INTO spots (fic_id, chapter, block, char, text, progress, at, device) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![id, rs.chapter, rs.block, rs.ch, rs.text, rs.progress, rs.at, from_name],
+                )?;
+                spot_arrived_at = rs.at;
+                changed = true;
+            }
+        }
+
+        for rb in &rf.bookmarks {
+            let local_bm = local.bookmarks.iter().find(|b| b.id == rb.id);
+            let wins = match local_bm {
+                None => true,
+                Some(lb) => rb.at > lb.at || (rb.at == lb.at && rb.removed && !lb.removed),
+            };
+            if !wins {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO bookmarks (id, fic_id, chapter, block, char, text, note, created_at, at, removed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    rb.id,
+                    id,
+                    rb.chapter,
+                    rb.block,
+                    rb.ch,
+                    rb.text,
+                    rb.note,
+                    rb.created_at,
+                    rb.at,
+                    rb.removed as i64
+                ],
+            )?;
+            changed = true;
+        }
+
+        // Checks. The side that looked last says what it found. New chapters travel with
+        // the original they were added to. A spot saved after they arrived means they were seen.
+        if rf.checked_at > local.checked_at {
+            tx.execute(
+                "INSERT INTO checks (fic_id, checked_at, gone) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(fic_id) DO UPDATE SET checked_at = excluded.checked_at, gone = excluded.gone",
+                params![id, rf.checked_at, rf.gone as i64],
+            )?;
+            changed = true;
+        }
+        let (mut new_chapters, mut last_added) = (local.new_chapters, local.last_added_at);
+        if fresh || original_wins(local, rf) {
+            new_chapters = rf.new_chapters;
+            last_added = rf.last_added_at;
+        }
+        if spot_arrived_at > 0 && spot_arrived_at > last_added {
+            new_chapters = 0;
+        }
+        if new_chapters != local.new_chapters || last_added != local.last_added_at {
+            tx.execute(
+                "INSERT INTO checks (fic_id, new_chapters, last_added_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(fic_id) DO UPDATE SET new_chapters = excluded.new_chapters,
+                    last_added_at = excluded.last_added_at",
+                params![id, new_chapters, last_added],
+            )?;
+            changed = true;
+        }
+
+        tx.commit()?;
+        Ok(changed)
     }
 
     /// Merges one live book with its remote twin. Returns whether anything changed.

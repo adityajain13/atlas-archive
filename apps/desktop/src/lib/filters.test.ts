@@ -7,15 +7,15 @@ const params = (q: string) => new URLSearchParams(q);
 
 describe('URL filters', () => {
   it('reads every filter from the address', () => {
-    const f = parseFilters(params('q=tide&fandom=1&pairing=none&reading=read&length=over200&finished=yes&site=ao3&removed=1&sort=words&dir=desc'));
-    expect(f).toMatchObject({ q: 'tide', fandom: '1', pairing: 'none', reading: 'read', length: 'over200', finished: 'yes', site: 'ao3', removed: true, sort: 'words', dir: 'desc' });
+    const f = parseFilters(params('q=tide&fandom=1&pairing=none&reading=read&length=over200&story=finished&site=ao3&removed=1&sort=words&dir=desc'));
+    expect(f).toMatchObject({ q: 'tide', fandom: '1', pairing: 'none', reading: 'read', length: 'over200', story: 'finished', site: 'ao3', removed: true, sort: 'words', dir: 'desc' });
   });
 
   it('ignores values it does not know', () => {
-    const f = parseFilters(params('reading=bogus&length=huge&finished=maybe&site=gopher&sort=colour&dir=sideways'));
+    const f = parseFilters(params('reading=bogus&length=huge&story=maybe&site=gopher&sort=colour&dir=sideways'));
     expect(f.reading).toBe('');
     expect(f.length).toBe('');
-    expect(f.finished).toBe('');
+    expect(f.story).toBe('');
     expect(f.site).toBe('');
     expect(f.sort).toBe('title');
     expect(f.dir).toBe('asc');
@@ -64,8 +64,8 @@ describe('applying filters', () => {
   it('filters by reading status, site and finished or not', () => {
     expect(run('reading=read').sort()).toEqual([3, 7, 9]);
     expect(run('site=ffnet')).toEqual([4]);
-    expect(run('finished=yes').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.fic_status === 'finished')).toBe(true);
-    expect(run('finished=no').sort()).toEqual([2, 4, 5]);
+    expect(run('story=finished').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.fic_status === 'finished')).toBe(true);
+    expect(run('story=ongoing').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.fic_status === 'ongoing')).toBe(true);
   });
 
   it('filters by length buckets with the stated edges', () => {

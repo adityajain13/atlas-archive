@@ -30,6 +30,14 @@ impl Layout {
             .join("covers")
             .join(format!("{fic}-{version}{suffix}.png"))
     }
+    pub fn fonts_dir(&self) -> PathBuf {
+        self.root.join("fonts")
+    }
+    /// Copies of the PDFs that were added. Made at import, because the phone's incoming folder
+    /// is removed after the import.
+    pub fn pdfs_dir(&self) -> PathBuf {
+        self.root.join("pdfs")
+    }
     pub fn covers_dir(&self) -> PathBuf {
         self.root.join("covers")
     }

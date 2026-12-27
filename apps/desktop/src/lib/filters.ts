@@ -20,16 +20,25 @@ export const READING: { value: ReadingStatus; label: string }[] = [
   { value: 'reading', label: 'Reading' },
   { value: 'read', label: 'Read' },
 ];
-export const SORT_KEYS: SortKey[] = ['title', 'author', 'fandom', 'pairing', 'words', 'status', 'reading'];
+// The story's own state, from the story page. Finished and Unknown are not separate choices in the filter.
+export const STORY: { value: StoryFilter; label: string }[] = [
+  { value: 'ongoing', label: 'Ongoing' },
+  { value: 'finished', label: 'Finished' },
+  { value: 'abandoned', label: 'Abandoned' },
+];
+export const SORT_KEYS: SortKey[] = ['title', 'author', 'fandom', 'pairing', 'words', 'reading'];
 
 // Every filter lives in the URL. An empty value means "any".
+export type StoryFilter = 'ongoing' | 'finished' | 'abandoned';
+
 export interface Filters {
   q: string;
   fandom: string; // a fandom id, as text
   pairing: string; // a pairing as written, or "none" for fics with no pairing
   reading: '' | ReadingStatus;
   length: '' | LengthBucket;
-  finished: '' | 'yes' | 'no';
+  story: '' | StoryFilter;
+  news: boolean; // only fics with chapters that arrived by themselves and are not opened yet
   site: '' | Site;
   removed: boolean;
   sort: SortKey;
@@ -43,7 +52,7 @@ export function parseFilters(params: URLSearchParams): Filters {
   const dir = params.get('dir');
   const reading = params.get('reading');
   const length = params.get('length');
-  const finished = params.get('finished');
+  const story = params.get('story');
   const site = params.get('site');
   return {
     q: params.get('q') ?? '',
@@ -51,7 +60,8 @@ export function parseFilters(params: URLSearchParams): Filters {
     pairing: params.get('pairing') ?? '',
     reading: READING.some((r) => r.value === reading) ? (reading as ReadingStatus) : '',
     length: LENGTHS.some((l) => l.value === length) ? (length as LengthBucket) : '',
-    finished: finished === 'yes' || finished === 'no' ? finished : '',
+    story: STORY.some((s) => s.value === story) ? (story as StoryFilter) : '',
+    news: params.get('new') === '1',
     site: SITES.some((s) => s.value === site) ? (site as Site) : '',
     removed: params.get('removed') === '1',
     sort: SORT_KEYS.includes(sort as SortKey) ? (sort as SortKey) : DEFAULT_SORT,
@@ -67,7 +77,8 @@ export function serializeFilters(f: Filters): URLSearchParams {
   if (f.pairing) p.set('pairing', f.pairing);
   if (f.reading) p.set('reading', f.reading);
   if (f.length) p.set('length', f.length);
-  if (f.finished) p.set('finished', f.finished);
+  if (f.story) p.set('story', f.story);
+  if (f.news) p.set('new', '1');
   if (f.site) p.set('site', f.site);
   if (f.removed) p.set('removed', '1');
   if (f.sort !== DEFAULT_SORT) p.set('sort', f.sort);
@@ -84,7 +95,7 @@ export function lengthBucket(words: number): LengthBucket {
 }
 
 export function hasActiveFilter(f: Filters): boolean {
-  return Boolean(f.q || f.fandom || f.pairing || f.reading || f.length || f.finished || f.site || f.removed);
+  return Boolean(f.q || f.fandom || f.pairing || f.reading || f.length || f.story || f.news || f.site || f.removed);
 }
 
 // Every word typed must be found in one of the searched fields, in any order.
@@ -105,8 +116,8 @@ export function applyFilters(list: FicSummary[], f: Filters): FicSummary[] {
     }
     if (f.reading && fic.reading_status !== f.reading) return false;
     if (f.length && lengthBucket(fic.words) !== f.length) return false;
-    if (f.finished === 'yes' && fic.fic_status !== 'finished') return false;
-    if (f.finished === 'no' && fic.fic_status === 'finished') return false;
+    if (f.story && fic.fic_status !== f.story) return false;
+    if (f.news && fic.new_chapters <= 0) return false;
     if (f.site && fic.site !== f.site) return false;
     return true;
   });

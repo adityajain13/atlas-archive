@@ -4,7 +4,7 @@ export const FIC_STATUS_LABEL: Record<FicStatus, string> = {
   finished: 'Finished',
   ongoing: 'Ongoing',
   abandoned: 'Abandoned',
-  unknown: 'Unknown',
+  unknown: 'Not known',
 };
 
 export const READING_LABEL: Record<ReadingStatus, string> = {

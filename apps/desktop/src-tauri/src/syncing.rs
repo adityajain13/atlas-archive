@@ -193,7 +193,8 @@ impl SyncApp {
                         r.fics_in + r.changes_in,
                         r.fics_out + r.changes_out
                     );
-                    if r.fics_in + r.changes_in > 0 {
+                    // Spots and bookmarks do not count, but the page shows them, so it refreshes.
+                    if r.fics_in + r.changes_in > 0 || r.quiet > 0 {
                         self.library_changed();
                     }
                 }
@@ -260,14 +261,17 @@ impl SyncApp {
                 name,
                 changes_in,
                 changes_out,
+                quiet,
                 ..
             } => {
                 *self.last_line.lock().unwrap_or_else(|e| e.into_inner()) =
                     format!("Last sync with {name}: {changes_in} in, {changes_out} out");
                 self.set_activity("idle", 0, 0, None);
-                if changes_in > 0 {
+                if changes_in > 0 || quiet > 0 {
                     self.library_changed();
                 }
+                // A sync can bring new chapters or a check result, so the checks look again.
+                crate::checking::tick(&self.app);
                 self.notify(true);
             }
             Event::Progress { done, total } => {

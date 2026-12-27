@@ -1,0 +1,193 @@
+// The browser mock for keeping fics current, the list of fics still to get (with PDFs waiting for a link), and the
+// Kobo. The same answers the Rust half gives, kept in memory: a check adds two chapters the first time it runs for a
+// fic, and the Kobo copies a fixed number of books over a few seconds.
+import type { CheckReason, CheckStep, DueCheck, KoboView, Wanted } from './types';
+
+interface MockFic {
+  id: number;
+  title: string;
+  site: 'ao3' | 'ffnet' | 'other';
+  ongoing: boolean;
+  url: string;
+}
+
+export interface CurrentDeps {
+  ficsForChecks: () => MockFic[];
+  // Adds chapters to a fic in the mock library and reports the new count.
+  addChapters: (id: number, n: number) => void;
+  // Makes a PDF into a new fic and returns its id.
+  pdfToFic: (title: string) => number;
+  changed: () => void;
+}
+
+const SEED_WANTED: Wanted[] = [
+  { key: 'ffnet-901', url: 'https://www.fanfiction.net/s/901/1/', site: 'ffnet', title: 'Invented Harbour Lights', from: 'link', state: 'waiting', reason: null, has_pdf: false },
+  { key: 'pdf-token-a1', url: null, site: null, title: 'Old Printout, Scan 3', from: 'pdf', state: 'no_link', reason: null, has_pdf: true },
+  { key: 'ffnet-902', url: 'https://www.fanfiction.net/s/902/1/', site: 'ffnet', title: 'Invented Orchard Road', from: 'pdf', state: 'failed', reason: 'FF.net asked us to slow down. It will be tried again later.', has_pdf: true },
+];
+
+export function createMockCurrent(deps: CurrentDeps) {
+  const checked = new Set<number>();
+  // Sites that asked to rest. The mock never sets one, so the queue never waits on a site here.
+  const resting = new Map<string, number>();
+  // The seeded entries only show with ?wanted in the address, so the first screen of the mock is the usual paste box.
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const seeded = params.has('wanted');
+  // ?wanted=330 makes a long list of waiting fics, and holds it (the mock queue does not start them), so the sheet can be
+  // looked at with a full list.
+  const bulk = Math.max(0, Math.min(2000, Number(params.get('wanted')) || 0));
+  const holdQueue = bulk > 0;
+  const bulkList: Wanted[] = Array.from({ length: bulk }, (_, i) => ({
+    key: `ffnet-${2000 + i}`,
+    url: `https://www.fanfiction.net/s/${2000 + i}/1/`,
+    site: 'ffnet' as const,
+    title: `Invented Story ${String(i + 1).padStart(3, '0')}`,
+    from: 'pdf' as const,
+    state: 'waiting' as const,
+    reason: null,
+    has_pdf: true,
+  }));
+  let wanted: Wanted[] = bulk > 0 ? bulkList : (seeded ? SEED_WANTED : []).map((w) => ({ ...w }));
+  let nextPdfFic = 950;
+  const wantedListeners = new Set<() => void>();
+  const koboListeners = new Set<() => void>();
+  const tickListeners = new Set<() => void>();
+  // ?kobo=off | copying | done | problem shows each state of the Kobo card; the default is connected and idle.
+  const koboMode = params.get('kobo');
+  let kobo: KoboView = { connected: koboMode !== 'off', name: koboMode === 'off' ? null : 'Sample Kobo', running: koboMode === 'copying', done: koboMode === 'copying' ? 14 : 0, total: koboMode === 'copying' ? 200 : 0, last: null, problem: koboMode === 'problem' ? 'Most fics on the Kobo are not in this library, so nothing was removed.' : null };
+  if (koboMode === 'done') kobo.last = { at: new Date().toISOString(), written: 212, removed: 0, failed: 0 };
+  let koboTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const emitWanted = () => wantedListeners.forEach((cb) => cb());
+  const emitKobo = () => koboListeners.forEach((cb) => cb());
+  const setKobo = (next: KoboView) => {
+    kobo = next;
+    emitKobo();
+  };
+
+  const dueFor = (f: MockFic): DueCheck => ({ fic_id: f.id, site: f.site === 'ao3' ? 'ao3' : 'ffnet', url: f.url, title: f.title });
+
+  return {
+    async checksDue(paired: boolean): Promise<DueCheck[]> {
+      // Most of the time nothing is due. The mock makes the first ongoing fic due once per session so the queue can be watched.
+      if (paired) return [];
+      return deps
+        .ficsForChecks()
+        .filter((f) => f.ongoing && (f.site === 'ao3' || f.site === 'ffnet') && !checked.has(f.id))
+        .slice(0, 1)
+        .map(dueFor);
+    },
+    async checkNow(id: number): Promise<DueCheck> {
+      const f = deps.ficsForChecks().find((x) => x.id === id);
+      if (!f || (f.site !== 'ao3' && f.site !== 'ffnet')) throw new Error('This fic has no page to check.');
+      return dueFor(f);
+    },
+    async checkPage(id: number, _pageUrl: string, _html: string): Promise<CheckStep> {
+      const first = !checked.has(id);
+      checked.add(id);
+      if (first) {
+        deps.addChapters(id, 2);
+        deps.changed();
+        return { next_url: null, wait_ms: 0, done: { result: 'added', added: 2 } };
+      }
+      return { next_url: null, wait_ms: 0, done: { result: 'same', added: 0 } };
+    },
+    async checkFailed(id: number, reason: CheckReason): Promise<void> {
+      if (reason === 'missing') deps.changed();
+    },
+    async onChecksTick(cb: () => void) {
+      tickListeners.add(cb);
+      return () => {
+        tickListeners.delete(cb);
+      };
+    },
+    async wantedList(): Promise<Wanted[]> {
+      return wanted.map((w) => ({ ...w }));
+    },
+    async wantedNext(): Promise<Wanted | null> {
+      if (holdQueue) return null;
+      const now = Date.now();
+      const next = wanted.find((w) => w.state === 'waiting' && (!w.site || (resting.get(w.site) ?? 0) < now));
+      return next ? { ...next } : null;
+    },
+    async wantedDone(key: string) {
+      wanted = wanted.filter((w) => w.key !== key);
+      emitWanted();
+    },
+    async wantedFailed(key: string, reason: string, gone: boolean) {
+      const w = wanted.find((x) => x.key === key);
+      if (!w) return { usedPdf: null };
+      if (gone && w.has_pdf) {
+        const id = nextPdfFic++;
+        wanted = wanted.filter((x) => x.key !== key);
+        emitWanted();
+        deps.changed();
+        return { usedPdf: id };
+      }
+      wanted = wanted.map((x) => (x.key === key ? { ...x, state: gone ? 'gone' : 'failed', reason } : x));
+      emitWanted();
+      return { usedPdf: null };
+    },
+    async wantedLink(key: string, url: string): Promise<Wanted> {
+      const w = wanted.find((x) => x.key === key);
+      if (!w) throw new Error('That fic is no longer waiting. Add the file again.');
+      const m = /fanfiction\.net\/s\/(\d+)/.exec(url);
+      const updated: Wanted = { ...w, url, site: m ? 'ffnet' : 'ao3', key: m ? `ffnet-${m[1]}` : w.key, state: 'waiting', reason: null };
+      wanted = wanted.map((x) => (x.key === key ? updated : x));
+      emitWanted();
+      return { ...updated };
+    },
+    async wantedUsePdf(key: string): Promise<number> {
+      const w = wanted.find((x) => x.key === key);
+      if (!w || !w.has_pdf) throw new Error('There is no PDF for this entry.');
+      const id = nextPdfFic++;
+      wanted = wanted.filter((x) => x.key !== key);
+      emitWanted();
+      deps.changed();
+      return id;
+    },
+    async wantedRemove(key: string) {
+      wanted = wanted.filter((x) => x.key !== key);
+      emitWanted();
+    },
+    async wantedRetry() {
+      wanted = wanted.map((x) => (x.state === 'failed' ? { ...x, state: 'waiting', reason: null } : x));
+      emitWanted();
+    },
+    async onWantedChanged(cb: () => void) {
+      wantedListeners.add(cb);
+      return () => {
+        wantedListeners.delete(cb);
+      };
+    },
+    async koboState(): Promise<KoboView> {
+      return { ...kobo, last: kobo.last ? { ...kobo.last } : null };
+    },
+    async koboSync() {
+      if (koboTimer || !kobo.connected) return;
+      setKobo({ ...kobo, running: true, done: 0, total: 200, problem: null });
+      const step = () => {
+        const done = Math.min(kobo.total, kobo.done + 20);
+        if (done < kobo.total) {
+          setKobo({ ...kobo, done });
+          koboTimer = setTimeout(step, 250);
+          return;
+        }
+        koboTimer = null;
+        setKobo({ ...kobo, running: false, done, last: { at: new Date().toISOString(), written: done, removed: 0, failed: 0 } });
+      };
+      koboTimer = setTimeout(step, 250);
+    },
+    async koboCancel() {
+      if (koboTimer) clearTimeout(koboTimer);
+      koboTimer = null;
+      setKobo({ ...kobo, running: false });
+    },
+    async onKoboChanged(cb: () => void) {
+      koboListeners.add(cb);
+      return () => {
+        koboListeners.delete(cb);
+      };
+    },
+  };
+}

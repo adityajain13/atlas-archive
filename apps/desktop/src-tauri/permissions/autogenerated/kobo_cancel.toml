@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kobo-cancel"
+description = "Enables the kobo_cancel command without any pre-configured scope."
+commands.allow = ["kobo_cancel"]
+
+[[permission]]
+identifier = "deny-kobo-cancel"
+description = "Denies the kobo_cancel command without any pre-configured scope."
+commands.deny = ["kobo_cancel"]

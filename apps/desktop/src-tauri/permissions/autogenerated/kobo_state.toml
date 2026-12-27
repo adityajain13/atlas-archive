@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kobo-state"
+description = "Enables the kobo_state command without any pre-configured scope."
+commands.allow = ["kobo_state"]
+
+[[permission]]
+identifier = "deny-kobo-state"
+description = "Denies the kobo_state command without any pre-configured scope."
+commands.deny = ["kobo_state"]

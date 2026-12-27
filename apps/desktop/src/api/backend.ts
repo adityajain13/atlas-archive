@@ -1,5 +1,11 @@
 import type {
+  Bookmark,
   Decision,
+  FontRow,
+  FontsAdded,
+  ReaderBook,
+  SearchResult,
+  Spot,
   FetchStep,
   LinkView,
   SiteRead,
@@ -16,6 +22,11 @@ import type {
   SyncPeer,
   SyncState,
   SummaryFound,
+  DueCheck,
+  CheckStep,
+  CheckReason,
+  Wanted,
+  KoboView,
 } from './types';
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
@@ -52,6 +63,22 @@ export interface Backend {
   libraryInfo(): Promise<LibraryInfo>;
   onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void>;
   onLibraryChanged(cb: () => void): Promise<() => void>;
+  // The reader (spec-reader.md). Spots and bookmarks are saved without a library change, except when the reading
+  // status changes.
+  readerOpen(id: number): Promise<ReaderBook>;
+  readerChapter(id: number, chapter: number): Promise<string>;
+  readerSaveSpot(id: number, spot: Spot, atEnd: boolean): Promise<void>;
+  readerSearch(id: number, query: string): Promise<SearchResult>;
+  bookmarkAdd(id: number, spot: Spot, note: string | null): Promise<Bookmark>;
+  bookmarkUpdate(id: number, bookmarkId: string, note: string | null): Promise<void>;
+  bookmarkRemove(id: number, bookmarkId: string): Promise<void>;
+  fontsList(): Promise<FontRow[]>;
+  fontsAdd(paths: string[]): Promise<FontsAdded>;
+  fontsRemove(id: string): Promise<void>;
+  // Opens a web page in the person's browser. Only http and https addresses are passed on.
+  openUrl(url: string): Promise<void>;
+  // Picks font files. Returns the paths, or null on the desktop, where the files come back from the picker itself.
+  pickFonts(): Promise<string[] | null>;
   // Dialogs and drops. In the browser these come from the mock.
   pickFiles(): Promise<string[] | null>;
   pickFolder(): Promise<string[] | null>;
@@ -65,6 +92,28 @@ export interface Backend {
   fetchDrop(key: string): Promise<void>;
   // Reads an FF.net page for the summary of one story.
   readSummary(html: string, number: string): Promise<SummaryFound>;
+  // Keeping fics current (spec-current.md). The PC and the phone ask what is due; each page of a check comes back
+  // with the next address to load.
+  checksDue(paired: boolean): Promise<DueCheck[]>;
+  checkNow(ficId: number): Promise<DueCheck>;
+  checkPage(ficId: number, pageUrl: string, html: string): Promise<CheckStep>;
+  checkFailed(ficId: number, reason: CheckReason): Promise<void>;
+  onChecksTick(cb: () => void): Promise<() => void>;
+  // The lasting list of fics to get, and the PDFs waiting for a link (spec-pdf-kobo-app.md).
+  wantedList(): Promise<Wanted[]>;
+  wantedNext(): Promise<Wanted | null>;
+  wantedDone(key: string): Promise<void>;
+  wantedFailed(key: string, reason: string, gone: boolean): Promise<{ usedPdf: number | null }>;
+  wantedLink(key: string, url: string): Promise<Wanted>;
+  wantedUsePdf(key: string): Promise<number>;
+  wantedRemove(key: string): Promise<void>;
+  wantedRetry(): Promise<void>;
+  onWantedChanged(cb: () => void): Promise<() => void>;
+  // The Kobo, PC only.
+  koboState(): Promise<KoboView>;
+  koboSync(): Promise<void>;
+  koboCancel(): Promise<void>;
+  onKoboChanged(cb: () => void): Promise<() => void>;
   site: SiteWindow;
   // Calls cb with text the phone was shared (and at start). Never called on the desktop.
   onLinksShared(cb: (text: string) => void): Promise<() => void>;

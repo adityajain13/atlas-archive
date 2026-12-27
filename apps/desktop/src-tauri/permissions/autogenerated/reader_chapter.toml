@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reader-chapter"
+description = "Enables the reader_chapter command without any pre-configured scope."
+commands.allow = ["reader_chapter"]
+
+[[permission]]
+identifier = "deny-reader-chapter"
+description = "Denies the reader_chapter command without any pre-configured scope."
+commands.deny = ["reader_chapter"]

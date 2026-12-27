@@ -3,8 +3,9 @@
 
 mod support;
 
+use archive_library::checks::{CheckResult, Fill};
 use archive_library::{
-    Decision, FicPatch, ImportOutcome, ItemRef, Library, LibraryState, ReadingStatus,
+    Decision, FicPatch, ImportOutcome, ItemRef, Library, LibraryState, ReadingStatus, Spot,
 };
 use support::*;
 
@@ -48,7 +49,7 @@ const COLOURS: [&str; 3] = ["#1d2f4a", "#7a3e2b", "#2b6e4f"];
 fn random_op(rng: &mut Rng, lib: &Library, dir: &TempDir, tpl: &[Vec<u8>]) {
     let fics = lib.list_fics().unwrap();
     let pick_fic = |rng: &mut Rng| fics.get(rng.pick(fics.len())).map(|f| f.id);
-    match rng.pick(9) {
+    match rng.pick(11) {
         0 => {
             let k = rng.pick(tpl.len());
             let path = write(dir.path(), &format!("t{}.epub", rng.next()), &tpl[k]);
@@ -123,8 +124,48 @@ fn random_op(rng: &mut Rng, lib: &Library, dir: &TempDir, tpl: &[Vec<u8>]) {
                 );
             }
         }
-        _ => {
+        8 => {
             let _ = lib.undo_last_answer();
+        }
+        9 => {
+            if let Some(id) = pick_fic(rng) {
+                let _ = lib.reader_open(id);
+                let spot = Spot {
+                    chapter: rng.pick(2) as i64,
+                    block: rng.pick(40) as i64,
+                    ch: rng.pick(30) as i64,
+                    text: String::new(),
+                };
+                let _ = lib.reader_save_spot(id, &spot, rng.pick(5) == 0);
+            }
+        }
+        _ => {
+            if let Some(id) = pick_fic(rng) {
+                let marks = lib
+                    .reader_open(id)
+                    .map(|o| o.book.bookmarks)
+                    .unwrap_or_default();
+                match rng.pick(3) {
+                    0 if !marks.is_empty() => {
+                        let m = &marks[rng.pick(marks.len())];
+                        let _ = lib.bookmark_remove(id, &m.id);
+                    }
+                    1 if !marks.is_empty() => {
+                        let m = &marks[rng.pick(marks.len())];
+                        let _ =
+                            lib.bookmark_update(id, &m.id, Some(format!("note {}", rng.pick(9))));
+                    }
+                    _ => {
+                        let spot = Spot {
+                            chapter: rng.pick(2) as i64,
+                            block: rng.pick(40) as i64,
+                            ch: rng.pick(30) as i64,
+                            text: String::new(),
+                        };
+                        let _ = lib.bookmark_add(id, &spot, None);
+                    }
+                }
+            }
         }
     }
 }
@@ -411,4 +452,226 @@ fn an_empty_phone_fills_itself_from_the_pc() {
         assert!(b.clean_path(f.id).unwrap().exists());
         assert!(std::path::Path::new(&f.cover).exists());
     }
+}
+
+/// Two sides that both hold one book, synced once.
+fn shared_book(tag: &str) -> (TempDir, Library, TempDir, Library, i64, i64) {
+    let (da, a) = library(&format!("{tag}-a"));
+    let (db, b) = library(&format!("{tag}-b"));
+    let src = write(
+        da.path(),
+        "shared.epub",
+        &plain_book("Invented Tide", "Dev P", "tide"),
+    );
+    let id_a = fic_id(&import_one(&a, &src));
+    sync_once(&a, &b);
+    let id_b = b.list_fics().unwrap()[0].id;
+    (da, a, db, b, id_a, id_b)
+}
+
+fn spot_at(chapter: i64, block: i64, ch: i64) -> Spot {
+    Spot {
+        chapter,
+        block,
+        ch,
+        text: String::new(),
+    }
+}
+
+fn marks(lib: &Library, id: i64) -> Vec<String> {
+    lib.reader_open(id)
+        .unwrap()
+        .book
+        .bookmarks
+        .into_iter()
+        .map(|b| b.id)
+        .collect()
+}
+
+#[test]
+fn the_newest_spot_wins_on_both_sides_and_they_agree() {
+    let (_da, a, _db, b, id_a, id_b) = shared_book("spot-newest");
+    a.reader_open(id_a).unwrap();
+    a.reader_save_spot(id_a, &spot_at(0, 2, 0), false).unwrap();
+    b.reader_open(id_b).unwrap();
+    b.reader_save_spot(id_b, &spot_at(1, 4, 0), false).unwrap();
+
+    sync_once(&a, &b);
+    let sa = a.export_state().unwrap().fics[0].spot.clone();
+    let sb = b.export_state().unwrap().fics[0].spot.clone();
+    assert_eq!(sa, sb);
+    assert_eq!(
+        sa.map(|s| s.chapter),
+        Some(1),
+        "the later spot is the one kept"
+    );
+    assert_eq!(
+        a.reader_open(id_a).unwrap().book.spot.map(|s| s.chapter),
+        Some(1)
+    );
+}
+
+#[test]
+fn bookmarks_from_both_sides_merge_and_a_removal_does_not_come_back() {
+    let (_da, a, _db, b, id_a, id_b) = shared_book("marks");
+    let from_a = a
+        .bookmark_add(id_a, &spot_at(0, 1, 0), Some("on a".into()))
+        .unwrap();
+    let from_b = b.bookmark_add(id_b, &spot_at(1, 2, 0), None).unwrap();
+    sync_once(&a, &b);
+    sync_once(&a, &b);
+    assert_eq!(marks(&a, id_a).len(), 2);
+    assert_eq!(marks(&b, id_b).len(), 2);
+
+    a.bookmark_remove(id_a, &from_a.id).unwrap();
+    sync_once(&a, &b);
+    assert_eq!(marks(&b, id_b), vec![from_b.id.clone()]);
+    // Old state from the other side may come back in, but the removal stays.
+    sync_once(&b, &a);
+    sync_once(&a, &b);
+    assert_eq!(marks(&a, id_a), vec![from_b.id.clone()]);
+    assert_eq!(marks(&b, id_b), vec![from_b.id]);
+    let removed_rows = a.export_state().unwrap().fics[0]
+        .bookmarks
+        .iter()
+        .filter(|m| m.removed)
+        .count();
+    assert_eq!(
+        removed_rows, 1,
+        "the removed row is still there to be sent on"
+    );
+}
+
+#[test]
+fn a_spot_change_rebuilds_nothing_and_only_asks_for_a_refresh() {
+    let (_da, a, _db, b, id_a, id_b) = shared_book("quiet");
+    // Opening moves the book to Reading, which is a real change. Send it first, so the
+    // spot below is the only thing that differs.
+    a.reader_open(id_a).unwrap();
+    sync_once(&a, &b);
+    a.reader_save_spot(id_a, &spot_at(0, 3, 0), false).unwrap();
+    a.bookmark_add(id_a, &spot_at(0, 5, 0), None).unwrap();
+
+    let clean = b.clean_path(id_b).unwrap();
+    let before = std::fs::read(&clean).unwrap();
+    let modified = std::fs::metadata(&clean).unwrap().modified().unwrap();
+    let state = a.export_state().unwrap();
+    let report = b.apply(&state, &mut |sha| a.original_bytes(sha)).unwrap();
+    assert_eq!(
+        (
+            report.added,
+            report.changed,
+            report.asks_added,
+            report.skipped
+        ),
+        (0, 0, 0, 0)
+    );
+    assert_eq!(report.quiet, 1, "one book's reader state came in");
+    assert_eq!(
+        std::fs::read(&clean).unwrap(),
+        before,
+        "the clean copy is not rebuilt"
+    );
+    assert_eq!(
+        std::fs::metadata(&clean).unwrap().modified().unwrap(),
+        modified
+    );
+
+    let again = b.apply(&state, &mut |sha| a.original_bytes(sha)).unwrap();
+    assert_eq!(again.quiet, 0, "nothing new the second time");
+    let plan = b.plan(&a.export_state().unwrap()).unwrap();
+    assert_eq!(plan.new_fics + plan.changed_fics + plan.asks, 0);
+    assert_eq!(marks(&b, id_b).len(), 1);
+}
+
+#[test]
+fn an_old_state_without_reader_fields_still_reads() {
+    let (_da, a, _db, _b, _id_a, _id_b) = shared_book("old-state");
+    let mut json: serde_json::Value = serde_json::to_value(a.export_state().unwrap()).unwrap();
+    for fic in json["fics"].as_array_mut().unwrap() {
+        fic.as_object_mut().unwrap().remove("spot");
+        fic.as_object_mut().unwrap().remove("bookmarks");
+    }
+    let old: LibraryState = serde_json::from_value(json).expect("older state parses");
+    assert!(old
+        .fics
+        .iter()
+        .all(|f| f.spot.is_none() && f.bookmarks.is_empty()));
+}
+
+#[test]
+fn chapters_added_on_one_side_reach_the_other_and_both_show_new_chapters() {
+    // Invented story on FF.net: a PC adds a chapter, the phone gets it by sync.
+    let (da, a) = library("checks-sync-a");
+    let (_db, b) = library("checks-sync-b");
+    let src = write(
+        da.path(),
+        "ff.epub",
+        &book(
+            "Quay Ledger",
+            "Ila Brandt",
+            "https://www.fanfiction.net/s/5151/2/",
+            vec![
+                chapter(
+                    "One",
+                    "<p>Mara lit the lamp at the quay and watched the boats come in.</p>".into(),
+                ),
+                chapter(
+                    "Two",
+                    "<p>The ledger had a second page, and Ila read every line of it aloud.</p>"
+                        .into(),
+                ),
+            ],
+        ),
+    );
+    let id_a = fic_id(&import_one(&a, &src));
+    sync_once(&a, &b);
+    let id_b = b.list_fics().unwrap()[0].id;
+
+    let page_text = "The ledger had a second page, and Ila read every line of it aloud.";
+    let added = vec![(
+        "Three".to_string(),
+        "<p>By morning the tide had taken the stones and left the gulls behind.</p>".to_string(),
+    )];
+    assert_eq!(
+        a.check_ffnet(id_a, page_text, &added, &Fill::default())
+            .unwrap(),
+        CheckResult::Added(1)
+    );
+    sync_once(&a, &b);
+
+    let on_a = a
+        .list_fics()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == id_a)
+        .unwrap();
+    let on_b = b
+        .list_fics()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == id_b)
+        .unwrap();
+    assert_eq!(on_a.new_chapters, 1, "the PC shows the new chapter");
+    assert_eq!(on_b.new_chapters, 1, "the phone shows it too");
+    assert_eq!(on_b.chapters, 3, "the phone has the chapter");
+
+    // Opening the book on the phone clears the count there, and a sync does not bring it back.
+    b.reader_open(id_b).unwrap();
+    sync_once(&b, &a);
+    let on_a = a
+        .list_fics()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == id_a)
+        .unwrap();
+    assert_eq!(on_a.new_chapters, 1, "the PC has not opened it yet");
+    sync_once(&a, &b);
+    let on_b = b
+        .list_fics()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == id_b)
+        .unwrap();
+    assert_eq!(on_b.new_chapters, 0);
 }

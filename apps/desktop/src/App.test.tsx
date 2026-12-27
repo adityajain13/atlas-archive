@@ -26,7 +26,8 @@ describe('Add fics flow, end to end on the mock', () => {
     expect(within(dialog).getByRole('heading', { name: 'Added' })).toBeTruthy();
     expect(within(dialog).getByRole('heading', { name: 'Already here' })).toBeTruthy();
     expect(within(dialog).getByRole('heading', { name: 'Other copies of fics you have' })).toBeTruthy();
-    expect(within(dialog).getByText('2 PDFs skipped. Reading PDFs comes later.')).toBeTruthy();
+    expect(within(dialog).getByRole('heading', { name: 'PDFs' })).toBeTruthy();
+    expect(within(dialog).getByText(/fresh copy of each one/)).toBeTruthy();
     expect(within(dialog).getByRole('heading', { name: 'Not added' })).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: /Review \d+ parts?/ })).toBeTruthy();
   }, 15000);

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wanted-remove"
+description = "Enables the wanted_remove command without any pre-configured scope."
+commands.allow = ["wanted_remove"]
+
+[[permission]]
+identifier = "deny-wanted-remove"
+description = "Denies the wanted_remove command without any pre-configured scope."
+commands.deny = ["wanted_remove"]

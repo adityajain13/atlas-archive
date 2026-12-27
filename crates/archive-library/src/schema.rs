@@ -118,6 +118,72 @@ CREATE TABLE meta (
 );
 "#;
 
+/// Version 3: the reader. Only adds tables. A spot is one row per book, the newest one
+/// wins. Bookmarks keep removed rows so a removal reaches the other devices.
+const V3_SQL: &str = r#"
+CREATE TABLE spots (
+    fic_id INTEGER PRIMARY KEY REFERENCES fics(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    block INTEGER NOT NULL,
+    char INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    progress REAL NOT NULL,
+    at INTEGER NOT NULL,
+    device TEXT
+);
+
+CREATE TABLE bookmarks (
+    id TEXT PRIMARY KEY,
+    fic_id INTEGER NOT NULL REFERENCES fics(id) ON DELETE CASCADE,
+    chapter INTEGER NOT NULL,
+    block INTEGER NOT NULL,
+    char INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    removed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX bookmarks_fic ON bookmarks(fic_id);
+
+CREATE TABLE opened (
+    fic_id INTEGER PRIMARY KEY REFERENCES fics(id) ON DELETE CASCADE
+);
+
+-- Fics still to get: from pasted or shared links (from_kind 'link') and from PDFs
+-- (from_kind 'pdf'). `pdf` is the copy's file name in the pdfs folder. `position` orders
+-- the PDFs; links are listed before them.
+CREATE TABLE wanted (
+    key TEXT PRIMARY KEY,
+    url TEXT,
+    site TEXT,
+    title TEXT NOT NULL,
+    from_kind TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT,
+    pdf TEXT,
+    position INTEGER NOT NULL,
+    added_at TEXT NOT NULL
+);
+
+-- Books that were made from a PDF. A normal copy that arrives later replaces them.
+CREATE TABLE pdf_sources (
+    fic_id INTEGER PRIMARY KEY REFERENCES fics(id) ON DELETE CASCADE
+);
+
+-- Keeping fics current. One row per book that has been looked at. `declined` holds the
+-- hash of a newer copy the person said to keep out, so it is not asked again.
+CREATE TABLE checks (
+    fic_id INTEGER PRIMARY KEY REFERENCES fics(id) ON DELETE CASCADE,
+    checked_at INTEGER NOT NULL DEFAULT 0,
+    tries INTEGER NOT NULL DEFAULT 0,
+    new_chapters INTEGER NOT NULL DEFAULT 0,
+    gone INTEGER NOT NULL DEFAULT 0,
+    last_added_at INTEGER NOT NULL DEFAULT 0,
+    declined TEXT
+);
+"#;
+
 /// Fills what version 2 needs from the rows already here. Runs in the same transaction
 /// as `V2_SQL`, so a failure leaves the library exactly as it was.
 fn migrate_v2_rows(conn: &Connection) -> Result<()> {
@@ -193,6 +259,12 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
     }
+    if version < 3 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(V3_SQL)?;
+        tx.pragma_update(None, "user_version", 3)?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -231,7 +303,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         let fics: i64 = conn
             .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
             .unwrap();
@@ -309,6 +381,49 @@ mod tests {
                 .collect()
         };
         assert_eq!(uids, uids_again);
+    }
+
+    /// A version 2 library keeps its rows when version 3 is added, and gets the reader tables.
+    #[test]
+    fn version_two_library_gains_reader_tables_and_keeps_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        version_one(&conn);
+        migrate(&conn).unwrap();
+        let before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM answers", [], |r| r.get(0))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        conn.execute_batch(
+            "DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        let after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM answers", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, after, "answers untouched");
+        let fics: i64 = conn
+            .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(fics, 2);
+        for table in [
+            "spots",
+            "bookmarks",
+            "opened",
+            "checks",
+            "wanted",
+            "pdf_sources",
+        ] {
+            let n: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 0, "{table} starts empty");
+        }
     }
 
     #[test]

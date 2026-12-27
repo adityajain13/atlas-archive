@@ -11,6 +11,7 @@ use crate::cover::{self, CoverInput};
 use crate::error::{Error, Result};
 use crate::files::{remove_if_there, write_atomic, Layout};
 use crate::store::{self, FicRow, StoredReport};
+use crate::types::FicStatus;
 use crate::Library;
 use archive_core::report::Outcome;
 use archive_core::Options;
@@ -50,6 +51,18 @@ pub(crate) fn snapshot(conn: &rusqlite::Connection, id: i64) -> Result<Snapshot>
 impl Library {
     /// Rebuilds one book from its original. `pre` skips the clean step when the
     /// caller has just done it (a new import).
+    /// Counts one more rebuild of a book's clean copy.
+    pub(crate) fn bump_build(&self, id: i64) {
+        let mut builds = self.builds.lock().unwrap_or_else(|e| e.into_inner());
+        *builds.entry(id).or_insert(0) += 1;
+    }
+
+    /// The rebuild count of a book's clean copy so far.
+    pub(crate) fn build_count(&self, id: i64) -> u64 {
+        let builds = self.builds.lock().unwrap_or_else(|e| e.into_inner());
+        builds.get(&id).copied().unwrap_or(0)
+    }
+
     pub(crate) fn rebuild_locked(&self, id: i64, pre: Option<Prepared>) -> Result<()> {
         let layout: Layout = self.layout.clone();
         let snap = {
@@ -86,15 +99,26 @@ impl Library {
         } else {
             prepared.pairing.clone()
         };
-        let summary = if edits.contains("summary") {
+        // A value filled in by a check stays while the original still has nothing for it.
+        let filled = self.filled_fields(id)?;
+        let summary = if edits.contains("summary")
+            || (filled.summary && prepared.summary.as_deref().unwrap_or("").is_empty())
+        {
             snap.row.summary.clone()
         } else {
             prepared.summary.clone()
         };
-        let fic_status = if edits.contains("fic_status") {
+        let fic_status = if edits.contains("fic_status")
+            || (filled.status && prepared.fic_status == FicStatus::Unknown)
+        {
             snap.row.fic_status
         } else {
             prepared.fic_status
+        };
+        let updated = if filled.updated && prepared.updated.is_none() {
+            snap.row.updated.clone()
+        } else {
+            prepared.updated.clone()
         };
         let fandom_names: Vec<String> = if edits.contains("fandoms") {
             snap.fandom_names.clone()
@@ -223,7 +247,7 @@ impl Library {
                     serde_json::to_string(&prepared.characters)?,
                     serde_json::to_string(&prepared.tags)?,
                     prepared.published,
-                    prepared.updated,
+                    updated,
                     version_now,
                     review_count,
                     cut_count,
@@ -243,6 +267,9 @@ impl Library {
             write_atomic(&big_path, b)?;
             write_atomic(&small_path, s)?;
         }
+        // Raised after the new clean copy is on disk, so a reader that sees the new count
+        // also reads the new file.
+        self.bump_build(id);
         if snap.row.cover_version != version && !snap.row.cover_version.is_empty() {
             let old_big = layout.cover(id, &snap.row.cover_version, false);
             let old_small = layout.cover(id, &snap.row.cover_version, true);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import { useImport } from '../state/ImportContext';
 import { FetchStatus } from './FetchStatus';
@@ -8,6 +8,8 @@ import { AddFicsSheet } from './AddFicsSheet';
 import { DropOverlay } from './DropOverlay';
 import { btnSecondary } from './ui';
 import { isAndroid } from '../lib/platform';
+import { WindowControls, showsWindowControls } from './WindowControls';
+import { KoboStatus } from './KoboCard';
 
 const NAV = [
   { to: '/library', label: 'Library' },
@@ -65,6 +67,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { reviewCount } = useLibrary();
   const { openSheet } = useImport();
 
+  const desktop = showsWindowControls();
+  // The window's own state drives the edge line: it is drawn only when the window is not maximised.
+  const [maximised, setMaximised] = useState(false);
   const reviewLabel = reviewCount > 0 ? `Review ${reviewCount.toLocaleString('en-US')}` : 'Review';
 
   return (
@@ -72,41 +77,44 @@ export function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-line bg-ink">
-        <div className="mx-auto flex max-w-[1440px] items-center gap-4 px-6 py-2 lg:px-10">
-          <Link to="/library" className="inline-flex min-h-11 shrink-0 items-center text-base font-semibold tracking-tight text-text">
-            Fanfiction Archive
-          </Link>
-          <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
-                }
-              >
-                {item.to === '/review' ? reviewLabel : item.label}
-              </NavLink>
-            ))}
-            {!isAndroid() && (
-              <NavLink
-                to="/sync"
-                className={({ isActive }) =>
-                  `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
-                }
-              >
-                Sync
-              </NavLink>
-            )}
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <FetchStatus />
-            <ImportStatus />
-            <button type="button" onClick={openSheet} className={btnSecondary}>
-              Add fics
-            </button>
+      <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
+        <div className="flex items-stretch" data-tauri-drag-region={desktop || undefined}>
+          <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 items-center gap-4 px-6 py-2 lg:px-10" data-tauri-drag-region={desktop || undefined}>
+            <span className="inline-flex min-h-11 shrink-0 items-center text-base font-semibold tracking-tight text-text" data-tauri-drag-region={desktop || undefined}>
+              Fanfiction Archive
+            </span>
+            <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
+              {NAV.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
+                  }
+                >
+                  {item.to === '/review' ? reviewLabel : item.label}
+                </NavLink>
+              ))}
+              {!isAndroid() && (
+                <NavLink
+                  to="/sync"
+                  className={({ isActive }) =>
+                    `inline-flex min-h-11 items-center rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
+                  }
+                >
+                  Sync
+                </NavLink>
+              )}
+            </nav>
+            <div className="ml-auto flex items-center gap-2" data-tauri-drag-region={desktop || undefined}>
+              <FetchStatus />
+              <ImportStatus />
+              <button type="button" onClick={openSheet} className={btnSecondary}>
+                Add fics
+              </button>
+            </div>
           </div>
+          {desktop && <WindowControls onMaximised={setMaximised} />}
         </div>
       </header>
 
@@ -131,6 +139,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </ul>
       </nav>
 
+      {desktop && !maximised && <div className="pointer-events-none fixed inset-0 z-[70] border border-line" aria-hidden="true" />}
       <AddFicsSheet />
       <DropOverlay />
     </div>

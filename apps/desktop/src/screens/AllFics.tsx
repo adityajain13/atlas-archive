@@ -11,7 +11,7 @@ import { registerBack } from '../lib/backStack';
 import { FIC_STATUS_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { formatNumber, plural } from '../lib/format';
 import { firstDirection, type SortDir, type SortKey } from '../lib/sortFics';
-import { applyFilters, hasActiveFilter, LENGTHS, parseFilters, READING, serializeFilters, SITES, type Filters } from '../lib/filters';
+import { applyFilters, hasActiveFilter, LENGTHS, parseFilters, READING, serializeFilters, SITES, STORY, type Filters } from '../lib/filters';
 import { useRestoreScroll } from '../lib/useRestoreScroll';
 import { useIsDesktop } from '../lib/useIsDesktop';
 import { useWindowRange } from '../lib/useWindowRange';
@@ -24,7 +24,6 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'fandom', label: 'Fandom' },
   { key: 'pairing', label: 'Pairing' },
   { key: 'words', label: 'Words' },
-  { key: 'status', label: 'Status' },
   { key: 'reading', label: 'Reading' },
 ];
 
@@ -53,6 +52,10 @@ function FicTitle({ fic }: { fic: FicSummary }) {
         {fic.title}
       </Link>
       {fic.removed && <span className="rounded-full border border-edgeWarn px-2 text-xs text-mutedWarn">Removed</span>}
+      {/* The story's own state is shown only when it is ongoing or abandoned; Finished and Unknown need no tag. */}
+      {(fic.fic_status === 'ongoing' || fic.fic_status === 'abandoned') && (
+        <span className="shrink-0 text-xs text-muted">{FIC_STATUS_LABEL[fic.fic_status]}</span>
+      )}
     </span>
   );
 }
@@ -102,7 +105,7 @@ export function AllFics() {
   const [first, last] = useWindowRange(rows.length, desktop ? TABLE_ROW : LIST_ITEM, resultsRef);
   const shown = rows.slice(first, last);
   const activeFilters =
-    [filters.fandom, filters.pairing, filters.reading, filters.length, filters.finished, filters.site].filter(Boolean).length +
+    [filters.fandom, filters.pairing, filters.reading, filters.length, filters.story, filters.site].filter(Boolean).length +
     (filters.removed ? 1 : 0);
 
   const sortBy = (key: SortKey) => {
@@ -246,11 +249,22 @@ export function AllFics() {
             </option>
           ))}
         </select>
-        <select aria-label="Finished" value={filters.finished} onChange={(e) => update({ finished: e.target.value as Filters['finished'] })} className={selectCls}>
-          <option value="">Finished or not</option>
-          <option value="yes">Finished</option>
-          <option value="no">Not finished</option>
+        <select aria-label="Story" value={filters.story} onChange={(e) => update({ story: e.target.value as Filters['story'] })} className={selectCls}>
+          <option value="">Any story</option>
+          {STORY.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
         </select>
+        <button
+          type="button"
+          aria-pressed={filters.news}
+          onClick={() => update({ news: !filters.news })}
+          className={`${selectCls} px-3 ${filters.news ? 'border-moss text-mossLight' : ''}`}
+        >
+          New chapters
+        </button>
         <select aria-label="Site" value={filters.site} onChange={(e) => update({ site: e.target.value as Filters['site'] })} className={selectCls}>
           <option value="">Any site</option>
           {SITES.map((s) => (
@@ -377,7 +391,6 @@ export function AllFics() {
                   <td title={fandomText(fic)} className="truncate px-4 text-muted">{fandomText(fic)}</td>
                   <td title={fic.pairing ?? undefined} className="truncate px-4 text-muted">{fic.pairing ?? 'No pairing'}</td>
                   <td className="px-4 tabular-nums">{formatNumber(fic.words)}</td>
-                  <td className="px-4 text-muted">{FIC_STATUS_LABEL[fic.fic_status]}</td>
                   <td className="px-4">{READING_LABEL[fic.reading_status]}</td>
                 </tr>
               ))}
@@ -408,7 +421,7 @@ export function AllFics() {
                   {fic.author} · {fandomText(fic)}
                 </p>
                 <p className="mt-0.5 truncate text-sm text-muted">
-                  {FIC_STATUS_LABEL[fic.fic_status]} · {READING_LABEL[fic.reading_status]} · {SITE_LABEL[fic.site]}
+                  {READING_LABEL[fic.reading_status]} · {SITE_LABEL[fic.site]}
                 </p>
               </div>
             </li>

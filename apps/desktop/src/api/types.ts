@@ -22,6 +22,13 @@ export interface FicSummary {
   added_at: string;
   cover: string; // absolute path of the small png, or a data URL in the mock
   removed: boolean;
+  // 0 to 1 by words read; null when the fic was never opened in the reader.
+  progress: number | null;
+  last_read_at: string | null;
+  // Chapters added by themselves since the person last opened the reader; 0 otherwise.
+  new_chapters: number;
+  // Not on the site any more at the last check.
+  gone: boolean;
 }
 export interface ChapterRow {
   index: number;
@@ -32,6 +39,8 @@ export interface ChapterRow {
 }
 export interface FicDetail extends FicSummary {
   summary: string | null;
+  // Made from a PDF because the story is no longer on the site.
+  from_pdf?: boolean;
   source_url: string | null;
   rating: string | null;
   language: string | null;
@@ -76,7 +85,9 @@ export type ImportOutcome =
   | { kind: 'added'; fic_id: number; title: string; cut: number; review: number }
   | { kind: 'already_here'; fic_id: number; title: string }
   | { kind: 'newer_copy'; fic_id: number; title: string; token: string; old_chapters: number; new_chapters: number }
-  | { kind: 'pdf'; name: string }
+  | { kind: 'pdf_queued'; file: string; title: string; site: Site } // link found, waiting for a fresh copy
+  | { kind: 'pdf_here'; file: string; fic_id: number; title: string } // that fic is already in the library
+  | { kind: 'pdf_no_link'; file: string; token: string; title: string } // kept; the person can paste its link or use the PDF
   | { kind: 'failed'; name: string; reason: string };
 export interface ImportProgress {
   job: number;
@@ -183,4 +194,96 @@ export interface FoundPc {
   name: string;
   address: string;
   id: string;
+}
+
+// The reader (spec-reader.md). A spot is a place in the text that survives edits to the chapters.
+export interface Spot {
+  chapter: number; // 0-based index in chapters
+  block: number; // data-b of the leaf block inside the chapter
+  char: number; // code points into the block's text
+  text: string; // the first 48 code points of the block's text, whitespace collapsed
+}
+export interface ReaderChapter {
+  title: string;
+  words: number;
+}
+export interface Bookmark {
+  id: string;
+  spot: Spot;
+  note: string | null;
+  created_at: string;
+}
+export interface ReaderBook {
+  fic_id: number;
+  title: string;
+  author: string;
+  cover_url_path: string | null;
+  chapters: ReaderChapter[];
+  words: number;
+  spot: Spot | null;
+  spot_at: number; // ms; 0 when none
+  spot_device: string | null; // the other device's name when the newest spot came from sync
+  bookmarks: Bookmark[];
+  reading_status: ReadingStatus;
+}
+export interface SearchHit {
+  chapter: number;
+  block: number;
+  char: number;
+  len: number;
+  before: string;
+  hit: string;
+  after: string;
+}
+export interface SearchResult {
+  hits: SearchHit[];
+  more: boolean;
+}
+// A font the person added. path is what assetUrl() turns into a URL.
+export interface FontRow {
+  id: string;
+  name: string;
+  path: string;
+}
+export interface FontsAdded {
+  added: FontRow[];
+  problems: string[];
+}
+
+// Keeping fics current: the checks that run in the background.
+export type CheckSite = 'ao3' | 'ffnet';
+export interface DueCheck {
+  fic_id: number;
+  site: CheckSite;
+  url: string;
+  title: string;
+}
+export type CheckResult = 'same' | 'filled' | 'added' | 'asks' | 'cannot';
+export interface CheckStep {
+  next_url: string | null;
+  wait_ms: number;
+  done: null | { result: CheckResult; added: number };
+}
+export type CheckReason = 'missing' | 'blocked' | 'check' | 'login' | 'timeout';
+
+// The lasting list of fics to get from the sites, and the PDFs waiting for a link.
+export type WantedState = 'waiting' | 'failed' | 'gone' | 'no_link';
+export interface Wanted {
+  key: string; // 'ffnet-123', or 'pdf-<token>' while it has no link
+  url: string | null;
+  site: Site | null;
+  title: string;
+  from: 'pdf' | 'link';
+  state: WantedState;
+  reason: string | null;
+  has_pdf: boolean;
+}
+export interface KoboView {
+  connected: boolean;
+  name: string | null;
+  running: boolean;
+  done: number;
+  total: number;
+  last: { at: string; written: number; removed: number; failed: number } | null;
+  problem: string | null;
 }

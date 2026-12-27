@@ -19,15 +19,17 @@
         "minHeight": 560,
         "resizable": true,
         "visible": false,
+        "decorations": false,
+        "shadow": true,
         "dragDropEnabled": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' asset: http://asset.localhost data:; connect-src 'self' ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data: asset: http://asset.localhost; img-src 'self' asset: http://asset.localhost data:; connect-src 'self' ipc: http://ipc.localhost",
       "assetProtocol": {
         "enable": true,
         "scope": {
-          "allow": ["$APPDATA/library/covers/**"]
+          "allow": ["$APPDATA/library/covers/**", "$APPDATA/library/fonts/**"]
         }
       }
     }

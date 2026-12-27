@@ -58,7 +58,8 @@ export interface FicJob {
 
 export type FicEnd =
   | { end: 'finished'; path: string }
-  | { end: 'failed'; reason: string; blocked: boolean }
+  // needed: the site asked for the person, who did not come in time.
+  | { end: 'failed'; reason: string; blocked: boolean; needed?: boolean }
   | { end: 'cancelled' };
 
 export const TOO_LONG = 'The page took too long.';
@@ -93,7 +94,7 @@ export function forgetSlow(): void {
 // being fetched, and whichever comes first after the deadline ends the wait.
 export const TICK = 'atlas-tick';
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
       reject(new Cancelled());
@@ -135,14 +136,14 @@ export function samePage(got: string, wanted: string): boolean {
   return w === null ? got === wanted : id(got) === w;
 }
 
-interface LoadedPage {
+export interface LoadedPage {
   url: string;
   html: string;
 }
 
 // Opens one page in the site window and waits until it is a fic. A check or login that stays too long asks the person
 // to look (the window comes to the front); the wait limit does not count that time.
-async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: FetchDeps, want: 'fic' | 'list' = 'fic'): Promise<LoadedPage | FicEnd> {
+export async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: FetchDeps, want: 'fic' | 'list' = 'fic'): Promise<LoadedPage | FicEnd> {
   const { pace } = deps;
   // About four seconds of failed reads. A page change can fail a few in a row.
   const failLimit = deps.readFailLimit ?? Math.max(3, Math.ceil(4500 / pace.pollMs));
@@ -202,7 +203,7 @@ async function loadPage(url: string, job: FicJob, signal: AbortSignal, deps: Fet
     }
 
     if ((!needs && waited > pace.waitLimitMs) || (needs && needed > pace.neededLimitMs)) {
-      return { end: 'failed', reason: TOO_LONG, blocked: false };
+      return { end: 'failed', reason: TOO_LONG, blocked: false, needed: needs };
     }
     await sleep(pace.pollMs, signal);
   }

@@ -1,0 +1,754 @@
+// The text of one fic on screen. Scroll mode keeps a window of chapters around the reading line. Pages mode lays the
+// current chapter out in CSS columns and moves it by whole views. Both keep the spot through layout changes: the
+// block at the reading line is an anchor, and its place is put back after anything above it moves.
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type WheelEvent as RWheelEvent } from 'react';
+import { api } from '../../api';
+import type { ReaderChapter, Spot } from '../../api/types';
+import { columnCount, pageLayout, PC_MEASURE_REM, PHONE_PADDING, SPREAD_GAP, translateFor, turnPage, viewCount, viewOfColumn, type PageLayout } from '../../lib/reader/pages';
+import { type Place } from '../../lib/reader/saver';
+import { blocksIn, blocksInBox, boxRect, findBlock, firstBlockAtY, rangeInBlock, spotFor, type Box } from '../../lib/reader/spot';
+import { LINE_SPACING, type ReaderSettings } from '../../lib/reader/settings';
+
+// The reading line is this far below the top of the screen in scroll mode.
+const READ_LINE = 16;
+// The top and bottom room of a page.
+const PAGE_PAD_Y = 24;
+// Chapter text kept in memory at most.
+const CACHE_MAX = 7;
+const HIGHLIGHT = 'reader-hit';
+
+export interface Move {
+  place: Place;
+  fraction: number; // how far through the chapter the reading line is, 0 to 1
+  first: Spot; // first and last block on screen
+  last: Spot;
+  user: boolean; // the person moved it (a scroll, a turn, a tap)
+  restore: boolean; // the place was put back after a change of layout or a jump
+  page: { view: number; views: number } | null; // pages mode: the view on screen and how many there are
+}
+
+export interface Hit {
+  spot: Spot;
+  len: number;
+}
+
+export interface SurfaceHandle {
+  turn(dir: 1 | -1): void; // a page, or a screen in scroll mode
+  step(dir: 1 | -1): void; // an arrow key: a page in pages mode, a short scroll in scroll mode
+  goTo(spot: Spot): void;
+  goChapter(chapter: number, where: 'start' | 'end'): void;
+  // A place part way through a chapter, for the slider. The block is worked out from the chapter's text.
+  goFraction(chapter: number, fraction: number): void;
+}
+
+export interface SurfaceProps {
+  bookId: number;
+  chapters: ReaderChapter[];
+  settings: ReaderSettings;
+  wide: boolean;
+  spreadOn: boolean;
+  fontFamily: string;
+  start: Spot | null;
+  hit: Hit | null;
+  endNote: ReactNode;
+  onMove(m: Move): void;
+  onTap(zone: 'any' | 'left' | 'right' | 'middle'): void;
+  onNotice(text: string): void;
+}
+
+interface Snap {
+  spot: Spot;
+  first: Spot;
+  last: Spot;
+  fraction: number;
+  atEnd: boolean;
+}
+
+interface Geo {
+  pad: number;
+  contentW: number;
+  offsetLeft: number;
+  colH: number;
+  layout: PageLayout;
+}
+
+function around(c: number, n: number): { from: number; to: number } {
+  return { from: Math.max(0, c - 1), to: Math.min(n - 1, c + 1) };
+}
+
+// Chapters kept in the window: the ones around the reading line, at most three away.
+function keepWindow(r: { from: number; to: number }, c: number, n: number): { from: number; to: number } {
+  const from = Math.max(Math.min(r.from, c - 1), c - 3, 0);
+  const to = Math.min(Math.max(r.to, c + 1), c + 3, n - 1);
+  return from === r.from && to === r.to ? r : { from, to };
+}
+
+function listOf(r: { from: number; to: number }): number[] {
+  const out: number[] = [];
+  for (let c = r.from; c <= r.to; c += 1) out.push(c);
+  return out;
+}
+
+const HIGHLIGHTS = (): { set(name: string, h: unknown): void; delete(name: string): void } | null => {
+  const css = (globalThis as unknown as { CSS?: { highlights?: { set(n: string, h: unknown): void; delete(n: string): void } } }).CSS;
+  return css?.highlights ?? null;
+};
+
+// A chapter's text. Lines made only of asterisks become centred breaks; the text itself is the cleaner's.
+function ChapterText({ html }: { html: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    for (const b of Array.from(el.querySelectorAll<HTMLElement>('[data-b]'))) {
+      if (/^\s*(\*\s*){3,}$/.test(b.textContent ?? '')) b.classList.add('break');
+    }
+  }, [html]);
+  return <div ref={ref} className="reader-text" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function wrapInMarks(range: Range) {
+  const doc = document;
+  const walker = doc.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    if (range.intersectsNode(n)) nodes.push(n);
+  }
+  for (const n of nodes) {
+    let s = 0;
+    let e = n.data.length;
+    if (n === range.startContainer) s = range.startOffset;
+    if (n === range.endContainer) e = range.endOffset;
+    if (e <= s) continue;
+    let mid = n;
+    if (e < mid.data.length) mid.splitText(e);
+    if (s > 0) mid = mid.splitText(s);
+    const mark = doc.createElement('mark');
+    mark.className = HIGHLIGHT;
+    mid.parentNode?.insertBefore(mark, mid);
+    mark.appendChild(mid);
+  }
+}
+
+function clearHighlight(root: HTMLElement) {
+  HIGHLIGHTS()?.delete(HIGHLIGHT);
+  for (const m of Array.from(root.querySelectorAll('mark.' + HIGHLIGHT))) {
+    const parent = m.parentNode;
+    if (!parent) continue;
+    while (m.firstChild) parent.insertBefore(m.firstChild, m);
+    parent.removeChild(m);
+    parent.normalize();
+  }
+}
+
+export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(props, ref) {
+  const { bookId, chapters, settings, wide, spreadOn, fontFamily, start, hit, endNote, onMove, onTap, onNotice } = props;
+  const n = chapters.length;
+  const pages = settings.mode === 'pages';
+  const settingsKey = JSON.stringify(settings);
+
+  const onMoveRef = useRef(onMove);
+  const onTapRef = useRef(onTap);
+  const onNoticeRef = useRef(onNotice);
+  onMoveRef.current = onMove;
+  onTapRef.current = onTap;
+  onNoticeRef.current = onNotice;
+
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const colRef = useRef<HTMLDivElement>(null);
+
+  const [html, setHtml] = useState<Record<number, string>>({});
+  const [failed, setFailed] = useState<Record<number, boolean>>({});
+  const [range, setRange] = useState(() => around(start?.chapter ?? 0, n));
+  const [cur, setCur] = useState(start?.chapter ?? 0);
+  const [pageAt, setPageAt] = useState<{ chapter: number; view: number }>({ chapter: start?.chapter ?? 0, view: 0 });
+  const [views, setViews] = useState(1);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [drag, setDrag] = useState(0);
+  const [animate, setAnimate] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [restoreTick, setRestoreTick] = useState(0);
+
+  const htmlRef = useRef(html);
+  htmlRef.current = html;
+  const failedRef = useRef(failed);
+  failedRef.current = failed;
+  const curRef = useRef(cur);
+  curRef.current = cur;
+  const pageAtRef = useRef(pageAt);
+  pageAtRef.current = pageAt;
+  const wantedRef = useRef<number[]>([]);
+  const inflight = useRef(new Set<number>());
+
+  const pendingRestore = useRef<Spot | null>(start);
+  // Pages mode: a restore is reported once the view it landed on is on screen.
+  const restoreTarget = useRef<{ chapter: number; view: number } | null>(null);
+  const lastSpot = useRef<Spot | null>(start);
+  const anchor = useRef<{ el: Element; top: number } | null>(null);
+  const ignoreScrollUntil = useRef(0);
+  const userTurn = useRef(false);
+  // A jump the person asked for (a search hit, a contents line, the slider) is a move, so it is saved.
+  const userJump = useRef(false);
+  const suppressClick = useRef(false);
+  const gesture = useRef<{ x: number; y: number; t: number; touch: boolean; moved: number } | null>(null);
+  const wheelLock = useRef(0);
+  const rafRef = useRef(0);
+
+  // Layout numbers. A phone uses the padding; a PC window has a measure in ems, and a spread has two columns.
+  const geo: Geo = useMemo(() => {
+    const colH = Math.max(0, box.h - 2 * PAGE_PAD_Y);
+    if (!wide) {
+      const w = Math.floor(box.w);
+      const pad = PHONE_PADDING[settings.margins];
+      return { pad, contentW: w, offsetLeft: 0, colH, layout: pageLayout(w, pad, false) };
+    }
+    const spread = spreadOn;
+    const measure = PC_MEASURE_REM[settings.margins] * 16;
+    const contentW = Math.floor(spread ? Math.min(2 * measure + SPREAD_GAP, box.w - 96) : Math.min(measure, box.w - 96));
+    return { pad: 0, contentW, offsetLeft: Math.max(0, Math.floor((box.w - contentW) / 2)), colH, layout: pageLayout(Math.max(1, contentW), 0, spread) };
+  }, [box.w, box.h, wide, spreadOn, settings.margins]);
+  const geoRef = useRef(geo);
+  geoRef.current = geo;
+  const geoKey = `${geo.contentW}|${geo.offsetLeft}|${geo.colH}|${geo.pad}|${geo.layout.step}|${geo.layout.perView}`;
+
+  const fractionIn = (container: Element, el: Element): number => {
+    const all = blocksIn(container);
+    const at = all.indexOf(el as HTMLElement);
+    return all.length && at >= 0 ? at / all.length : 0;
+  };
+
+  // Where the reading line is now, from the DOM.
+  const snapshot = useCallback((): Snap | null => {
+    if (!pages) {
+      const sc = scrollRef.current;
+      if (!sc) return null;
+      const blocks = blocksIn(sc);
+      const r = sc.getBoundingClientRect();
+      const line = r.top + READ_LINE;
+      const el = firstBlockAtY(blocks, line);
+      if (!el) return null;
+      const spot = spotFor(el, boxRect(el).left + 2, line);
+      const firstEl = firstBlockAtY(blocks, r.top) ?? el;
+      const lastEl = firstBlockAtY(blocks, r.bottom - READ_LINE) ?? el;
+      const section = el.closest('[data-chapter]');
+      return {
+        spot,
+        first: spotFor(firstEl, boxRect(firstEl).left + 2, r.top),
+        last: spotFor(lastEl, boxRect(lastEl).left + 2, r.bottom - READ_LINE),
+        fraction: section ? fractionIn(section, el) : 0,
+        atEnd: spot.chapter === n - 1 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4,
+      };
+    }
+    const v = viewRef.current;
+    const col = colRef.current;
+    if (!v || !col) return null;
+    const g = geoRef.current;
+    const vr = v.getBoundingClientRect();
+    const b: Box = {
+      top: vr.top + PAGE_PAD_Y,
+      bottom: vr.bottom - PAGE_PAD_Y,
+      left: vr.left + g.offsetLeft + g.pad,
+      right: vr.left + g.offsetLeft + g.contentW - g.pad,
+    };
+    const blocks = blocksIn(col);
+    const hitBlocks = blocksInBox(blocks, b);
+    const at = pageAtRef.current;
+    const lastOfChapter = blocks[blocks.length - 1];
+    if (!hitBlocks) {
+      if (!lastOfChapter) return null;
+      const spot = { chapter: at.chapter, block: Number(lastOfChapter.dataset.b), char: 0, text: '' };
+      return { spot, first: spot, last: spot, fraction: 1, atEnd: at.chapter === n - 1 };
+    }
+    const spot = spotFor(hitBlocks.first, b.left + 2, b.top + 2);
+    const last = spotFor(hitBlocks.last, b.left + 2, b.top + 2);
+    const shownView = at.view < 0 ? Math.max(0, views - 1) : at.view;
+    return {
+      spot,
+      first: spot,
+      last,
+      fraction: fractionIn(col, hitBlocks.first),
+      atEnd: at.chapter === n - 1 && shownView >= views - 1,
+    };
+  }, [pages, n, views]);
+
+  const emit = useCallback(
+    (user: boolean, restore: boolean) => {
+      const s = snapshot();
+      if (!s) return;
+      lastSpot.current = s.spot;
+      const at = pageAtRef.current;
+      const page = pages ? { view: at.view < 0 ? Math.max(0, views - 1) : at.view, views } : null;
+      onMoveRef.current({ place: { spot: s.spot, atEnd: s.atEnd }, fraction: s.fraction, first: s.first, last: s.last, user, restore, page });
+    },
+    [snapshot, pages, views],
+  );
+
+  // A change of the chapter window moves the page by itself, and the browser may report that as a scroll. Those
+  // scroll events are not the person's, so they are not reported as moves.
+  useLayoutEffect(() => {
+    ignoreScrollUntil.current = Date.now() + 150;
+  }, [range.from, range.to, pages]);
+
+  // Keeps the block at the reading line where it was, after anything above it changed size.
+  const recordAnchor = () => {
+    const sc = scrollRef.current;
+    if (!sc) return;
+    const r = sc.getBoundingClientRect();
+    const el = firstBlockAtY(blocksIn(sc), r.top + READ_LINE);
+    anchor.current = el ? { el, top: el.getBoundingClientRect().top } : null;
+  };
+
+  const correctAnchor = () => {
+    const sc = scrollRef.current;
+    if (!sc) return;
+    const a = anchor.current;
+    if (!a || !a.el.isConnected) {
+      recordAnchor();
+      return;
+    }
+    const d = a.el.getBoundingClientRect().top - a.top;
+    if (Math.abs(d) >= 0.5) {
+      ignoreScrollUntil.current = Date.now() + 150;
+      sc.scrollTop += d;
+    }
+  };
+
+  // Chapter text: fetched for the window (or the pages around the current chapter), kept at most CACHE_MAX.
+  const wanted = pages ? [pageAt.chapter - 1, pageAt.chapter, pageAt.chapter + 1] : listOf(range);
+  wantedRef.current = wanted;
+  const load = (c: number) => {
+    if (c < 0 || c >= n) return;
+    if (htmlRef.current[c] !== undefined || inflight.current.has(c) || failedRef.current[c]) return;
+    inflight.current.add(c);
+    api
+      .readerChapter(bookId, c)
+      .then((text) => {
+        setHtml((prev) => {
+          const next = { ...prev, [c]: text };
+          const keep = new Set([...wantedRef.current, curRef.current - 1, curRef.current, curRef.current + 1]);
+          const keys = Object.keys(next).map(Number);
+          if (keys.length > CACHE_MAX) {
+            for (const k of keys) if (!keep.has(k) && Object.keys(next).length > CACHE_MAX) delete next[k];
+          }
+          return next;
+        });
+      })
+      .catch(() => setFailed((f) => ({ ...f, [c]: true })))
+      .finally(() => inflight.current.delete(c));
+  };
+  useEffect(() => {
+    for (const c of wanted) load(c);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, pageAt.chapter, range.from, range.to, n]);
+
+  // Trims the window to the chapters near the reading line.
+  useEffect(() => {
+    if (!pages) setRange((r) => keepWindow(r, cur, n));
+  }, [cur, n, pages]);
+
+  // Settings, size and window changes keep the spot: it is put back once the new layout is in.
+  useLayoutEffect(() => {
+    pendingRestore.current = lastSpot.current;
+    setRestoreTick((t) => t + 1);
+  }, [settingsKey, geoKey, pages]);
+
+  // Scroll mode: the anchor is corrected after every commit, and a pending spot is put back.
+  useLayoutEffect(() => {
+    if (!pages) {
+      correctAnchor();
+      const want = pendingRestore.current;
+      const sc = scrollRef.current;
+      if (want && sc) {
+        const c = want.chapter;
+        const section = sc.querySelector<HTMLElement>(`[data-chapter="${c}"]`);
+        if (section && htmlRef.current[c] === undefined && !failedRef.current[c]) return;
+        if (section) {
+          const block = findBlock(sc, c, want.block) ?? blocksIn(section).slice(-1)[0] ?? null;
+          if (block) {
+            const rr = rangeInBlock(block, want.char);
+            const rect = (rr && rr.getClientRects()[0]) || block.getBoundingClientRect();
+            const target = rect.top;
+            ignoreScrollUntil.current = Date.now() + 150;
+            sc.scrollTop += target - (sc.getBoundingClientRect().top + READ_LINE);
+          } else {
+            sc.scrollTop = 0;
+          }
+        }
+        pendingRestore.current = null;
+        recordAnchor();
+        const asked = userJump.current;
+        userJump.current = false;
+        emit(asked, true);
+      }
+    }
+  });
+
+  // Pages mode: the page count follows the real layout. Then a pending spot is found in its column.
+  useLayoutEffect(() => {
+    if (!pages) return;
+    const col = colRef.current;
+    if (!col || htmlRef.current[pageAt.chapter] === undefined) return;
+    const g = geoRef.current;
+    const count = viewCount(columnCount(col.scrollWidth, g.layout, g.pad), g.layout.perView);
+    if (count !== views) setViews(count);
+    if (pageAt.view < 0 || pageAt.view > count - 1) {
+      setPageAt((p) => ({ chapter: p.chapter, view: p.view < 0 ? count - 1 : Math.min(p.view, count - 1) }));
+    }
+    const want = pendingRestore.current;
+    if (want && want.chapter === pageAt.chapter) {
+      const block = findBlock(col, want.chapter, want.block) ?? blocksIn(col).slice(-1)[0] ?? null;
+      if (block) {
+        const rr = rangeInBlock(block, want.char);
+        const rect = (rr && rr.getClientRects()[0]) || block.getBoundingClientRect();
+        const relX = rect.left - col.getBoundingClientRect().left;
+        const column = Math.max(0, Math.floor((relX - g.pad + 0.5) / g.layout.step));
+        pendingRestore.current = null;
+        const target = { chapter: want.chapter, view: viewOfColumn(column, g.layout.perView) };
+        restoreTarget.current = target;
+        setAnimate(false);
+        setPageAt(target);
+      } else {
+        pendingRestore.current = null;
+      }
+    } else if (want) {
+      setPageAt({ chapter: want.chapter, view: 0 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, pageAt, html[pageAt.chapter], geoKey, settingsKey, tick, restoreTick]);
+
+  // Pages mode: a move reports the place once the view is laid out.
+  useLayoutEffect(() => {
+    if (!pages || htmlRef.current[pageAt.chapter] === undefined) return;
+    const target = restoreTarget.current;
+    if (target) {
+      if (target.chapter !== pageAt.chapter || target.view !== pageAt.view) return;
+      restoreTarget.current = null;
+      const asked = userJump.current;
+      userJump.current = false;
+      emit(asked, true);
+      return;
+    }
+    const user = userTurn.current;
+    userTurn.current = false;
+    emit(user, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, pageAt, views, html[pageAt.chapter], geoKey, settingsKey]);
+
+  // The box the text is laid out in.
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Fonts and pictures arriving change the layout: the anchor and the page count follow them.
+  useEffect(() => {
+    const settle = () => {
+      if (!pages) correctAnchor();
+      setTick((t) => t + 1);
+    };
+    const fonts = document.fonts;
+    fonts?.addEventListener?.('loadingdone', settle);
+    void fonts?.ready.then(settle);
+    return () => fonts?.removeEventListener?.('loadingdone', settle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages]);
+
+  // The search hit is marked in the text, with the CSS Highlight API when the browser has it.
+  useLayoutEffect(() => {
+    const root = wrapRef.current;
+    if (!root) return;
+    clearHighlight(root);
+    if (!hit) return;
+    const block = findBlock(root, hit.spot.chapter, hit.spot.block);
+    const range = block ? rangeInBlock(block, hit.spot.char, hit.len) : null;
+    if (!range) return;
+    const highlights = HIGHLIGHTS();
+    const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
+    if (highlights && Ctor) highlights.set(HIGHLIGHT, new Ctor(range));
+    else wrapInMarks(range);
+  }, [hit, html, cur, range, pageAt, settingsKey, geoKey]);
+
+  const turn = (dir: 1 | -1): boolean => {
+    if (!pages) {
+      // A person's own scroll: it is reported as a move, so the spot is saved.
+      const sc = scrollRef.current;
+      if (!sc) return false;
+      sc.scrollBy({ top: dir * sc.clientHeight * 0.9, behavior: 'auto' });
+      return true;
+    }
+    const at = pageAtRef.current;
+    const shown = at.view < 0 ? Math.max(0, views - 1) : at.view;
+    const next = turnPage({ chapter: at.chapter, view: shown }, dir, views, n);
+    setDrag(0);
+    if (!next) return false;
+    userTurn.current = true;
+    setAnimate(true);
+    setPageAt(next);
+    return true;
+  };
+
+  const canTurn = (dir: 1 | -1): boolean => {
+    const at = pageAtRef.current;
+    const shown = at.view < 0 ? Math.max(0, views - 1) : at.view;
+    return turnPage({ chapter: at.chapter, view: shown }, dir, views, n) !== null;
+  };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      turn: (dir) => {
+        turn(dir);
+      },
+      step: (dir) => {
+        if (!pages) {
+          const sc = scrollRef.current;
+          if (!sc) return;
+          sc.scrollBy({ top: dir * 60 });
+          return;
+        }
+        turn(dir);
+      },
+      goTo: (spot) => {
+        userJump.current = true;
+        pendingRestore.current = { ...spot };
+        if (!pages) setRange(around(spot.chapter, n));
+        else if (spot.chapter !== pageAtRef.current.chapter) setPageAt({ chapter: spot.chapter, view: 0 });
+        setRestoreTick((t) => t + 1);
+      },
+      goFraction: (chapter, fraction) => {
+        const count = (htmlRef.current[chapter]?.match(/data-b="/g) ?? []).length;
+        const block = count > 0 ? Math.min(count - 1, Math.max(0, Math.round(fraction * (count - 1)))) : 0;
+        userJump.current = true;
+        pendingRestore.current = { chapter, block, char: 0, text: '' };
+        if (!pages) setRange(around(chapter, n));
+        else if (chapter !== pageAtRef.current.chapter) setPageAt({ chapter, view: 0 });
+        setRestoreTick((t) => t + 1);
+      },
+      goChapter: (chapter, where) => {
+        userJump.current = true;
+        if (pages) {
+          setAnimate(false);
+          setPageAt({ chapter, view: where === 'end' ? -1 : 0 });
+          return;
+        }
+        pendingRestore.current = { chapter, block: where === 'end' ? 1e9 : 0, char: 0, text: '' };
+        setRange(around(chapter, n));
+        setRestoreTick((t) => t + 1);
+      },
+    }),
+    // turn reads the latest state through refs, so the handle is built once per window and view count.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pages, n, views],
+  );
+
+  const onScroll = () => {
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      const user = Date.now() >= ignoreScrollUntil.current;
+      const sc = scrollRef.current;
+      if (!sc) return;
+      const s = snapshot();
+      if (!s) return;
+      setCur(s.spot.chapter);
+      recordAnchor();
+      if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 1.5 * sc.clientHeight) {
+        setRange((r) => (r.to < n - 1 ? { ...r, to: r.to + 1 } : r));
+      }
+      if (sc.scrollTop < 1.5 * sc.clientHeight) {
+        setRange((r) => (r.from > 0 ? { ...r, from: r.from - 1 } : r));
+      }
+      lastSpot.current = s.spot;
+      onMoveRef.current({ place: { spot: s.spot, atEnd: s.atEnd }, fraction: s.fraction, first: s.first, last: s.last, user, restore: false, page: null });
+    });
+  };
+
+  const onClick = (e: RMouseEvent<HTMLDivElement>) => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    const target = e.target as HTMLElement;
+    // Links in the chapter open outside the app. The reader's own links (the end of the fic) keep their route.
+    const link = target.closest('.reader-text a[href]') as HTMLAnchorElement | null;
+    if (link) {
+      e.preventDefault();
+      const href = link.getAttribute('href') ?? '';
+      if (/^https?:\/\//i.test(href)) {
+        api.openUrl(href).catch(() => onNoticeRef.current('This link could not be opened.'));
+      }
+      return;
+    }
+    if (target.closest('button, input, textarea, select')) return;
+    if (window.getSelection && !window.getSelection()?.isCollapsed) return;
+    if (!pages) {
+      onTapRef.current('any');
+      return;
+    }
+    const rect = viewRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    const x = (e.clientX - rect.left) / rect.width;
+    if (x < 1 / 3) turn(-1);
+    else if (x > 2 / 3) turn(1);
+    else onTapRef.current('middle');
+  };
+
+  const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    // A swipe is not followed by a click, so a flag left by it must not hide the next tap.
+    suppressClick.current = false;
+    if (!pages || e.button !== 0) return;
+    gesture.current = { x: e.clientX, y: e.clientY, t: Date.now(), touch: e.pointerType !== 'mouse', moved: 0 };
+  };
+  const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (!g) return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    g.moved = Math.max(g.moved, Math.hypot(dx, dy));
+    if (!g.touch || Math.abs(dx) <= Math.abs(dy)) return;
+    // The page follows the finger. At the ends of the fic it only stretches a little.
+    const dir: 1 | -1 = dx < 0 ? 1 : -1;
+    setAnimate(false);
+    setDrag(canTurn(dir) ? dx : dx * 0.3);
+  };
+  const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    gesture.current = null;
+    if (!g) return;
+    if (g.moved > 8) suppressClick.current = true;
+    if (!g.touch) return;
+    const dx = e.clientX - g.x;
+    const dt = Math.max(1, Date.now() - g.t);
+    const width = box.w;
+    const flick = Math.abs(dx) > 30 && Math.abs(dx) / dt > 0.5;
+    if (Math.abs(dx) > width * 0.2 || flick) {
+      if (turn(dx < 0 ? 1 : -1)) return;
+    }
+    setAnimate(true);
+    setDrag(0);
+  };
+  const onWheel = (e: RWheelEvent<HTMLDivElement>) => {
+    if (!pages) return;
+    const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(d) < 4 || Date.now() < wheelLock.current) return;
+    wheelLock.current = Date.now() + 250;
+    turn(d > 0 ? 1 : -1);
+  };
+
+  const side = wide ? 0 : PHONE_PADDING[settings.margins];
+  const measure = wide ? PC_MEASURE_REM[settings.margins] * 16 : undefined;
+  const shownView = pageAt.view < 0 ? Math.max(0, views - 1) : pageAt.view;
+  const translate = pages ? translateFor(shownView, geo.layout) + drag : 0;
+  const rootStyle: CSSProperties = {
+    fontSize: `${settings.size}px`,
+    lineHeight: LINE_SPACING[settings.spacing],
+    fontFamily,
+    overflowWrap: 'anywhere',
+    hyphens: settings.justify ? 'auto' : 'manual',
+  };
+
+  const chapterBody = (c: number) => {
+    if (failed[c]) {
+      return (
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert">This chapter could not be opened.</p>
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm"
+            style={{ borderColor: 'var(--r-muted)', color: 'var(--r-text)' }}
+            onClick={() => {
+              setFailed((f) => ({ ...f, [c]: false }));
+              load(c);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+    const text = html[c];
+    if (text === undefined) return <p style={{ color: 'var(--r-muted)' }}>Opening</p>;
+    return <ChapterText html={text} />;
+  };
+
+  return (
+    <div
+      ref={wrapRef}
+      className="reader-root absolute inset-0"
+      lang="en"
+      style={rootStyle}
+      onLoadCapture={() => {
+        if (!pages) correctAnchor();
+        setTick((t) => t + 1);
+      }}
+    >
+      {!pages && (
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          onClick={onClick}
+          className="absolute inset-0 overflow-y-auto"
+          style={{ overflowAnchor: 'none' }}
+        >
+          <div style={{ maxWidth: measure, margin: '0 auto', padding: wide ? '96px 24px 140px' : `84px ${side}px 140px` }}>
+            {listOf(range).map((c) => (
+              <section key={c} data-chapter={c} style={{ marginTop: c === range.from ? 0 : '4em' }}>
+                <h2 className="mb-6 font-semibold" style={{ fontSize: '1.35em', lineHeight: 1.3 }}>
+                  {chapters[c]?.title}
+                </h2>
+                {chapterBody(c)}
+              </section>
+            ))}
+            {range.to === n - 1 && <div style={{ marginTop: '4em' }}>{endNote}</div>}
+          </div>
+        </div>
+      )}
+      {pages && (
+        <div
+          ref={viewRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onClick={onClick}
+          onWheel={onWheel}
+          className="absolute inset-0 overflow-hidden"
+          style={{ touchAction: 'pan-y' }}
+        >
+          {/* Clips to the page area: the next page sits beside this one and must not show at the window's edge. */}
+          <div className="absolute overflow-hidden" style={{ top: PAGE_PAD_Y, left: geo.offsetLeft, width: geo.contentW, height: geo.colH }}>
+          <div
+            ref={colRef}
+            className="reader-cols absolute"
+            style={{
+              top: 0,
+              left: 0,
+              width: geo.contentW,
+              height: geo.colH,
+              boxSizing: 'border-box',
+              paddingLeft: geo.pad,
+              paddingRight: geo.pad,
+              columnWidth: geo.layout.column,
+              columnGap: geo.layout.gap,
+              transform: `translate3d(${translate}px, 0, 0)`,
+              transition: animate ? 'transform 260ms ease-out' : 'none',
+              willChange: 'transform',
+            }}
+          >
+            <section data-chapter={pageAt.chapter}>{chapterBody(pageAt.chapter)}</section>
+            {pageAt.chapter === n - 1 && <div>{endNote}</div>}
+          </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
+

@@ -15,6 +15,10 @@ pub struct SyncResult {
     pub fics_out: usize,
     pub changes_in: usize,
     pub changes_out: usize,
+    /// Books whose reading spot or bookmarks came in. Not in the counts above; the page
+    /// is asked to refresh when it is above zero.
+    #[serde(default)]
+    pub quiet: usize,
 }
 
 /// A paired device as the app shows it.

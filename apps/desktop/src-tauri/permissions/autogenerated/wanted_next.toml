@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wanted-next"
+description = "Enables the wanted_next command without any pre-configured scope."
+commands.allow = ["wanted_next"]
+
+[[permission]]
+identifier = "deny-wanted-next"
+description = "Denies the wanted_next command without any pre-configured scope."
+commands.deny = ["wanted_next"]

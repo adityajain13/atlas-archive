@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-checks-due"
+description = "Enables the checks_due command without any pre-configured scope."
+commands.allow = ["checks_due"]
+
+[[permission]]
+identifier = "deny-checks-due"
+description = "Denies the checks_due command without any pre-configured scope."
+commands.deny = ["checks_due"]

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LinkView } from '../api/types';
 import { REAL_PACE } from './fetcher';
-import { failWaitingOnSite, newRow, shortAddress, statusText, summarise, timeLeftText, type FetchRow } from './fetchRows';
+import { failWaitingOnSite, gettingCount, newRow, shortAddress, statusText, summarise, timeLeftText, type FetchRow } from './fetchRows';
 
 const ao3: LinkView = { key: 'ao3-101', site: 'ao3', url: 'https://archiveofourown.org/works/101', known: null };
 const ff: LinkView = { key: 'ffnet-201', site: 'ffnet', url: 'https://www.fanfiction.net/s/201/1/', known: null };
@@ -78,5 +78,20 @@ describe('fetch rows', () => {
     const out = failWaitingOnSite(rows, 'ao3', 'AO3 asked us to slow down. Try again later.');
     expect(out.map((r) => r.state.status)).toEqual(['added', 'failed', 'waiting', 'failed']);
     expect(out[1].state).toEqual({ status: 'failed', reason: 'AO3 asked us to slow down. Try again later.' });
+  });
+});
+
+describe('gettingCount: the place in the session queue', () => {
+  const fin = (key: string): FetchRow => ({ key, site: 'ffnet', url: '', decided: null, state: { status: 'added', fic_id: 1, title: 't', cut: 0, review: 0 } });
+  const run = (key: string): FetchRow => ({ key, site: 'ffnet', url: '', decided: null, state: { status: 'working', done: 0, total: null, title: null } });
+
+  it('with 330 PDFs, 13 finished and one running, it says 14 of 330', () => {
+    const rows = [...Array.from({ length: 13 }, (_, i) => fin(`f${i}`)), run('r')];
+    const waiting = Array.from({ length: 316 }, (_, i) => ({ key: `w${i}` }));
+    expect(gettingCount(rows, [...waiting, { key: 'r' }])).toEqual({ done: 14, total: 330 });
+  });
+
+  it('a waiting entry whose row is running is counted once', () => {
+    expect(gettingCount([run('a')], [{ key: 'a' }, { key: 'b' }])).toEqual({ done: 1, total: 2 });
   });
 });

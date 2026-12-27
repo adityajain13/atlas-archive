@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fetchPace } from '../api';
-import type { ImportOutcome } from '../api/types';
+import type { ImportOutcome, Wanted } from '../api/types';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural } from '../lib/format';
 import { isAndroid } from '../lib/platform';
-import { isFinished, rowTitle, statusText, type FetchRow } from '../lib/fetchRows';
+import { gettingCount, isFinished, rowTitle, statusText, type FetchRow } from '../lib/fetchRows';
 import { useFetch } from '../state/FetchContext';
 import { useImport } from '../state/ImportContext';
 import { Dialog } from './Dialog';
@@ -22,7 +22,9 @@ function Results({ results }: { results: ImportOutcome[] }) {
   const added = results.filter((r): r is Extract<ImportOutcome, { kind: 'added' }> => r.kind === 'added');
   const already = results.filter((r): r is Extract<ImportOutcome, { kind: 'already_here' }> => r.kind === 'already_here');
   const newer = results.filter((r): r is Extract<ImportOutcome, { kind: 'newer_copy' }> => r.kind === 'newer_copy');
-  const pdfs = results.filter((r): r is Extract<ImportOutcome, { kind: 'pdf' }> => r.kind === 'pdf');
+  const pdfQueued = results.filter((r): r is Extract<ImportOutcome, { kind: 'pdf_queued' }> => r.kind === 'pdf_queued');
+  const pdfHere = results.filter((r): r is Extract<ImportOutcome, { kind: 'pdf_here' }> => r.kind === 'pdf_here');
+  const pdfNoLink = results.filter((r): r is Extract<ImportOutcome, { kind: 'pdf_no_link' }> => r.kind === 'pdf_no_link');
   const failed = results.filter((r): r is Extract<ImportOutcome, { kind: 'failed' }> => r.kind === 'failed');
   const cut = added.reduce((sum, r) => sum + r.cut, 0);
   const review = added.reduce((sum, r) => sum + r.review, 0);
@@ -111,10 +113,25 @@ function Results({ results }: { results: ImportOutcome[] }) {
           </ul>
         </section>
       )}
-      {pdfs.length > 0 && (
-        <p className="text-base text-muted">
-          {plural(pdfs.length, 'PDF', 'PDFs')} skipped. Reading PDFs comes later.
-        </p>
+      {pdfQueued.length + pdfHere.length + pdfNoLink.length > 0 && (
+        <section aria-labelledby="res-pdfs" className="flex flex-col gap-3">
+          <h3 id="res-pdfs" className="text-sm font-medium uppercase tracking-wider text-muted">
+            PDFs
+          </h3>
+          <p className="text-base">
+            {plural(pdfQueued.length + pdfHere.length + pdfNoLink.length, 'PDF', 'PDFs')}.
+            {pdfQueued.length > 0 && ' The app is getting a fresh copy of each one.'}
+            {pdfHere.length > 0 && ` ${formatNumber(pdfHere.length)} ${pdfHere.length === 1 ? 'was' : 'were'} already in your library.`}
+            {pdfNoLink.length > 0 && ` ${formatNumber(pdfNoLink.length)} ${pdfNoLink.length === 1 ? 'has' : 'have'} no link.`}
+          </p>
+          {pdfNoLink.length > 0 && (
+            <ul className="flex flex-col gap-3">
+              {pdfNoLink.map((r) => (
+                <NoLinkPdf key={r.token} item={r} />
+              ))}
+            </ul>
+          )}
+        </section>
       )}
       {failed.length > 0 && (
         <section aria-labelledby="res-failed">
@@ -138,6 +155,187 @@ function Results({ results }: { results: ImportOutcome[] }) {
           </Link>
         </p>
       )}
+    </div>
+  );
+}
+
+// A PDF with no address inside it. The person can paste the story's link, or keep the PDF as the fic.
+function NoLinkPdf({ item }: { item: Extract<ImportOutcome, { kind: 'pdf_no_link' }> }) {
+  const { refreshWanted } = useFetch();
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const key = `pdf-${item.token}`;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.wantedLink(key, url.trim());
+      setDone('The link is saved. The fresh copy is on its way.');
+      setOpen(false);
+      refreshWanted();
+    } catch (e) {
+      setError(errorText(e, 'That is not an AO3 or FF.net fic link.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useIt = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.wantedUsePdf(key);
+      setDone('Added from your PDF.');
+    } catch (e) {
+      setError(errorText(e, 'The PDF could not be used. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className="rounded-lg border border-line p-4" data-testid={`pdf-${item.token}`}>
+      <p className="break-words font-medium">{item.title}</p>
+      {done && <p className="mt-1 text-sm text-mossLight lg:text-base">{done}</p>}
+      {error && <Notice className="mt-3">{error}</Notice>}
+      {!done && !open && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => setOpen(true)} className={btnSecondary}>
+            Paste its link
+          </button>
+          <button type="button" disabled={busy} onClick={useIt} className={btnSecondary}>
+            Use the PDF
+          </button>
+        </div>
+      )}
+      {!done && open && (
+        <div className="mt-3 flex flex-col gap-2">
+          <label htmlFor={`pdf-link-${item.token}`} className="text-sm text-muted lg:text-base">
+            Link to the story
+          </label>
+          <input
+            id={`pdf-link-${item.token}`}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            spellCheck={false}
+            autoCapitalize="off"
+            className={areaCls}
+          />
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || url.trim() === ''} onClick={save} className={btnPrimary}>
+              Save link
+            </button>
+            <button type="button" disabled={busy} onClick={() => setOpen(false)} className={btnSecondary}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+const ACTIVE = new Set<FetchRow['state']['status']>(['working', 'adding', 'needs_you']);
+
+// The wanted list: what is being got now, the fics waiting (with Remove), the failed ones, and PDFs that stood in.
+const WANTED_PAGE = 50;
+function WantedSection() {
+  const { rows, summary, forget, retryWanted, pdfsUsed } = useFetch();
+  const [list, setList] = useState<Wanted[]>([]);
+  const [shown, setShown] = useState(WANTED_PAGE);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    let disposed = false;
+    const load = () => void api.wantedList().then(setList).catch(() => {});
+    load();
+    void api.onWantedChanged(load).then((u) => (disposed ? u() : (off = u)));
+    return () => {
+      disposed = true;
+      off?.();
+    };
+  }, []);
+
+  const waiting = list.filter((w) => w.state === 'waiting');
+  const failed = list.filter((w) => w.state === 'failed');
+  // Y is everything this session has finished, plus what is running now, plus what the list still holds waiting.
+  // A waiting entry whose row is already running is counted once, as running.
+  const { done: place, total } = gettingCount(rows, waiting);
+  const working = rows.some((r) => ACTIVE.has(r.state.status));
+
+  return (
+    <div className="flex flex-col gap-4 border-b border-line pb-6" aria-label="Fics to get">
+      {working && (
+        <p className="text-base font-medium" aria-live="polite">
+          Getting {formatNumber(place)} of {formatNumber(total)}
+        </p>
+      )}
+      {waiting.length > 0 && (
+        <details>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-base">{formatNumber(waiting.length)} waiting</summary>
+          <ul className="mt-2 divide-y divide-line">
+            {waiting.slice(0, shown).map((w) => (
+              <li key={w.key} className="flex items-center justify-between gap-3 py-2 text-sm lg:text-base">
+                <span className="min-w-0 truncate">{w.title}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    forget(w.key);
+                    setList((l) => l.filter((x) => x.key !== w.key));
+                  }}
+                  className={btnLinkText}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          {waiting.length > shown && (
+            <button type="button" onClick={() => setShown((n) => n + WANTED_PAGE)} className={`${btnLinkText} mt-2`}>
+              Show {formatNumber(Math.min(WANTED_PAGE, waiting.length - shown))} more
+            </button>
+          )}
+        </details>
+      )}
+      {failed.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-muted lg:text-base">
+            {formatNumber(failed.length)} failed.
+          </p>
+          <ul className="divide-y divide-line">
+            {failed.slice(0, 20).map((w) => (
+              <li key={w.key} className="py-2 text-sm lg:text-base">
+                <span className="font-medium">{w.title}</span>
+                {w.reason && <span className="block text-muted">{w.reason}</span>}
+              </li>
+            ))}
+          </ul>
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                retryWanted();
+                void api.wantedList().then(setList).catch(() => setError('The list could not be read. Try again.'));
+              }}
+              className={btnSecondary}
+            >
+              Try these again
+            </button>
+          </div>
+        </div>
+      )}
+      {pdfsUsed > 0 && (
+        <p className="text-sm text-muted lg:text-base">
+          {pdfsUsed === 1 ? '1 is gone from the site. Your PDF was used instead.' : `${formatNumber(pdfsUsed)} are gone from the site. Your PDFs were used instead.`}
+        </p>
+      )}
+      {error && <Notice>{error}</Notice>}
     </div>
   );
 }
@@ -273,7 +471,7 @@ function LinksSection() {
         <div className="flex flex-col gap-3 border-b border-line pb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-base font-medium" aria-live="polite">
-              {summary.running > 0 ? `Getting ${formatNumber(Math.min(finished + 1, total))} of ${formatNumber(total)}` : `${formatNumber(total)} ${total === 1 ? 'fic' : 'fics'} from links`}
+              {summary.running > 0 ? `Working on ${formatNumber(total)} ${total === 1 ? 'fic' : 'fics'}` : `${formatNumber(total)} ${total === 1 ? 'fic' : 'fics'} from links`}
             </p>
             <div className="flex gap-2">
               {summary.running > 0 && (
@@ -370,6 +568,7 @@ export function AddFicsSheet() {
     <Dialog open={sheetOpen} onClose={closeSheet} title="Add fics" full testId="add-fics">
       <div className="flex flex-col gap-8">
         {(!filesAtWork || rows.length > 0) && <LinksSection />}
+        <WantedSection />
 
         <div className={filesAtWork ? 'order-first flex flex-col gap-6' : 'flex flex-col gap-6 border-t border-line pt-6'}>
           {!filesAtWork && <h3 className="text-base font-medium">Or add files you have</h3>}

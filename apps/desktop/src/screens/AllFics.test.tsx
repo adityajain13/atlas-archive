@@ -110,3 +110,37 @@ describe('All fics: filters in the URL, sorting, search, selection', () => {
     expect(screen.getByRole('button', { name: 'Removed' }).getAttribute('aria-pressed')).toBe('true');
   });
 });
+
+describe('All fics: one reading column, the story filter, the new-chapter filter', () => {
+  it('has no Status column; the Reading column is the only reading column', async () => {
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent?.replace(/[▲▼]/g, '').trim());
+    expect(headers).not.toContain('Status');
+    expect(headers.filter((h) => h === 'Reading')).toHaveLength(1);
+  });
+
+  it('the story select says Any story, Ongoing, Finished or Abandoned, and writes the choice to the address', async () => {
+    const user = userEvent.setup();
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    const story = screen.getByRole('combobox', { name: 'Story' });
+    expect(within(story).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any story', 'Ongoing', 'Finished', 'Abandoned']);
+    await user.selectOptions(story, 'ongoing');
+    expect(screen.getByTestId('address').textContent).toBe('?story=ongoing');
+  });
+
+  it('shows a quiet story tag only for ongoing or abandoned fics', async () => {
+    renderAt('/all?story=ongoing');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    for (const row of bodyRows()) expect(within(row).getByText('Ongoing')).toBeTruthy();
+  });
+
+  it('the New chapters toggle shows only fics with new chapters', async () => {
+    const user = userEvent.setup();
+    renderAt('/all');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    await user.click(screen.getByRole('button', { name: 'New chapters' }));
+    expect(screen.getByTestId('address').textContent).toBe('?new=1');
+  });
+});

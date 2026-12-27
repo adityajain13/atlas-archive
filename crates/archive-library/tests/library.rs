@@ -184,7 +184,9 @@ fn folder_import_walks_and_skips_hidden_pdf_and_junk() {
         .iter()
         .map(|o| match o {
             ImportOutcome::Added { .. } => "added",
-            ImportOutcome::Pdf { .. } => "pdf",
+            ImportOutcome::PdfQueued { .. }
+            | ImportOutcome::PdfHere { .. }
+            | ImportOutcome::PdfNoLink { .. } => "pdf",
             ImportOutcome::Failed { .. } => "failed",
             _ => "other",
         })
@@ -194,8 +196,9 @@ fn folder_import_walks_and_skips_hidden_pdf_and_junk() {
         1,
         "{kinds:?}"
     );
-    assert_eq!(kinds.iter().filter(|k| **k == "pdf").count(), 1);
-    assert_eq!(kinds.iter().filter(|k| **k == "failed").count(), 1);
+    // The junk PDF is not a real PDF, so it fails with a sentence and queues nothing.
+    assert_eq!(kinds.iter().filter(|k| **k == "pdf").count(), 0);
+    assert_eq!(kinds.iter().filter(|k| **k == "failed").count(), 2);
     assert_eq!(
         lib.list_fics().unwrap().len(),
         1,
@@ -220,7 +223,12 @@ fn bad_files_fail_plainly_and_others_continue() {
         other => panic!("{other:?}"),
     }
     let pdf = write(dir.path(), "x.pdf", b"%PDF");
-    assert!(matches!(import_one(&lib, &pdf), ImportOutcome::Pdf { .. }));
+    // Not a PDF at all: it fails with a plain sentence and nothing is queued.
+    assert!(matches!(
+        import_one(&lib, &pdf),
+        ImportOutcome::Failed { .. }
+    ));
+    assert!(lib.wanted_list().unwrap().is_empty());
 }
 
 #[test]

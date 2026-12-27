@@ -1,4 +1,5 @@
 
+import { lazy, Suspense } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { ImportProvider } from './state/ImportContext';
@@ -12,6 +13,10 @@ import { FicPage } from './screens/FicPage';
 import { Library } from './screens/Library';
 import { Review } from './screens/Review';
 import { NotFound } from './screens/NotFound';
+import { Loading } from './components/Loading';
+
+// The reader has its own fonts and chapter styles, so it is loaded only when a fic is opened.
+const Reader = lazy(() => import('./screens/Reader').then((m) => ({ default: m.Reader })));
 
 // Hash routes, so the app works from a file with no server. Filters and the fic in review live in the address.
 export function App() {
@@ -21,18 +26,34 @@ export function App() {
         <SyncProvider>
           <ImportProvider>
             <FetchProvider>
-              <Shell>
-                <Routes>
-                  <Route path="/" element={<Navigate to="/library" replace />} />
-                  <Route path="/library" element={<Library />} />
-                  <Route path="/all" element={<AllFics />} />
-                  <Route path="/fic/:id" element={<FicPage />} />
-                  <Route path="/review" element={<Review />} />
-                  <Route path="/fandoms" element={<Fandoms />} />
-                  <Route path="/sync" element={<Sync />} />
-                  <Route path="*" element={<NotFound />} />
-                </Routes>
-              </Shell>
+              <Routes>
+                {/* The reader is full screen: no header and no bottom bar. */}
+                <Route
+                  path="/read/:id"
+                  element={
+                    <Suspense fallback={<Loading label="Opening" />}>
+                      <Reader />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={
+                    <Shell>
+                      <Routes>
+                        <Route path="/" element={<Navigate to="/library" replace />} />
+                        <Route path="/library" element={<Library />} />
+                        <Route path="/all" element={<AllFics />} />
+                        <Route path="/fic/:id" element={<FicPage />} />
+                        <Route path="/review" element={<Review />} />
+                        <Route path="/fandoms" element={<Fandoms />} />
+                        <Route path="/sync" element={<Sync />} />
+                        <Route path="*" element={<NotFound />} />
+                      </Routes>
+                    </Shell>
+                  }
+                />
+              </Routes>
             </FetchProvider>
           </ImportProvider>
         </SyncProvider>

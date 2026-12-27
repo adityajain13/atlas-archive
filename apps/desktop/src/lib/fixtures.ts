@@ -9,11 +9,15 @@ const base = (over: Partial<FicSummary> & Pick<FicSummary, 'id' | 'title'>): Fic
   chapters: 1,
   reading_status: 'to_read',
   fic_status: 'finished',
+  new_chapters: 0,
+  gone: false,
   site: 'ao3',
   review_count: 0,
   added_at: '2026-10-01T00:00:00.000Z',
   cover: '',
   removed: false,
+  progress: null,
+  last_read_at: null,
   ...over,
 });
 

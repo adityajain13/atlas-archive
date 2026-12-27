@@ -4,7 +4,8 @@ import { secondsLeft, type Pace } from './fetcher';
 
 // The rows of the Add fics sheet for pasted links. Plain data and plain words; the context moves rows between states.
 export type RowState =
-  | { status: 'waiting' }
+  // why: it was tried, and this says when it goes on.
+  | { status: 'waiting'; why?: string }
   | { status: 'working'; done: number; total: number | null; title: string | null }
   | { status: 'needs_you' }
   | { status: 'adding' }
@@ -61,7 +62,7 @@ export function statusText(row: FetchRow, pace: Pace): string {
   const s = row.state;
   switch (s.status) {
     case 'waiting':
-      return 'Waiting';
+      return s.why ? `Waiting. ${s.why}` : 'Waiting';
     case 'working': {
       if (s.total === null || s.total === 1 || row.site === 'ao3') return 'Loading the page';
       const chapter = Math.min(s.done + 1, s.total);
@@ -117,4 +118,14 @@ export function summarise(rows: FetchRow[]): FetchSummary {
     finished: rows.length - running,
     needsYou: rows.some((r) => r.state.status === 'needs_you'),
   };
+}
+
+// "Getting 14 of 330": the place in this session's queue, and its size. Total = finished this session, plus the rows
+// running now, plus the wanted entries still waiting (an entry whose row is already running counts once, as running).
+export function gettingCount(rows: FetchRow[], waiting: { key: string }[]): { done: number; total: number } {
+  const active = new Set<RowState['status']>(['working', 'adding', 'needs_you']);
+  const finished = rows.filter(isFinished).length;
+  const running = rows.filter((r) => active.has(r.state.status)).length;
+  const pending = waiting.filter((w) => !rows.some((r) => r.key === w.key && active.has(r.state.status))).length;
+  return { done: Math.min(finished + 1, finished + running + pending), total: finished + running + pending };
 }

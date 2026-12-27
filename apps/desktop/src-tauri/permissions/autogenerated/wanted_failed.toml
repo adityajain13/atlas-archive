@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wanted-failed"
+description = "Enables the wanted_failed command without any pre-configured scope."
+commands.allow = ["wanted_failed"]
+
+[[permission]]
+identifier = "deny-wanted-failed"
+description = "Denies the wanted_failed command without any pre-configured scope."
+commands.deny = ["wanted_failed"]

@@ -23,6 +23,13 @@ declare global {
     // Sync (Android 17 and later): asks before the app may reach the PC. Answers with the window event
     // 'atlas-local-network', detail "granted" or "denied". Optional: older shells do not have it.
     askLocalNetwork?(): void;
+    // Reader (spec-reader.md): keeps the screen on and colours the system bars to the theme. Optional: older shells
+    // do not have it.
+    reading?(on: boolean, theme: string): void;
+    // Font files: the picker answers through take_incoming, the same as pickFiles. Optional.
+    pickFonts?(): void;
+    // Opens an http or https page in the phone's browser. Returns false when no app takes it. Optional.
+    openUrl?(url: string): boolean;
   }
 
   interface Window {

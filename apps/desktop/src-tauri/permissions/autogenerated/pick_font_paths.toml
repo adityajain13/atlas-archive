@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-font-paths"
+description = "Enables the pick_font_paths command without any pre-configured scope."
+commands.allow = ["pick_font_paths"]
+
+[[permission]]
+identifier = "deny-pick-font-paths"
+description = "Denies the pick_font_paths command without any pre-configured scope."
+commands.deny = ["pick_font_paths"]
