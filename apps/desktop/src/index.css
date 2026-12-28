@@ -430,6 +430,15 @@
 }
 
 /* A number that changed, and a tick that was just set. */
+.pick-bar {
+  animation: pick-bar 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes pick-bar {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+}
 .count-pop {
   display: inline-block;
   animation: count-pop 260ms ease-out;

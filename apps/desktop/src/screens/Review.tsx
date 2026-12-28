@@ -11,10 +11,12 @@ import { leave } from '../lib/motion';
 import { allSaved, isSaving, keepRows, readList, save, takeBack } from '../lib/saveQueue';
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
+import { PickBar, PickBox, pickedCls } from '../components/PickBar';
 import { Notice } from '../components/Notice';
 import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural, sentences } from '../lib/format';
+import { rowPick, usePicks } from '../lib/usePicks';
 import { useSwipeTabs } from '../lib/useSwipeTabs';
 import { wordDiff } from '../lib/wordDiff';
 import { isTyping, POSITION_LABEL } from '../lib/labels';
@@ -24,7 +26,7 @@ const keyOf = (item: PassageItem) => `${item.fic_id}:${item.id}`;
 // Each part of the line becomes a sentence with one full stop, whether or not the backend wrote one.
 const excerpt = (text: string) => (text.length > 60 ? `${text.slice(0, 60).trim()}…` : text);
 
-type Last = { item: PassageItem; decision: Decision } | { accepted: number } | null;
+type Last = { item: PassageItem; decision: Decision } | { accepted: number } | { many: number; decision: Decision } | null;
 
 // What a row can do. One object for the life of the list, so that a row is drawn again only when it changed itself.
 interface RowActions {
@@ -32,19 +34,21 @@ interface RowActions {
   focus: (key: string) => void;
   answer: (key: string, decision: Decision) => void;
   toggle: (key: string) => void;
+  pick: (key: string, run: boolean) => void;
 }
 
 interface ItemProps {
   item: PassageItem;
   focused: boolean;
   expanded: boolean;
+  picked: boolean;
   actions: RowActions;
 }
 
 const LONG_TEXT = 360;
 
 // One unsure part: where it is, the text, why it was flagged, the app's guess, and the two answers.
-const ReviewItem = memo(function ReviewItem({ item, focused, expanded, actions }: ItemProps) {
+const ReviewItem = memo(function ReviewItem({ item, focused, expanded, picked, actions }: ItemProps) {
   const key = keyOf(item);
   const guessId = useId();
   const rowRef = useRef<HTMLLIElement | null>(null);
@@ -84,9 +88,11 @@ const ReviewItem = memo(function ReviewItem({ item, focused, expanded, actions }
       data-row
       data-flip
       onFocus={() => actions.focus(key)}
-      className={`long-row rounded-2xl border bg-surface p-5 focus:outline-none ${focused ? 'border-moss' : 'border-line'}`}
+      {...rowPick((run) => actions.pick(key, run))}
+      className={`long-row relative cursor-pointer rounded-2xl border ${pickedCls(picked)} p-5 focus:outline-none ${focused ? 'border-moss' : 'border-line'}`}
     >
-      <p className="text-sm text-muted lg:text-base">
+      <PickBox label={`Select ${item.chapter}, ${POSITION_LABEL[item.position]}`} picked={picked} onPick={(run) => actions.pick(key, run)} />
+      <p className="pr-10 text-sm text-muted lg:text-base">
         {item.chapter}, {POSITION_LABEL[item.position]}
       </p>
       <p ref={textRef} className={`mt-2 text-base text-text lg:text-lg ${clamped ? 'line-clamp-6' : ''}`}>
@@ -174,6 +180,14 @@ function useReload(load: () => Promise<unknown>, count: number) {
     return () => clearTimeout(t);
   }, [load, count]);
 }
+
+// Those of the rows that can be seen now. The others need no picture of them leaving.
+const onScreen = (rows: (HTMLLIElement | undefined)[]) =>
+  rows.filter((el): el is HTMLLIElement => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  });
 
 function isInDialog(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
@@ -276,13 +290,51 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     );
   };
 
+  const { picked, pick, clear } = usePicks(() => (itemsRef.current ?? []).map(keyOf));
+  const chosen = useMemo(() => (items ?? []).filter((i) => picked.has(keyOf(i))), [items, picked]);
+
+  // The picked rows get one answer, which one Undo takes back.
+  const answerPicked = (decision: Decision) => {
+    const now = itemsRef.current ?? [];
+    const mine = now.filter((x) => picked.has(keyOf(x)) && !isSaving(noteKey(x)));
+    if (mine.length === 0 || busyRef.current) return;
+    if (mine.length === 1) {
+      clear();
+      answer(keyOf(mine[0]), decision);
+      return;
+    }
+    save({ keys: mine.map(noteKey), run: () => api.answer(mine.map((x) => ({ fic_id: x.fic_id, id: x.id })), decision) }).catch(async (e) => {
+      await load();
+      setLast(null);
+      setError(errorText(e, 'Those answers could not be saved. Try again.'));
+    });
+    const gone = new Set(mine);
+    const next = now.filter((x) => !gone.has(x));
+    const [first = null, ...others] = onScreen(mine.map((x) => rows.current.get(keyOf(x))));
+    leave(
+      first,
+      decision === 'cut' ? 'left' : 'right',
+      () => {
+        itemsRef.current = next;
+        setItems(next);
+        setError(null);
+        setLast({ many: mine.length, decision });
+        clear();
+        focusTo(now.indexOf(mine[0]), next.length, 'still');
+        if (next.length === 0) wantFocus.current = false;
+      },
+      null,
+      others,
+    );
+  };
+
   const undo = async () => {
     if (busyRef.current || !last) return;
     busyRef.current = true;
     setBusy(true);
     try {
       // An answer still waiting to be saved is only taken off the queue.
-      let undone = 'item' in last && takeBack();
+      let undone = !('accepted' in last) && takeBack();
       if (!undone) {
         await allSaved();
         undone = await api.undoLastAnswer();
@@ -320,11 +372,20 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
           break;
         case 'c':
         case 'C':
-          if (items[focusIdx]) answer(keyOf(items[focusIdx]), 'cut');
+          if (chosen.length > 0) answerPicked('cut');
+          else if (items[focusIdx]) answer(keyOf(items[focusIdx]), 'cut');
           break;
         case 'k':
         case 'K':
-          if (items[focusIdx]) answer(keyOf(items[focusIdx]), 'keep');
+          if (chosen.length > 0) answerPicked('keep');
+          else if (items[focusIdx]) answer(keyOf(items[focusIdx]), 'keep');
+          break;
+        case 'x':
+        case 'X':
+          if (items[focusIdx]) pick(keyOf(items[focusIdx]), e.shiftKey);
+          break;
+        case 'Escape':
+          clear();
           break;
         case 'z':
         case 'Z':
@@ -355,8 +416,9 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
       focus: (key) => setFocusIdx(Math.max(0, (itemsRef.current ?? []).findIndex((x) => keyOf(x) === key))),
       answer: (key, decision) => newest.current.answer(key, decision),
       toggle: (key) => newest.current.toggleExpand(key),
+      pick,
     }),
-    [],
+    [pick],
   );
 
   const guessed = (items ?? []).filter((i) => i.guess !== null);
@@ -429,6 +491,10 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
           <p role="status" className="text-text">
             {'accepted' in last ? (
               <>Accepted {formatNumber(last.accepted)} {last.accepted === 1 ? 'guess' : 'guesses'}.</>
+            ) : 'many' in last ? (
+              <>
+                {last.decision === 'cut' ? 'Cut' : 'Kept'} {plural(last.many, 'part', 'parts')}.
+              </>
             ) : (
               <>
                 {last.decision === 'cut' ? 'Cut' : 'Kept'} “{excerpt(last.item.text)}”
@@ -439,7 +505,7 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
             </button>
           </p>
         )}
-        {count > 0 && <p className="keyboard-hint">Up and down move. C cuts, K keeps, Z undoes.</p>}
+        {count > 0 && <p className="keyboard-hint">Up and down move. C cuts, K keeps, X selects, Z undoes.</p>}
       </div>
 
       {error && items && <Notice className="mt-4">{error}</Notice>}
@@ -470,6 +536,7 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                       item={item}
                       focused={index === focusIdx}
                       expanded={expanded.has(keyOf(item))}
+                      picked={picked.has(keyOf(item))}
                       actions={actions}
                     />
                   );
@@ -479,6 +546,15 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
           );
         })
       )}
+
+      <PickBar
+        count={active ? chosen.length : 0}
+        actions={[
+          { label: 'Cut', run: () => answerPicked('cut') },
+          { label: 'Keep', run: () => answerPicked('keep') },
+        ]}
+        onClear={clear}
+      />
 
       <ConfirmDialog
         open={acceptFor !== null}
@@ -631,7 +707,7 @@ export function Review() {
         {tabs.filter(swipe.shown).map((t) => (
           <div key={t} ref={swipe.panel(t)} role="tabpanel" id={`review-panel-${t}`} aria-labelledby={`review-tab-${t}`} className={`px-6 lg:px-10 ${t === tab ? '' : 'hidden'}`}>
             {t === 'notes' && <NotesReview active={t === tab} ficId={ficId} onLeft={onLeft} />}
-            {t === 'typos' && <TyposReview ficId={ficId} onLeft={onLeft} />}
+            {t === 'typos' && <TyposReview active={t === tab} ficId={ficId} onLeft={onLeft} />}
             {t === 'fandoms' && <NoFandomReview ficId={ficId} onLeft={onLeft} />}
           </div>
         ))}
@@ -677,7 +753,6 @@ function ReviewTabButton({
 // Typos are shown in this many rows per section, then "Show more".
 const TYPO_PAGE = 50;
 
-// The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
 // An edit is kept as its whole sentence. Only the words that changed are scratched out; the rest is there to read.
 function EditText({ old, next }: { old: string; next: string }) {
   const parts = useMemo(() => wordDiff(old, next), [old, next]);
@@ -693,7 +768,8 @@ function EditText({ old, next }: { old: string; next: string }) {
   );
 }
 
-function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnLeft }) {
+// The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
+function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number | undefined; onLeft: OnLeft }) {
   const [items, setItems] = useState<FixItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<{ text: string } | null>(null);
@@ -736,6 +812,7 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
     from: HTMLElement | undefined,
     side: 'left' | 'right',
     said: { text: string } | null,
+    others: HTMLElement[] = [],
   ) => {
     if (refs.some((x) => isSaving(fixKey(x)))) return;
     const gone = new Set(refs.map(fixKey));
@@ -750,11 +827,17 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
         setError(errorText(e, problem));
       },
     );
-    leave(from?.closest('li') ?? null, side, () => {
-      setError(null);
-      setLast(said);
-      setItems((prev) => prev && prev.filter((i) => !gone.has(fixKey(i))));
-    });
+    leave(
+      from?.closest('li') ?? null,
+      side,
+      () => {
+        setError(null);
+        setLast(said);
+        setItems((prev) => prev && prev.filter((i) => !gone.has(fixKey(i))));
+      },
+      null,
+      others,
+    );
   };
 
   const undo = async () => {
@@ -794,6 +877,18 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
     return [...byFic.entries()].map(([id, g]) => ({ id, ...g })).filter((g) => g.unsure.length + g.fixed.length + g.edits.length > 0);
   }, [items]);
 
+  const { picked, pick, clear } = usePicks(() => groups.flatMap((g) => g.unsure.slice(0, limitOf(`${g.id}:unsure`)).map(fixKey)));
+  const chosen = useMemo(() => groups.flatMap((g) => g.unsure).filter((i) => picked.has(fixKey(i))), [groups, picked]);
+  const list = useRef<HTMLDivElement>(null);
+  const answerPicked = (apply: boolean) => {
+    const refs = chosen.filter((i) => !isSaving(fixKey(i))).map((i) => ({ fic_id: i.fic_id, key: i.key }));
+    if (refs.length === 0) return;
+    const [first, ...others] = onScreen([...(list.current?.querySelectorAll<HTMLLIElement>('li[data-picked]') ?? [])]);
+    const said = { text: `${apply ? 'Changed' : 'Left'} ${plural(refs.length, 'word', 'words')}.` };
+    clear();
+    takeOff(refs, () => api.fixesAnswer(refs, apply), 'Those answers could not be saved. Try again.', first, apply ? 'right' : 'left', said, others);
+  };
+
   if (error && items === null) {
     return (
       <div className="flex flex-col gap-4 pt-6">
@@ -812,8 +907,7 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
   const showMore = (key: string) => setLimits((prev) => ({ ...prev, [key]: limitOf(key) + TYPO_PAGE }));
 
   return (
-    <div className="mt-6">
-
+    <div ref={list} className="mt-6">
       {last && (
         <p role="status" className="mt-4 text-base text-text">
           {last.text}{' '}
@@ -842,8 +936,15 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
                   <h3 data-flip className="text-sm font-medium uppercase tracking-wider text-muted">Not sure</h3>
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.unsure.slice(0, limitOf(unsureKey)).map((item) => (
-                      <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
-                        <p className="text-base text-text">
+                      <li
+                        key={item.key}
+                        data-flip
+                        data-picked={picked.has(fixKey(item)) || undefined}
+                        {...rowPick((run) => pick(fixKey(item), run))}
+                        className={`long-row relative cursor-pointer rounded-2xl border border-line ${pickedCls(picked.has(fixKey(item)))} p-4`}
+                      >
+                        <PickBox label={`Select ${item.old}`} picked={picked.has(fixKey(item))} onPick={(run) => pick(fixKey(item), run)} />
+                        <p className="pr-10 text-base text-text">
                           {item.before}
                           <Scratch old={item.old} next={item.new} />
                           {item.after}
@@ -975,6 +1076,14 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
           );
         })
       )}
+      <PickBar
+        count={active ? chosen.length : 0}
+        actions={[
+          { label: 'Change', run: () => answerPicked(true) },
+          { label: 'Leave it', run: () => answerPicked(false) },
+        ]}
+        onClear={clear}
+      />
     </div>
   );
 }

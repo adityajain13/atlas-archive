@@ -29,5 +29,6 @@ export const POSITION_LABEL: Record<PassageItem['position'], string> = {
 // True while the person is typing, so a shortcut key is never taken as a command.
 export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement && target.type === 'checkbox') return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }

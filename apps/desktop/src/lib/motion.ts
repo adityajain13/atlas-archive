@@ -14,20 +14,21 @@ const STRIKE_MS = 140;
 // The moves still going, so that a quick second answer goes on from where the rows are.
 const closing = new WeakMap<Element, Animation>();
 
-// Takes a row out of a list. `remove` changes the list at once; a picture of the row flies off to one side, and what is
+// Takes a row out of a list, and `others` that are on the screen with it. `remove` changes the list at once; a picture of the row flies off to one side, and what is
 // under it slides up into the gap. `strike` is text in the row to draw a line through first. Everything that stands in
 // the list and must move along has data-flip.
-export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: () => void, strike?: Element | null): void {
+export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: () => void, strike?: Element | null, others: HTMLElement[] = []): void {
   if (!row || !canMove()) {
     remove();
     return;
   }
   const box = row.getBoundingClientRect();
+  const more = others.map((el) => ({ box: el.getBoundingClientRect(), el: el.cloneNode(true) as HTMLElement }));
   const lines = strike ? linesOf(strike, box) : [];
 
   // What is on the screen under the row, or will be when it is gone.
   const all = [...document.querySelectorAll<HTMLElement>('[data-flip]')];
-  const reach = window.innerHeight + box.height;
+  const reach = window.innerHeight + more.reduce((sum, m) => sum + m.box.height, box.height);
   const under: { el: HTMLElement; top: number }[] = [];
   for (const el of all.slice(all.indexOf(row) + 1)) {
     if (under.some((u) => u.el.contains(el))) continue;
@@ -54,6 +55,29 @@ export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: (
     closing.set(el, anim);
   }
 
+  place(ghost, box);
+  for (const m of more) {
+    place(m.el, m.box);
+    document.body.append(m.el);
+    fly(m.el, side, 0);
+  }
+  lines.forEach((l, i) => {
+    const pen = document.createElement('span');
+    pen.className = 'strike';
+    Object.assign(pen.style, { left: `${l.left}px`, top: `${l.top}px`, width: `${l.width}px` });
+    ghost.append(pen);
+    pen.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+      duration: STRIKE_MS / lines.length,
+      delay: (STRIKE_MS / lines.length) * i,
+      fill: 'both',
+    });
+  });
+  document.body.append(ghost);
+  fly(ghost, side, wait);
+}
+
+// Makes the picture of a row stand where the row was.
+function place(ghost: HTMLElement, box: DOMRect) {
   ghost.setAttribute('aria-hidden', 'true');
   ghost.inert = true;
   ghost.removeAttribute('data-flip');
@@ -71,18 +95,9 @@ export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: (
     willChange: 'transform, opacity',
     listStyle: 'none',
   });
-  lines.forEach((l, i) => {
-    const pen = document.createElement('span');
-    pen.className = 'strike';
-    Object.assign(pen.style, { left: `${l.left}px`, top: `${l.top}px`, width: `${l.width}px` });
-    ghost.append(pen);
-    pen.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
-      duration: STRIKE_MS / lines.length,
-      delay: (STRIKE_MS / lines.length) * i,
-      fill: 'both',
-    });
-  });
-  document.body.append(ghost);
+}
+
+function fly(ghost: HTMLElement, side: 'left' | 'right', wait: number) {
   const x = side === 'left' ? -1 : 1;
   const gone = () => ghost.remove();
   ghost
