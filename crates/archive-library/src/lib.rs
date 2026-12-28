@@ -26,6 +26,7 @@ mod source;
 mod stamp;
 mod store;
 mod sync;
+mod training;
 pub mod types;
 mod typos;
 mod wanted;

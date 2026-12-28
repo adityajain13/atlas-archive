@@ -1,3 +1,4 @@
+import { ANSWERS_NAME } from '../lib/answersFile';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -73,6 +74,12 @@ export function createBackend(): Backend {
       const destPath = await invoke<string | null>('pick_export_path', { suggested: suggestedName });
       if (!destPath) return false;
       await invoke('export_fic', { id, destPath });
+      return true;
+    },
+    async exportAnswers() {
+      const destPath = await invoke<string | null>('pick_export_path', { suggested: ANSWERS_NAME });
+      if (!destPath) return false;
+      await invoke('export_answers', { destPath });
       return true;
     },
     shareFic: async () => {

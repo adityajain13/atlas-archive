@@ -53,12 +53,12 @@ fn plain_chars(s: &str) -> String {
 }
 
 /// The original chapter text before and after an item, as plain text.
-struct Context {
+pub(crate) struct Context {
     sources: BTreeMap<usize, String>,
 }
 
 impl Context {
-    fn load(layout: &Layout, sha: Option<&str>, report: &Report) -> Context {
+    pub(crate) fn load(layout: &Layout, sha: Option<&str>, report: &Report) -> Context {
         let mut sources = BTreeMap::new();
         let Some(sha) = sha else {
             return Context { sources };
@@ -77,11 +77,11 @@ impl Context {
         Context { sources }
     }
 
-    fn source(&self, chapter: usize) -> Option<&str> {
+    pub(crate) fn source(&self, chapter: usize) -> Option<&str> {
         self.sources.get(&chapter).map(String::as_str)
     }
 
-    fn before(&self, item: &Item) -> Option<String> {
+    pub(crate) fn before(&self, item: &Item) -> Option<String> {
         let src = self.source(item.chapter_index)?;
         let head = src.get(..item.start)?;
         let text = plain_chars(head);
@@ -91,7 +91,7 @@ impl Context {
         (!out.is_empty()).then_some(out)
     }
 
-    fn after(&self, item: &Item) -> Option<String> {
+    pub(crate) fn after(&self, item: &Item) -> Option<String> {
         let src = self.source(item.chapter_index)?;
         let tail = src.get(item.end..)?;
         let text = plain_chars(tail);

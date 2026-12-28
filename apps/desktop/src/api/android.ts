@@ -1,3 +1,4 @@
+import { ANSWERS_NAME } from '../lib/answersFile';
 import { invoke } from '@tauri-apps/api/core';
 import { readSiteExpression, READ_SITE_SCRIPT } from '../lib/readSite';
 import { androidBridge } from '../lib/platform';
@@ -188,6 +189,14 @@ export function createAndroidBackend(): Backend {
       if (outcome === 'saved') return true;
       if (outcome === 'cancelled') return false;
       throw new Error(SAVE_FAILED);
+    },
+
+    async exportAnswers() {
+      const path = await invoke<string>('export_answers', { destPath: null });
+      const outcome = await awaitSave(path, ANSWERS_NAME);
+      if (outcome === 'saved') return true;
+      if (outcome === 'cancelled') return false;
+      throw new Error('The answers could not be saved. Try again.');
     },
 
     // Shared links arrive as text. They are taken at start, when the shell says so (atlas-links), and when the page

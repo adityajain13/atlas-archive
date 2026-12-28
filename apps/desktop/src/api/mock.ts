@@ -881,6 +881,9 @@ export function createMockBackend(): Backend {
       byId(id);
       return true;
     },
+    async exportAnswers() {
+      return true;
+    },
     async shareFic(id) {
       byId(id);
     },

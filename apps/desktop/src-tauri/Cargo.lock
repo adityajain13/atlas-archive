@@ -169,6 +169,7 @@ dependencies = [
  "tiny-skia",
  "ttf-parser",
  "unicode-normalization",
+ "zip",
 ]
 
 [[package]]
@@ -365,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-archive"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "archive-fetch",
  "archive-kobo",

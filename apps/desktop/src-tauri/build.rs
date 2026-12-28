@@ -29,6 +29,7 @@ fn main() {
             "pick_export_path",
             "take_incoming",
             "make_copy",
+            "export_answers",
             "parse_links",
             "fetch_begin",
             "checks_due",

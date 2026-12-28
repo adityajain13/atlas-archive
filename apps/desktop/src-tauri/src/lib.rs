@@ -368,12 +368,17 @@ async fn pick_export_path(
     suggested: String,
 ) -> Result<Option<String>, String> {
     blocking(move || {
+        let (kind, ext) = if suggested.ends_with(".zip") {
+            ("Zip", "zip")
+        } else {
+            ("EPUB", "epub")
+        };
         let picked = app
             .dialog()
             .file()
             .set_parent(&window)
             .set_file_name(&suggested)
-            .add_filter("EPUB", &["epub"])
+            .add_filter(kind, &[ext])
             .blocking_save_file();
         Ok(picked.map(|p| p.to_string()))
     })
@@ -403,6 +408,32 @@ async fn take_incoming(app: AppHandle) -> Result<Vec<String>, String> {
             .into_iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect())
+    })
+    .await
+}
+
+/// Writes the Review answers to a file: where the person chose, or on the phone into the cache,
+/// where the save screen takes it from. Returns the path.
+#[tauri::command]
+async fn export_answers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    dest_path: Option<String>,
+) -> Result<String, String> {
+    let lib = state.lib.clone();
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    blocking(move || {
+        let dest = match dest_path {
+            Some(p) => PathBuf::from(p),
+            None => {
+                let dir = cache.join("open");
+                std::fs::create_dir_all(&dir)
+                    .map_err(|e| format!("The file could not be made: {e}"))?;
+                dir.join("answers.zip")
+            }
+        };
+        lib.export_answers(&dest).map_err(err)?;
+        Ok(dest.to_string_lossy().into_owned())
     })
     .await
 }
@@ -624,6 +655,7 @@ pub fn run() {
             pick_export_path,
             take_incoming,
             make_copy,
+            export_answers,
             fetching::parse_links,
             fetching::fetch_begin,
             fetching::fetch_page,

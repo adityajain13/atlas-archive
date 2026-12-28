@@ -190,6 +190,11 @@ def main():
         time.sleep(2)
         shot("kobo")
         print("        kobo", json.dumps(ask("kobo_state")))
+
+        out = os.path.join(HERE, "answers.zip")
+        ask("export_answers", {"destPath": out})
+        told = json.loads(zipfile.ZipFile(out).read("answers.json"))
+        check("the answers can be saved to a file", any(t["answered"] for t in told["typos"]) and len(told["fics"]) > 0)
         subprocess.run(["subst", "K:", "/D"])
 
         page.evaluate("location.hash = '#/all'")

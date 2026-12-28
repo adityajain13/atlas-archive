@@ -509,6 +509,41 @@ fn fandom_rename_merges_and_colour_redraws() {
 }
 
 #[test]
+fn the_answers_can_be_exported() {
+    let dir = TempDir::new("answers");
+    let lib = open(&dir);
+    let a = write(
+        dir.path(),
+        "a.epub",
+        &ao3_book(101, "Invented One", "Ada Quill", "2/2"),
+    );
+    let id = fic_id(&import_one(&lib, &a));
+    let cut = lib.list_cuts(id).unwrap().remove(0);
+    let text = cut.text.clone();
+    lib.answer(
+        &[ItemRef {
+            fic_id: id,
+            id: cut.id,
+        }],
+        Decision::Keep,
+    )
+    .unwrap();
+    let out = dir.path().join("answers.zip");
+    assert_eq!(lib.export_answers(&out).unwrap(), 1);
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let all: serde_json::Value =
+        serde_json::from_reader(z.by_name("answers.json").unwrap()).unwrap();
+    let notes = all["fics"][0]["notes"].as_array().unwrap();
+    let mine = notes
+        .iter()
+        .find(|n| n["answer"] == "keep")
+        .expect("the answer");
+    assert_eq!(mine["text"], text);
+    assert_eq!(mine["outcome"], "keep");
+    assert!(mine["score"].is_number());
+}
+
+#[test]
 fn merged_fandoms_show_as_one_and_can_be_taken_apart() {
     let dir = TempDir::new("merge");
     let lib = open(&dir);

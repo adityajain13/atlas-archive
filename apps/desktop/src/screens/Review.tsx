@@ -376,6 +376,20 @@ export function Review() {
   const { fics, reviewCount, typosCount, noFandomCount } = useLibrary();
   const ficTitle = useMemo(() => fics?.find((f) => f.id === ficId)?.title, [fics, ficId]);
 
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState<string | null>(null);
+  const exportAnswers = async () => {
+    setExporting(true);
+    setExported(null);
+    try {
+      if (await api.exportAnswers()) setExported('Answers saved.');
+    } catch (e) {
+      setExported(errorText(e, 'The answers could not be saved. Try again.'));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const pick = (next: ReviewTab) => {
     setParams((prev) => {
       const out = new URLSearchParams(prev);
@@ -387,7 +401,17 @@ export function Review() {
 
   return (
     <div>
-      <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Review</h1>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Review</h1>
+        <button type="button" disabled={exporting} onClick={() => void exportAnswers()} className={btnSecondary}>
+          {exporting ? 'Making the file' : 'Export answers'}
+        </button>
+      </div>
+      {exported && (
+        <p role="status" className="mt-3 text-sm text-muted lg:text-base">
+          {exported}
+        </p>
+      )}
       <div role="tablist" aria-label="What to review" className="mt-4 flex gap-1 border-b border-line">
         <ReviewTabButton id="notes" selected={tab === 'notes'} count={reviewCount} onPick={pick}>
           Notes

@@ -39,6 +39,7 @@
     "allow-pick-export-path",
     "allow-take-incoming",
     "allow-make-copy",
+    "allow-export-answers",
     "allow-parse-links",
     "allow-fetch-begin",
     "allow-checks-due",

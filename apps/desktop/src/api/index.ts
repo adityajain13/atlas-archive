@@ -62,6 +62,7 @@ export const api: Backend & {
   useNewerCopy: async (token) => (await load()).useNewerCopy(token),
   discardNewerCopy: async (token) => (await load()).discardNewerCopy(token),
   saveCopy: async (id, name) => (await load()).saveCopy(id, name),
+  exportAnswers: async () => (await load()).exportAnswers(),
   openFic: async (id) => (await load()).openFic(id),
   shareFic: async (id) => (await load()).shareFic(id),
   openSource: async (id) => (await load()).openSource(id),

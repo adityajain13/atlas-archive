@@ -74,6 +74,8 @@ export interface Backend {
   // Writes a clean copy. Resolves false when the person cancels the save. The desktop asks for a path; the phone
   // shows its own save screen.
   saveCopy(id: number, suggestedName: string): Promise<boolean>;
+  // Writes the Review answers to a zip. Resolves false when the person cancels the save.
+  exportAnswers(): Promise<boolean>;
   openFic(id: number): Promise<void>;
   // Phone only: the share sheet. The desktop never shows the Share button, so this is never called there.
   shareFic(id: number): Promise<void>;
