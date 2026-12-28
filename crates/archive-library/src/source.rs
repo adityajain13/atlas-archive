@@ -171,13 +171,28 @@ pub fn fandom_names(raw: &[String]) -> Vec<String> {
     out
 }
 
+/// Between two pairings of one book. A name never holds a comma: both sites use it to
+/// part names.
+pub const PAIRING_SEP: &str = ", ";
+
+/// Joins pairings, each once.
+fn join_pairings(all: Vec<String>) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in all {
+        if !p.is_empty() && !out.iter().any(|o| o.eq_ignore_ascii_case(&p)) {
+            out.push(p);
+        }
+    }
+    (!out.is_empty()).then(|| out.join(PAIRING_SEP))
+}
+
 /// One FF.net characters string, e.g. "[Ada L., Ben K.] Cara M., Dev P.". Bracket
-/// groups are pairings. Returns the names in order and the first pairing found.
+/// groups are pairings. Returns the names in order and the pairings, joined by [`PAIRING_SEP`].
 pub fn split_ffnet_characters(s: &str) -> (Vec<String>, Option<String>) {
     static GROUP: OnceLock<Regex> = OnceLock::new();
     let group = GROUP.get_or_init(|| Regex::new(r"\[([^\]]*)\]").expect("valid pattern"));
     let mut names: Vec<String> = Vec::new();
-    let mut pairing = None;
+    let mut pairings: Vec<String> = Vec::new();
     let mut last = 0;
     let outer = |text: &str, names: &mut Vec<String>| {
         names.extend(
@@ -194,23 +209,23 @@ pub fn split_ffnet_characters(s: &str) -> (Vec<String>, Option<String>) {
             .map(tidy_title)
             .filter(|m| !m.is_empty())
             .collect();
-        if members.len() >= 2 && pairing.is_none() {
-            pairing = Some(members.join(" / "));
+        if members.len() >= 2 {
+            pairings.push(members.join(" / "));
         }
         names.extend(members);
         last = whole.end();
     }
     outer(&s[last..], &mut names);
-    (names, pairing)
+    (names, join_pairings(pairings))
 }
 
-/// AO3: the first relationship containing "/", shown as "A / B".
-/// FF.net: the first bracket group in the characters string.
+/// AO3: each relationship containing "/", shown as "A / B", the main one first.
+/// FF.net: each bracket group in the characters string.
 pub fn pairing(relationships: &[String], ffnet_pairing: Option<String>) -> Option<String> {
     if let Some(p) = ffnet_pairing {
         return Some(p);
     }
-    relationships.iter().find(|r| r.contains('/')).map(|r| {
+    let shown = relationships.iter().filter(|r| r.contains('/')).map(|r| {
         // AO3 adds the fandom in brackets to names that several fandoms share.
         r.split('/')
             .map(|p| match p.find(" (") {
@@ -220,7 +235,9 @@ pub fn pairing(relationships: &[String], ffnet_pairing: Option<String>) -> Optio
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
             .join(" / ")
-    })
+            .replace(',', "")
+    });
+    join_pairings(shown.collect())
 }
 
 /// AO3 "n/n" is finished, "n/?" or n<m is ongoing; a status naming "complete" is finished.
@@ -393,6 +410,8 @@ mod tests {
         let (names, pair) = split_ffnet_characters("[Ada L., Ben K.] Cara M., Dev P.");
         assert_eq!(names, vec!["Ada L.", "Ben K.", "Cara M.", "Dev P."]);
         assert_eq!(pair.as_deref(), Some("Ada L. / Ben K."));
+        let (_, two) = split_ffnet_characters("[Ada L., Ben K.] [Cara M., Dev P.]");
+        assert_eq!(two.as_deref(), Some("Ada L. / Ben K., Cara M. / Dev P."));
     }
 
     #[test]
@@ -419,8 +438,17 @@ mod tests {
     #[test]
     fn pairing_and_status_rules() {
         assert_eq!(
-            pairing(&["Ada/Ben".into(), "X/Y".into()], None).as_deref(),
-            Some("Ada / Ben")
+            pairing(
+                &[
+                    "Ada/Ben".into(),
+                    "Ada & Cara".into(),
+                    "X/Y".into(),
+                    "ada/ben".into()
+                ],
+                None
+            )
+            .as_deref(),
+            Some("Ada / Ben, X / Y")
         );
         assert_eq!(pairing(&["Nothing".into()], None), None);
         assert_eq!(fic_status(Some("3/3"), None), FicStatus::Finished);

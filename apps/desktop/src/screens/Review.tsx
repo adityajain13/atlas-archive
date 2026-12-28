@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Loading } from '../components/Loading';
+import { NoFandomReview } from '../components/NoFandomReview';
 import { Notice } from '../components/Notice';
 import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import { errorText } from '../lib/errors';
@@ -361,23 +362,24 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   );
 }
 
-type ReviewTab = 'notes' | 'typos';
+type ReviewTab = 'notes' | 'typos' | 'fandoms';
 
 // Shows the Notes or the Typos list under one heading. The tab is kept in the address (?tab=typos), and ?fic= still
 // narrows either list to one fic.
 export function Review() {
   const [params, setParams] = useSearchParams();
-  const tab: ReviewTab = params.get('tab') === 'typos' ? 'typos' : 'notes';
+  const asked = params.get('tab');
+  const tab: ReviewTab = asked === 'typos' || asked === 'fandoms' ? asked : 'notes';
   const ficParam = params.get('fic');
   const ficId = ficParam && /^\d+$/.test(ficParam) ? Number(ficParam) : undefined;
-  const { fics, reviewCount, typosCount } = useLibrary();
+  const { fics, reviewCount, typosCount, noFandomCount } = useLibrary();
   const ficTitle = useMemo(() => fics?.find((f) => f.id === ficId)?.title, [fics, ficId]);
 
   const pick = (next: ReviewTab) => {
     setParams((prev) => {
       const out = new URLSearchParams(prev);
-      if (next === 'typos') out.set('tab', 'typos');
-      else out.delete('tab');
+      if (next === 'notes') out.delete('tab');
+      else out.set('tab', next);
       return out;
     });
   };
@@ -392,9 +394,16 @@ export function Review() {
         <ReviewTabButton id="typos" selected={tab === 'typos'} count={typosCount} onPick={pick}>
           Typos
         </ReviewTabButton>
+        {(noFandomCount > 0 || tab === 'fandoms') && (
+          <ReviewTabButton id="fandoms" selected={tab === 'fandoms'} count={noFandomCount} onPick={pick}>
+            No fandom
+          </ReviewTabButton>
+        )}
       </div>
       <div role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${tab}`}>
-        {tab === 'notes' ? <NotesReview ficId={ficId} ficTitle={ficTitle} /> : <TyposReview ficId={ficId} ficTitle={ficTitle} />}
+        {tab === 'notes' && <NotesReview ficId={ficId} ficTitle={ficTitle} />}
+        {tab === 'typos' && <TyposReview ficId={ficId} ficTitle={ficTitle} />}
+        {tab === 'fandoms' && <NoFandomReview ficId={ficId} />}
       </div>
     </div>
   );
@@ -578,9 +587,9 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                     {g.unsure.slice(0, limitOf(unsureKey)).map((item) => (
                       <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
-                          {item.before && <>{item.before} </>}
-                          <mark className="rounded bg-mossDeep px-1 text-mossLight">{item.old}</mark>
-                          {item.after && <> {item.after}</>}
+                          {item.before}
+                          <mark className="rounded bg-mossDeep text-mossLight">{item.old}</mark>
+                          {item.after}
                         </p>
                         <p className="mt-2 text-sm text-muted">Change to “{item.new}”?</p>
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -622,9 +631,9 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                           “{item.old}” to “{item.new}”
                         </p>
                         <p className="mt-2 text-base text-text">
-                          {item.before && <>{item.before} </>}
-                          <mark className="rounded bg-mossDeep px-1 text-mossLight">{item.new}</mark>
-                          {item.after && <> {item.after}</>}
+                          {item.before}
+                          <mark className="rounded bg-mossDeep text-mossLight">{item.new}</mark>
+                          {item.after}
                         </p>
                         <div className="mt-3">
                           <button

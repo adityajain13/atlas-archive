@@ -48,37 +48,44 @@ impl Library {
                     }
                 }
                 if list.is_empty() {
-                    return Err(Error::Invalid(
-                        "A book needs at least one fandom. Use \"No fandom yet\" if none applies."
-                            .into(),
-                    ));
+                    list.push(store::NO_FANDOM.into());
                 }
-                tx.execute("DELETE FROM fic_fandoms WHERE fic_id = ?1", params![id])?;
-                for (pos, name) in list.iter().enumerate() {
-                    let existing: Option<i64> = tx
-                        .query_row(
-                            "SELECT id FROM fandoms WHERE name = ?1 COLLATE NOCASE",
-                            params![name],
-                            |r| r.get(0),
-                        )
-                        .optional()?;
-                    let fid = match existing {
-                        Some(f) => f,
-                        None => {
-                            let used = store::fandom_colours(&tx)?;
-                            tx.execute(
+                // The sheet sends the fandoms as they are shown. The same ones again must not
+                // write a merged name over the names the book came with.
+                let now = store::fandoms_of(&tx, id)?;
+                let same = now.len() == list.len()
+                    && now
+                        .iter()
+                        .zip(&list)
+                        .all(|(f, n)| f.name.eq_ignore_ascii_case(n));
+                if !same {
+                    tx.execute("DELETE FROM fic_fandoms WHERE fic_id = ?1", params![id])?;
+                    for (pos, name) in list.iter().enumerate() {
+                        let existing: Option<i64> = tx
+                            .query_row(
+                                "SELECT id FROM fandoms WHERE name = ?1 COLLATE NOCASE",
+                                params![name],
+                                |r| r.get(0),
+                            )
+                            .optional()?;
+                        let fid = match existing {
+                            Some(f) => f,
+                            None => {
+                                let used = store::fandom_colours(&tx)?;
+                                tx.execute(
                                 "INSERT INTO fandoms (name, colour, colour_set_by_user) VALUES (?1, ?2, 0)",
                                 params![name, colour::pick_for(name, &used)],
                             )?;
-                            tx.last_insert_rowid()
-                        }
-                    };
-                    tx.execute(
+                                tx.last_insert_rowid()
+                            }
+                        };
+                        tx.execute(
                         "INSERT OR IGNORE INTO fic_fandoms (fic_id, fandom_id, position) VALUES (?1, ?2, ?3)",
                         params![id, fid, pos as i64],
                     )?;
+                    }
+                    edited.push("fandoms");
                 }
-                edited.push("fandoms");
             }
             if let Some(p) = &patch.pairing {
                 let v = p
@@ -197,7 +204,7 @@ impl Library {
                 "UPDATE fandoms SET stamp = ?2 WHERE id = ?1",
                 params![id, stamp::next(&tx)?],
             )?;
-            let fics = fics_of_fandom(&tx, id)?;
+            let fics = fics_shown_under(&tx, id)?;
             tx.commit()?;
             fics
         };
@@ -231,44 +238,24 @@ impl Library {
                     |r| r.get(0),
                 )
                 .optional()?;
-            let mut fics = fics_of_fandom(&tx, id)?;
-            match target {
-                Some(t) => {
-                    // Merge: move each book's link to the existing fandom, unless the book already has it.
-                    let links: Vec<(i64, i64)> = {
-                        let mut stmt = tx.prepare(
-                            "SELECT fic_id, position FROM fic_fandoms WHERE fandom_id = ?1",
-                        )?;
-                        let rows = stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                        rows.collect::<rusqlite::Result<Vec<_>>>()?
-                    };
-                    for (fic, pos) in links {
-                        let already: bool = tx.query_row(
-                            "SELECT EXISTS(SELECT 1 FROM fic_fandoms WHERE fic_id = ?1 AND fandom_id = ?2)",
-                            params![fic, t],
-                            |r| r.get(0),
-                        )?;
-                        if already {
-                            tx.execute(
-                                "DELETE FROM fic_fandoms WHERE fic_id = ?1 AND position = ?2",
-                                params![fic, pos],
-                            )?;
-                        } else {
-                            tx.execute(
-                                "UPDATE fic_fandoms SET fandom_id = ?3 WHERE fic_id = ?1 AND position = ?2",
-                                params![fic, pos, t],
-                            )?;
-                        }
-                    }
-                    tx.execute("DELETE FROM fandoms WHERE id = ?1", params![id])?;
-                }
-                None => {
-                    tx.execute(
-                        "UPDATE fandoms SET name = ?2 WHERE id = ?1",
-                        params![id, name],
-                    )?;
-                }
+            let was_merged = !store::shown_name(&tx, &name)?.eq_ignore_ascii_case(&name);
+            if target.is_some() || was_merged {
+                drop(tx);
+                drop(conn);
+                return self.merge_fandoms_locked(&[id], &name);
             }
+            let old = exists.map(|(_, n)| n).unwrap_or_default();
+            let mut fics = fics_shown_under(&tx, id)?;
+            fics.extend(fics_of_fandom(&tx, id)?);
+            tx.execute(
+                "UPDATE fandoms SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )?;
+            // What was merged into the old name follows the new one.
+            tx.execute(
+                "UPDATE fandom_merges SET into_name = ?2, at = ?3 WHERE into_name = ?1 COLLATE NOCASE",
+                params![old, name, stamp::next(&tx)?],
+            )?;
             let mut seen = HashSet::new();
             fics.retain(|f| seen.insert(*f));
             tx.commit()?;
@@ -280,7 +267,7 @@ impl Library {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             let at = stamp::next(&tx)?;
-            for fic in &fics {
+            for fic in &fics_of_fandom(&tx, id)? {
                 tx.execute(
                     "INSERT OR IGNORE INTO edits (fic_id, field) VALUES (?1, 'fandoms')",
                     params![fic],
@@ -294,6 +281,119 @@ impl Library {
         }
         self.list_fandoms()
     }
+
+    /// Shows several fandoms as one, under `name`: one of them, another fandom, or a new
+    /// name. Books added later follow it too. Returns the fandom list.
+    pub fn merge_fandoms(&self, ids: &[i64], name: &str) -> Result<Vec<FandomRow>> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let name = require_text("fandom name", name)?;
+        self.merge_fandoms_locked(ids, &name)
+    }
+
+    fn merge_fandoms_locked(&self, ids: &[i64], name: &str) -> Result<Vec<FandomRow>> {
+        if name.eq_ignore_ascii_case(store::NO_FANDOM) {
+            return Err(Error::Invalid("Choose another name.".into()));
+        }
+        let fics = {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let mut names: Vec<(String, String)> = Vec::new();
+            for id in ids {
+                let row = tx
+                    .query_row(
+                        "SELECT name, colour FROM fandoms WHERE id = ?1",
+                        params![id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?
+                    .ok_or_else(|| Error::Invalid("That fandom is not in the library.".into()))?;
+                names.push(row);
+            }
+            let target = match store::fandom_ref(&tx, name)? {
+                Some(f) => f.name,
+                None => {
+                    // A new name takes the colour of the first fandom in it.
+                    let colour_hex = names
+                        .first()
+                        .map(|(_, c)| c.clone())
+                        .unwrap_or_else(|| colour::pick_for(name, &[]).to_string());
+                    tx.execute(
+                        "INSERT INTO fandoms (name, colour, colour_set_by_user, stamp) VALUES (?1, ?2, 1, ?3)",
+                        params![name, colour_hex, stamp::next(&tx)?],
+                    )?;
+                    name.to_string()
+                }
+            };
+            let at = stamp::next(&tx)?;
+            tx.execute(
+                "UPDATE fandom_merges SET into_name = '', at = ?2 WHERE name = ?1 COLLATE NOCASE AND into_name <> ''",
+                params![target, at],
+            )?;
+            for (old, _) in names
+                .iter()
+                .filter(|(n, _)| !n.eq_ignore_ascii_case(&target))
+            {
+                tx.execute(
+                    "UPDATE fandom_merges SET into_name = ?2, at = ?3 WHERE into_name = ?1 COLLATE NOCASE AND name <> ?2 COLLATE NOCASE",
+                    params![old, target, at],
+                )?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO fandom_merges (name, into_name, at) VALUES (?1, ?2, ?3)",
+                    params![old, target, at],
+                )?;
+            }
+            let id = store::fandom_ref(&tx, &target)?.map(|f| f.id).unwrap_or(0);
+            let fics = fics_shown_under(&tx, id)?;
+            tx.commit()?;
+            fics
+        };
+        for fic in fics {
+            self.rebuild_locked(fic, None)?;
+        }
+        self.list_fandoms()
+    }
+
+    /// Takes one name out of a merge: its books show their own fandom again.
+    pub fn unmerge_fandom(&self, name: &str) -> Result<Vec<FandomRow>> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let fics = {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let n = tx.execute(
+                "UPDATE fandom_merges SET into_name = '', at = ?2 WHERE name = ?1 COLLATE NOCASE AND into_name <> ''",
+                params![name, stamp::next(&tx)?],
+            )?;
+            if n == 0 {
+                return Err(Error::Invalid("That fandom is not merged any more.".into()));
+            }
+            let fics = match store::fandom_ref(&tx, name)? {
+                Some(f) => fics_shown_under(&tx, f.id)?,
+                None => Vec::new(),
+            };
+            tx.commit()?;
+            fics
+        };
+        for fic in fics {
+            self.rebuild_locked(fic, None)?;
+        }
+        self.list_fandoms()
+    }
+}
+
+/// The books shown under a fandom, those of the fandoms merged into it included.
+pub(crate) fn fics_shown_under(conn: &rusqlite::Connection, fandom: i64) -> Result<Vec<i64>> {
+    let ids: Vec<i64> = {
+        let mut stmt = conn.prepare("SELECT id FROM fics ORDER BY id")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut out = Vec::new();
+    for id in ids {
+        if store::fandoms_of(conn, id)?.iter().any(|f| f.id == fandom) {
+            out.push(id);
+        }
+    }
+    Ok(out)
 }
 
 fn fics_of_fandom(conn: &rusqlite::Connection, fandom: i64) -> Result<Vec<i64>> {

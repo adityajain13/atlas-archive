@@ -206,6 +206,31 @@ async fn rename_fandom(
     Ok(rows)
 }
 
+#[tauri::command]
+async fn merge_fandoms(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    name: String,
+) -> Result<Vec<FandomRow>, String> {
+    let lib = state.lib.clone();
+    let rows = blocking(move || lib.merge_fandoms(&ids, &name).map_err(err)).await?;
+    changed(&app);
+    Ok(rows)
+}
+
+#[tauri::command]
+async fn unmerge_fandom(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<Vec<FandomRow>, String> {
+    let lib = state.lib.clone();
+    let rows = blocking(move || lib.unmerge_fandom(&name).map_err(err)).await?;
+    changed(&app);
+    Ok(rows)
+}
+
 /// Queues an import on the worker thread and returns its job number at once.
 #[tauri::command]
 async fn import_paths(state: State<'_, AppState>, paths: Vec<String>) -> Result<u64, String> {
@@ -585,6 +610,8 @@ pub fn run() {
             list_fandoms,
             set_fandom_colour,
             rename_fandom,
+            merge_fandoms,
+            unmerge_fandom,
             import_paths,
             cancel_import,
             use_newer_copy,

@@ -5,6 +5,8 @@ import type { FicSummary, ReadingStatus } from '../api/types';
 import { Check } from '../components/Check';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
+import { splitPairings } from '../lib/pairings';
+import { Picker } from '../components/Picker';
 import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { registerBack } from '../lib/backStack';
@@ -88,7 +90,7 @@ export function AllFics() {
     const pairings = new Set<string>();
     for (const f of list) {
       for (const x of f.fandoms) fandomMap.set(x.id, x.name);
-      if (f.pairing) pairings.add(f.pairing);
+      for (const p of splitPairings(f.pairing)) pairings.add(p);
     }
     return {
       fandoms: [...fandomMap.entries()].sort((a, b) => a[1].localeCompare(b[1], 'en', { sensitivity: 'base' })),
@@ -171,18 +173,13 @@ export function AllFics() {
 
   const hasAny = fics.some((f) => !f.removed) || filters.removed;
   const sortSelect = (
-    <select
-      aria-label="Sort by"
+    <Picker
+      label="Sort by"
+      prefix="Sort: "
       value={filters.sort}
-      onChange={(e: ChangeEvent<HTMLSelectElement>) => update({ sort: e.target.value as SortKey, dir: firstDirection(e.target.value as SortKey) })}
-      className={selectCls}
-    >
-      {COLUMNS.map((c) => (
-        <option key={c.key} value={c.key}>
-          Sort: {SORT_LABEL[c.key]}
-        </option>
-      ))}
-    </select>
+      onChange={(sort) => update({ sort, dir: firstDirection(sort) })}
+      choices={COLUMNS.map((c) => ({ value: c.key, label: SORT_LABEL[c.key] }))}
+    />
   );
 
   return (
@@ -216,47 +213,38 @@ export function AllFics() {
         </button>
       </div>
       <div id="fic-filters" role="group" aria-label="Filters" className={`${filtersOpen ? 'flex' : 'hidden'} mt-3 flex-wrap items-center gap-2 lg:mt-6 lg:flex`}>
-        <select aria-label="Fandom" value={filters.fandom} onChange={(e) => update({ fandom: e.target.value })} className={`${selectCls} !max-w-[11rem]`}>
-          <option value="">All fandoms</option>
-          {options.fandoms.map(([id, name]) => (
-            <option key={id} value={String(id)}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Pairing" value={filters.pairing} onChange={(e) => update({ pairing: e.target.value })} className={`${selectCls} !max-w-[11rem]`}>
-          <option value="">All pairings</option>
-          <option value="none">No pairing</option>
-          {options.pairings.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Reading status" value={filters.reading} onChange={(e) => update({ reading: e.target.value as Filters['reading'] })} className={selectCls}>
-          <option value="">Any reading status</option>
-          {READING.map((r) => (
-            <option key={r.value} value={r.value}>
-              {r.label}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Length" value={filters.length} onChange={(e) => update({ length: e.target.value as Filters['length'] })} className={selectCls}>
-          <option value="">Any length</option>
-          {LENGTHS.map((l) => (
-            <option key={l.value} value={l.value}>
-              {l.label}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Story" value={filters.story} onChange={(e) => update({ story: e.target.value as Filters['story'] })} className={selectCls}>
-          <option value="">Any story</option>
-          {STORY.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+        <Picker
+          label="Fandom"
+          value={filters.fandom}
+          onChange={(fandom) => update({ fandom })}
+          choices={[{ value: '', label: 'All fandoms' }, ...options.fandoms.map(([id, name]) => ({ value: String(id), label: name }))]}
+          className="!max-w-[11rem]"
+        />
+        <Picker
+          label="Pairing"
+          value={filters.pairing}
+          onChange={(pairing) => update({ pairing })}
+          choices={[{ value: '', label: 'All pairings' }, { value: 'none', label: 'No pairing' }, ...options.pairings.map((p) => ({ value: p, label: p }))]}
+          className="!max-w-[11rem]"
+        />
+        <Picker
+          label="Reading status"
+          value={filters.reading}
+          onChange={(reading) => update({ reading })}
+          choices={[{ value: '' as Filters['reading'], label: 'Any reading status' }, ...READING]}
+        />
+        <Picker
+          label="Length"
+          value={filters.length}
+          onChange={(length) => update({ length })}
+          choices={[{ value: '' as Filters['length'], label: 'Any length' }, ...LENGTHS]}
+        />
+        <Picker
+          label="Story"
+          value={filters.story}
+          onChange={(story) => update({ story })}
+          choices={[{ value: '' as Filters['story'], label: 'Any story' }, ...STORY]}
+        />
         <button
           type="button"
           aria-pressed={filters.news}
@@ -265,14 +253,12 @@ export function AllFics() {
         >
           New chapters
         </button>
-        <select aria-label="Site" value={filters.site} onChange={(e) => update({ site: e.target.value as Filters['site'] })} className={selectCls}>
-          <option value="">Any site</option>
-          {SITES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
+        <Picker
+          label="Site"
+          value={filters.site}
+          onChange={(site) => update({ site })}
+          choices={[{ value: '' as Filters['site'], label: 'Any site' }, ...SITES]}
+        />
         <button type="button" aria-pressed={filters.removed} onClick={() => update({ removed: !filters.removed })} className={chipCls}>
           Removed
         </button>

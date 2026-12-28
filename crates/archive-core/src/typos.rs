@@ -18,7 +18,7 @@ use std::io::Read;
 use std::sync::OnceLock;
 
 /// Raised when the rules change, so that libraries run them again.
-pub const RULES: i64 = 1;
+pub const RULES: i64 = 2;
 
 /// The kind of a typo fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -551,6 +551,22 @@ fn entity_at(s: &str) -> Option<(char, usize)> {
             "rsquo" => '\u{2019}',
             "ldquo" => '\u{201c}',
             "rdquo" => '\u{201d}',
+            "eacute" => 'é',
+            "egrave" => 'è',
+            "ecirc" => 'ê',
+            "aacute" => 'á',
+            "agrave" => 'à',
+            "acirc" => 'â',
+            "auml" => 'ä',
+            "iacute" => 'í',
+            "iuml" => 'ï',
+            "oacute" => 'ó',
+            "ocirc" => 'ô',
+            "ouml" => 'ö',
+            "uacute" => 'ú',
+            "uuml" => 'ü',
+            "ntilde" => 'ñ',
+            "ccedil" => 'ç',
             _ => return None,
         }
     };
@@ -902,12 +918,14 @@ fn capitalise(word: &str) -> String {
 }
 
 fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
-    let mut found = Vec::new();
+    let mut claimed = vec![false; vis.len()];
+    // 0. A character written as its code, such as `&quot;` in the text itself. This is
+    // damage in any language, so it does not wait for the block to look like English.
+    let mut found = broken_codes(vis, &mut claimed);
     if vis.is_empty() || !mostly_known(vis) {
         return found;
     }
     let toks = tokens(vis);
-    let mut claimed = vec![false; vis.len()];
 
     // 1. Doubled word: "the the". Not when three or more repeat in a row.
     for i in 0..toks.len().saturating_sub(1) {
@@ -1028,6 +1046,10 @@ fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
         while r < vis.len() && vis[r].ch.is_ascii_alphabetic() {
             r += 1;
         }
+        // "&name;" is a code this file does not know, not a word and a semicolon.
+        if mark == ';' && follows_ampersand(vis, l) {
+            continue;
+        }
         if m - l < 2 || r - (m + 1) < 2 || vis[l..r].iter().any(|v| v.skip) {
             continue;
         }
@@ -1058,6 +1080,72 @@ fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
         }
     }
     found
+}
+
+/// The longest code looked for after an ampersand, its semicolon left out.
+const CODE_MAX: usize = 8;
+
+/// Finds characters that the text shows as their code: "&quot;", "&#39;", "&amp;quot;",
+/// also with one space after the ampersand. Each becomes the character it stands for.
+/// They are listed as spacing fixes, so that older apps can still read a synced list.
+fn broken_codes(vis: &[Vis], claimed: &mut [bool]) -> Vec<Found> {
+    let mut found = Vec::new();
+    let mut i = 0usize;
+    while i < vis.len() {
+        let mut hit = None;
+        if vis[i].ch == '&' {
+            // "&amp;quot;" is a code written twice over: read on while each one gives "&".
+            let mut at = i;
+            while let Some((ch, end)) = code_at(vis, at) {
+                hit = Some((ch, end));
+                if ch != '&' {
+                    break;
+                }
+                at = end - 1;
+            }
+        }
+        let Some((ch, end)) = hit else {
+            i += 1;
+            continue;
+        };
+        if !vis[i..end].iter().any(|v| v.skip) && claim(claimed, i, end) {
+            found.push(Found {
+                kind: FixKind::Spacing,
+                s: i,
+                e: end,
+                new: ch.to_string(),
+                sure: true,
+            });
+        }
+        i = end;
+    }
+    found
+}
+
+/// Reads one code whose ampersand is at `at`; when `at` is the semicolon of a code just
+/// read, that code stood for the ampersand. Returns the character and the end.
+fn code_at(vis: &[Vis], at: usize) -> Option<(char, usize)> {
+    let mut s = at + 1;
+    if vis.get(at)?.ch == '&' && vis.get(s)?.ch == ' ' {
+        s += 1;
+    }
+    let len = vis[s.min(vis.len())..]
+        .iter()
+        .take(CODE_MAX + 1)
+        .position(|v| v.ch == ';')?;
+    let body: String = vis[s..s + len].iter().map(|v| v.ch).collect();
+    let (ch, _) = entity_at(&format!("&{body};"))?;
+    let ch = if ch.is_whitespace() { ' ' } else { ch };
+    (!ch.is_control()).then_some((ch, s + len + 1))
+}
+
+/// Whether the letters that start at `l` come right after "&" or "& ".
+fn follows_ampersand(vis: &[Vis], l: usize) -> bool {
+    match prev_char(vis, l) {
+        Some('&') => true,
+        Some(' ') => prev_char(vis, l - 1) == Some('&'),
+        _ => false,
+    }
 }
 
 /// The letters either side of a mark must not be part of a longer dotted, slashed or

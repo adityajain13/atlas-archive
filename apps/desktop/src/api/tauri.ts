@@ -63,6 +63,8 @@ export function createBackend(): Backend {
     listFandoms: () => invoke('list_fandoms'),
     setFandomColour: (id, colour) => invoke('set_fandom_colour', { id, colour }),
     renameFandom: (id, name) => invoke('rename_fandom', { id, name }),
+    mergeFandoms: (ids, name) => invoke('merge_fandoms', { ids, name }),
+    unmergeFandom: (name) => invoke('unmerge_fandom', { name }),
     importPaths: (paths) => invoke('import_paths', { paths }),
     cancelImport: (job) => invoke('cancel_import', { job }),
     useNewerCopy: (token) => invoke('use_newer_copy', { token }),

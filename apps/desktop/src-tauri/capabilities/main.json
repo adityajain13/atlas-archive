@@ -25,6 +25,8 @@
     "allow-list-fandoms",
     "allow-set-fandom-colour",
     "allow-rename-fandom",
+    "allow-merge-fandoms",
+    "allow-unmerge-fandom",
     "allow-import-paths",
     "allow-cancel-import",
     "allow-use-newer-copy",

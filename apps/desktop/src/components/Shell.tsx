@@ -64,14 +64,14 @@ function ImportStatus() {
 
 export function Shell({ children }: { children: ReactNode }) {
   useScrollMemory();
-  const { reviewCount, typosCount } = useLibrary();
+  const { reviewCount, typosCount, noFandomCount } = useLibrary();
   const { openSheet } = useImport();
 
   const desktop = showsWindowControls();
   // The window's own state drives the edge line: it is drawn only when the window is not maximised.
   const [maximised, setMaximised] = useState(false);
-  // The Review number counts both the notes and the typos to look at.
-  const reviewTotal = reviewCount + typosCount;
+  // The Review number counts the notes, the typos and the fics with no fandom.
+  const reviewTotal = reviewCount + typosCount + noFandomCount;
   const reviewLabel = reviewTotal > 0 ? `Review ${reviewTotal.toLocaleString('en-US')}` : 'Review';
 
   return (

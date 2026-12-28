@@ -209,6 +209,17 @@ ALTER TABLE fics ADD COLUMN typo_rules INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE fics ADD COLUMN text_version TEXT NOT NULL DEFAULT '';
 "#;
 
+/// Version 5: fandoms merged into one. Only adds a table. The books keep the fandom names
+/// they came with; a merge only changes what is shown, so it can be taken apart. A row with
+/// an empty `into_name` is a merge that was taken apart, kept so that other devices hear of it.
+const V5_SQL: &str = r#"
+CREATE TABLE fandom_merges (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    into_name TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+"#;
+
 /// Fills what version 2 needs from the rows already here. Runs in the same transaction
 /// as `V2_SQL`, so a failure leaves the library exactly as it was.
 fn migrate_v2_rows(conn: &Connection) -> Result<()> {
@@ -296,6 +307,12 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", 4)?;
         tx.commit()?;
     }
+    if version < 5 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(V5_SQL)?;
+        tx.pragma_update(None, "user_version", 5)?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -334,7 +351,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let fics: i64 = conn
             .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
             .unwrap();
@@ -427,7 +444,7 @@ mod tests {
         conn.pragma_update(None, "user_version", 2).unwrap();
         conn.execute_batch(
             "DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;
-             DROP TABLE text_edits;
+             DROP TABLE text_edits; DROP TABLE fandom_merges;
              ALTER TABLE fics DROP COLUMN typos_unsure; ALTER TABLE fics DROP COLUMN typos_new;
              ALTER TABLE fics DROP COLUMN typo_rules; ALTER TABLE fics DROP COLUMN text_version;",
         )
@@ -437,7 +454,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM answers", [], |r| r.get(0))
             .unwrap();

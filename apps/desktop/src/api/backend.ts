@@ -65,6 +65,8 @@ export interface Backend {
   listFandoms(): Promise<FandomRow[]>;
   setFandomColour(id: number, colour: string): Promise<void>;
   renameFandom(id: number, name: string): Promise<FandomRow[]>;
+  mergeFandoms(ids: number[], name: string): Promise<FandomRow[]>;
+  unmergeFandom(name: string): Promise<FandomRow[]>;
   importPaths(paths: string[]): Promise<number>;
   cancelImport(job: number): Promise<void>;
   useNewerCopy(token: string): Promise<void>;

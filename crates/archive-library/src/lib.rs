@@ -225,20 +225,41 @@ impl Library {
         })
     }
 
+    /// The fandoms that books have, with merged ones counted under their one name. A fandom
+    /// with no book is not listed.
     pub fn list_fandoms(&self) -> Result<Vec<FandomRow>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT f.id, f.name, f.colour, COUNT(ff.fic_id) FROM fandoms f LEFT JOIN fic_fandoms ff ON ff.fandom_id = f.id GROUP BY f.id ORDER BY f.name COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(FandomRow {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                colour: r.get(2)?,
-                fics: r.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        let ids: Vec<i64> = {
+            let mut stmt = conn.prepare("SELECT id FROM fics WHERE removed = 0")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut out: Vec<FandomRow> = Vec::new();
+        for id in ids {
+            for f in store::fandoms_of(&conn, id)? {
+                match out.iter_mut().find(|r| r.id == f.id) {
+                    Some(row) => row.fics += 1,
+                    None => out.push(FandomRow {
+                        id: f.id,
+                        name: f.name,
+                        colour: f.colour,
+                        fics: 1,
+                        merged: Vec::new(),
+                    }),
+                }
+            }
+        }
+        for m in store::merge_rows(&conn)? {
+            let shown = store::shown_name(&conn, &m.name)?;
+            if m.into.is_empty() || shown.eq_ignore_ascii_case(&m.name) {
+                continue;
+            }
+            if let Some(row) = out.iter_mut().find(|r| r.name.eq_ignore_ascii_case(&shown)) {
+                row.merged.push(m.name);
+            }
+        }
+        out.sort_by_key(|r| r.name.to_lowercase());
+        Ok(out)
     }
 
     /// Path of the clean EPUB, for opening in the system's default app.

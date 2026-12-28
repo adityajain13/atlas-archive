@@ -77,7 +77,7 @@ function Asks({ asks, onDone, onError }: { asks: RemovalAsk[]; onDone: () => Pro
         const headingId = `asks-${fromName.replace(/\W+/g, '-')}`;
         return (
           <section key={fromName} aria-labelledby={headingId} className={CARD}>
-            <h2 id={headingId} className={H2}>
+            <h2 id={headingId} title={fromName} className={`${H2} truncate`}>
               Removed on {fromName}
             </h2>
             <ul className="mt-4 flex flex-col gap-4">
@@ -198,7 +198,7 @@ function PeerCard({ peer, state, onError, canSyncNow }: { peer: SyncPeer; state:
 
   return (
     <section aria-labelledby={headingId} className={CARD}>
-      <h2 id={headingId} className={H2}>
+      <h2 id={headingId} title={peer.name} className={`${H2} truncate`}>
         {peer.name}
       </h2>
       <p className="mt-2 text-sm text-muted lg:text-base">{peer.last_sync ? lastSyncedText(peer, now) : 'Not synced yet'}</p>
@@ -499,8 +499,8 @@ function PhoneSync({ state, onError }: { state: SyncState; onError: (m: string |
                   }}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-fieldEdge bg-field px-4 text-left text-base text-text hover:bg-line"
                 >
-                  <span>{pc.name}</span>
-                  <span className="text-sm text-muted">{pc.address}</span>
+                  <span className="min-w-0 truncate">{pc.name}</span>
+                  <span className="shrink-0 text-sm text-muted">{pc.address}</span>
                 </button>
               </li>
             ))}
@@ -570,7 +570,7 @@ function PhoneSync({ state, onError }: { state: SyncState; onError: (m: string |
 
       {step.kind === 'code' && (
         <form className="mt-4 flex flex-col gap-3" onSubmit={(e) => void connect(e)}>
-          <p className="text-base text-muted">{step.name ? `Connecting to ${step.name}.` : `Connecting to ${step.address}.`}</p>
+          <p className="truncate text-base text-muted">{step.name ? `Connecting to ${step.name}.` : `Connecting to ${step.address}.`}</p>
           <label className="flex flex-col gap-2">
             <span className={LABEL}>Code from your PC</span>
             <input

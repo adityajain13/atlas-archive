@@ -406,8 +406,8 @@ export function createMockBackend(): Backend {
     answered: f.answered,
     old: f.old,
     new: f.new,
-    before: f.before,
-    after: f.after,
+    before: `${f.before} `,
+    after: ` ${f.after}`,
     places: 1,
   }));
   // The person's edits, in order. The reader serves the text with them applied.
@@ -516,7 +516,11 @@ export function createMockBackend(): Backend {
 
   // Fandom and detail values are recomputed from the store, so a rename or a removal shows everywhere.
   const fandomRows = (): FandomRow[] =>
-    fandoms.map((f) => ({ ...f, fics: store.filter((s) => !s.summary.removed && s.summary.fandoms.some((x) => x.id === f.id)).length }));
+    fandoms
+      .map((f) => ({ ...f, fics: store.filter((s) => !s.summary.removed && s.summary.fandoms.some((x) => x.id === f.id)).length, merged: (mergedInto.get(f.id) ?? []).map((m) => m.fandom.name) }))
+      .filter((f) => f.fics > 0);
+  // The fandoms shown under another one, with the fics each had, so that a merge can be taken apart.
+  const mergedInto = new Map<number, { fandom: Fandom; fics: number[] }[]>();
 
   const syncFandomRefs = () => {
     for (const s of store) {
@@ -577,6 +581,26 @@ export function createMockBackend(): Backend {
     changed: () => emitLibrary(),
   });
 
+  const current = createMockCurrent({
+    ficsForChecks: () =>
+      store.map((st) => ({
+        id: st.summary.id,
+        title: st.summary.title,
+        site: st.summary.site,
+        ongoing: st.summary.fic_status === 'ongoing',
+        url: st.summary.site === 'ao3' ? `https://archiveofourown.org/works/${st.summary.id}` : `https://www.fanfiction.net/s/${st.summary.id}/${st.summary.chapters}/`,
+      })),
+    addChapters: (id, n) => {
+      const st = store.find((x) => x.summary.id === id);
+      if (!st) return;
+      st.summary.chapters += n;
+      st.summary.new_chapters += n;
+      st.detail.chapters = st.summary.chapters;
+    },
+    pdfToFic: () => 0,
+    changed: () => emitLibrary(),
+  });
+
   return {
     async listFics() {
       recount();
@@ -596,6 +620,9 @@ export function createMockBackend(): Backend {
       if (patch.fic_status !== undefined) s.summary.fic_status = s.detail.fic_status = patch.fic_status;
       if (patch.summary !== undefined) s.detail.summary = patch.summary;
       if (patch.fandoms !== undefined) {
+        for (const name of patch.fandoms) {
+          if (!fandoms.some((f) => f.name.toLowerCase() === name.toLowerCase())) fandoms.push({ id: Math.max(...fandoms.map((f) => f.id), 100) + 1, name, colour: '#35424f' });
+        }
         const refs = patch.fandoms
           .map((name) => fandoms.find((f) => f.name.toLowerCase() === name.toLowerCase()))
           .filter((f): f is Fandom => Boolean(f))
@@ -736,6 +763,44 @@ export function createMockBackend(): Backend {
       emitLibrary();
       return fandomRows();
     },
+    async mergeFandoms(ids, name) {
+      const clean = name.trim();
+      const parts = fandoms.filter((f) => ids.includes(f.id));
+      let target = fandoms.find((f) => f.name.toLowerCase() === clean.toLowerCase());
+      if (!target) {
+        target = { id: Math.max(...fandoms.map((f) => f.id), 100) + 1, name: clean, colour: parts[0]?.colour ?? '#35424f' };
+        fandoms.push(target);
+      }
+      const into = target;
+      const list = mergedInto.get(into.id) ?? [];
+      for (const part of parts.filter((f) => f.id !== into.id)) {
+        const has = store.filter((s) => s.summary.fandoms.some((x) => x.id === part.id));
+        for (const s of has) {
+          s.summary.fandoms = s.summary.fandoms.map((x) => (x.id === part.id ? into : x)).filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i);
+          s.detail.fandoms = s.summary.fandoms;
+        }
+        list.push({ fandom: part, fics: has.map((s) => s.summary.id) }, ...(mergedInto.get(part.id) ?? []));
+        mergedInto.delete(part.id);
+        fandoms = fandoms.filter((f) => f.id !== part.id);
+      }
+      mergedInto.set(into.id, list);
+      emitLibrary();
+      return fandomRows();
+    },
+    async unmergeFandom(name) {
+      for (const [id, list] of mergedInto) {
+        const m = list.find((x) => x.fandom.name === name);
+        if (!m) continue;
+        fandoms.push(m.fandom);
+        for (const s of store.filter((x) => m.fics.includes(x.summary.id))) {
+          s.summary.fandoms = s.summary.fandoms.map((x) => (x.id === id ? m.fandom : x));
+          s.detail.fandoms = s.summary.fandoms;
+        }
+        mergedInto.set(id, list.filter((x) => x !== m));
+      }
+      emitLibrary();
+      return fandomRows();
+    },
     async importPaths(paths) {
       const job = nextJob++;
       const total = paths.length;
@@ -784,6 +849,7 @@ export function createMockBackend(): Backend {
           outcome = { kind, file: name, title: fic.summary.title, site: 'ffnet' };
         } else if (kind === 'pdf_no_link') {
           outcome = { kind, file: name, token: `token-pdf-${job}-${done}`, title: name.replace(/\.pdf$/i, '') };
+          current.noLinkPdf(outcome.token, outcome.title);
         } else if (kind === 'failed') {
           outcome = { kind: 'failed', name, reason: 'This file could not be read. It may be damaged or not an EPUB.' };
         } else {
@@ -906,25 +972,7 @@ export function createMockBackend(): Backend {
     async onLinksShared() {
       return () => {};
     },
-    ...createMockCurrent({
-      ficsForChecks: () =>
-        store.map((st) => ({
-          id: st.summary.id,
-          title: st.summary.title,
-          site: st.summary.site,
-          ongoing: st.summary.fic_status === 'ongoing',
-          url: st.summary.site === 'ao3' ? `https://archiveofourown.org/works/${st.summary.id}` : `https://www.fanfiction.net/s/${st.summary.id}/${st.summary.chapters}/`,
-        })),
-      addChapters: (id, n) => {
-        const st = store.find((x) => x.summary.id === id);
-        if (!st) return;
-        st.summary.chapters += n;
-        st.summary.new_chapters += n;
-        st.detail.chapters = st.summary.chapters;
-      },
-      pdfToFic: () => 0,
-      changed: () => emitLibrary(),
-    }),
+    ...current,
     ...reader,
     readerChapter: async (id, chapter) => editedText(id, await reader.readerChapter(id, chapter)),
     ...createMockSync({

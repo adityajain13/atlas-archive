@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { FandomRow } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Dialog } from '../components/Dialog';
+import { MergedSheet, MergeSheet } from '../components/MergeFandoms';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { btnPrimary, btnSecondary, fieldCls } from '../components/ui';
 import { errorText } from '../lib/errors';
+import { groupKey, similarFandoms, type FandomGroup } from '../lib/fandomGroups';
 import { FANDOM_PRESETS } from '../lib/palette';
 import { plural } from '../lib/format';
 import { useLibrary } from '../state/LibraryContext';
@@ -193,7 +195,7 @@ function RenameSheet({
       <ConfirmDialog
         open={mergeInto !== null && fandom !== null}
         title={`Merge into ${mergeInto?.name ?? ''}?`}
-        message={`${fandom?.name ?? 'This fandom'} already exists as ${mergeInto?.name ?? ''}. Renaming it merges the two, and ${plural(fandom?.fics ?? 0, 'fic', 'fics')} will use ${mergeInto?.name ?? ''}.`}
+        message={`${mergeInto?.name ?? ''} is already there. ${plural(fandom?.fics ?? 0, 'fic', 'fics')} will show under it. You can take ${fandom?.name ?? 'it'} out again later.`}
         confirmLabel="Merge"
         busy={saving}
         onConfirm={() => void doRename()}
@@ -203,12 +205,37 @@ function RenameSheet({
   );
 }
 
+// The groups the person said are not one fandom, kept on this device.
+const NOT_ONE = 'fandoms-not-one';
+function readNotOne(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(NOT_ONE) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function Fandoms() {
   const { fics, reload } = useLibrary();
   const [rows, setRows] = useState<FandomRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [colourFor, setColourFor] = useState<FandomRow | null>(null);
   const [renameFor, setRenameFor] = useState<FandomRow | null>(null);
+  const [mergeFrom, setMergeFrom] = useState<FandomGroup | null>(null);
+  const [mergedFor, setMergedFor] = useState<number | null>(null);
+  const [notOne, setNotOne] = useState<string[]>(readNotOne);
+  const offers = useMemo(() => similarFandoms(rows ?? []).filter((g) => !notOne.includes(groupKey(g))), [rows, notOne]);
+
+  const refuse = (g: FandomGroup) => {
+    const next = [...notOne, groupKey(g)];
+    setNotOne(next);
+    try {
+      localStorage.setItem(NOT_ONE, JSON.stringify(next));
+    } catch {
+      // It is asked again next time.
+    }
+  };
 
   const load = async () => {
     try {
@@ -227,6 +254,7 @@ export function Fandoms() {
   const afterChange = async () => {
     setColourFor(null);
     setRenameFor(null);
+    setMergeFrom(null);
     await load();
     await reload();
   };
@@ -247,11 +275,43 @@ export function Fandoms() {
 
   return (
     <div>
-      <header>
-        <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Fandoms</h1>
-        <p className="mt-2 text-sm text-muted lg:text-base">{plural(rows.length, 'fandom', 'fandoms')}. Each one's colour is used for its covers.</p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Fandoms</h1>
+          <p className="mt-2 text-sm text-muted lg:text-base">{plural(rows.length, 'fandom', 'fandoms')}. Each one's colour is used for its covers.</p>
+        </div>
+        {rows.length > 1 && (
+          <button type="button" onClick={() => setMergeFrom({ name: '', rows: [] })} className={btnSecondary}>
+            Merge fandoms
+          </button>
+        )}
       </header>
       {error && <Notice className="mt-4">{error}</Notice>}
+      {offers.length > 0 && (
+        <section aria-labelledby="look-alike" className="mt-6">
+          <h2 id="look-alike" className="text-base font-medium">
+            These look like one fandom
+          </h2>
+          <ul className="mt-3 flex flex-col gap-3">
+            {offers.map((g) => (
+              <li key={groupKey(g)} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                <div className="min-w-0 flex-1 basis-60">
+                  <p className="text-base font-medium">{g.name}</p>
+                  <p className="break-words text-sm text-muted lg:text-base">{g.rows.map((r) => r.name).join(', ')}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setMergeFrom(g)} className={btnSecondary}>
+                    Merge
+                  </button>
+                  <button type="button" onClick={() => refuse(g)} className={btnSecondary}>
+                    Not one
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {rows.length === 0 ? (
         <p className="mt-8 text-base text-muted">No fandoms yet. They appear when a fic with a fandom is added.</p>
       ) : (
@@ -259,9 +319,19 @@ export function Fandoms() {
           {rows.map((f) => (
             <li key={f.id} className="flex flex-wrap items-center gap-4 px-5 py-3">
               <span style={{ backgroundColor: f.colour }} aria-hidden="true" className="h-11 w-11 shrink-0 rounded-lg border border-fieldEdge" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-medium">{f.name}</p>
-                <p className="text-sm text-muted lg:text-base">{plural(f.fics, 'fic', 'fics')}</p>
+              <div className="min-w-0 flex-1 basis-3/5 sm:basis-0">
+                <p className="break-words text-base font-medium">{f.name}</p>
+                <p className="text-sm text-muted lg:text-base">
+                  {plural(f.fics, 'fic', 'fics')}
+                  {f.merged.length > 0 && (
+                    <>
+                      {' · '}
+                      <button type="button" onClick={() => setMergedFor(f.id)} className="text-mossLight hover:underline">
+                        {plural(f.merged.length, 'fandom')} merged in
+                      </button>
+                    </>
+                  )}
+                </p>
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => setColourFor(f)} className={btnSecondary}>
@@ -276,6 +346,8 @@ export function Fandoms() {
         </ul>
       )}
       <ColourSheet fandom={colourFor} onClose={() => setColourFor(null)} onSaved={afterChange} />
+      <MergeSheet start={mergeFrom} all={rows} onClose={() => setMergeFrom(null)} onSaved={afterChange} />
+      <MergedSheet fandom={rows.find((f) => f.id === mergedFor && f.merged.length > 0) ?? null} onClose={() => setMergedFor(null)} onChanged={afterChange} />
       <RenameSheet fandom={renameFor} all={rows} onClose={() => setRenameFor(null)} onSaved={afterChange} />
     </div>
   );

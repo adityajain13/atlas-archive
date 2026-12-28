@@ -123,7 +123,10 @@ fn ao3_multi_chapter_work_goes_through_the_library() {
     assert_eq!(d.fic.author, "Ada Quill, Ben Kerr");
     let fandoms: Vec<&str> = d.fic.fandoms.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(fandoms, vec!["Lamp Song", "Blue Quay"]);
-    assert_eq!(d.fic.pairing.as_deref(), Some("Mara Vale / Oren Tice"));
+    assert_eq!(
+        d.fic.pairing.as_deref(),
+        Some("Mara Vale / Oren Tice, Mara Vale / Ines")
+    );
     assert_eq!(d.fic.fic_status, archive_library::FicStatus::Ongoing);
     assert_eq!(d.fic.chapters, 2);
     assert_eq!(
@@ -183,9 +186,8 @@ fn ao3_single_chapter_anonymous_work_with_no_fandom() {
     let (lib, id) = import(&scratch, &bytes);
     let d = detail(&lib, id);
     assert_eq!(d.fic.author, "Anonymous");
-    // The library names a book with no fandom "No fandom yet".
     let fandoms: Vec<&str> = d.fic.fandoms.iter().map(|f| f.name.as_str()).collect();
-    assert_eq!(fandoms, vec!["No fandom yet"]);
+    assert!(fandoms.is_empty());
     assert_eq!(d.fic.chapters, 1);
     assert_eq!(d.fic.fic_status, archive_library::FicStatus::Finished);
     assert!(!clean_copy_text(&lib, id).contains("An invented note for the single chapter"));

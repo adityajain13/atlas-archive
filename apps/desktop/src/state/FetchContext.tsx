@@ -45,6 +45,17 @@ interface FetchState {
   retryWanted: () => void;
   // Takes a row out of the list when it is not being fetched now (the wanted list's Remove).
   forget: (key: string) => void;
+  // Makes fics from these PDFs of the wanted list, one after another. It goes on when the sheet closes.
+  usePdfs: (keys: string[]) => void;
+  pdfUse: PdfUse;
+}
+
+// How the PDFs being made into fics are doing: the keys still to do, the number made this session, and what went
+// wrong, by key.
+export interface PdfUse {
+  left: string[];
+  made: number;
+  problems: Record<string, string>;
 }
 
 interface CheckJob {
@@ -85,6 +96,8 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const checksMet = useRef<Partial<Record<'ao3' | 'ffnet', number>>>({});
   const [more, setMore] = useState(false);
   const [pdfsUsed, setPdfsUsed] = useState(0);
+  const pdfLeft = useRef<string[]>([]);
+  const [pdfUse, setPdfUse] = useState<PdfUse>({ left: [], made: 0, problems: {} });
   const pace = fetchPace();
 
   const write = useCallback((next: FetchRow[]) => {
@@ -490,6 +503,36 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     [write],
   );
 
+  const usePdfs = useCallback((keys: string[]) => {
+    const idle = pdfLeft.current.length === 0;
+    const fresh = keys.filter((k) => !pdfLeft.current.includes(k));
+    if (fresh.length === 0) return;
+    pdfLeft.current = [...pdfLeft.current, ...fresh];
+    setPdfUse((u) => ({
+      ...u,
+      left: pdfLeft.current,
+      problems: Object.fromEntries(Object.entries(u.problems).filter(([k]) => !fresh.includes(k))),
+    }));
+    if (!idle) return;
+    void (async () => {
+      for (let key = pdfLeft.current[0]; key !== undefined; key = pdfLeft.current[0]) {
+        const at = key;
+        let problem: string | null = null;
+        try {
+          await api.wantedUsePdf(at);
+        } catch (e) {
+          problem = errorText(e, 'The PDF could not be used. Try again.');
+        }
+        pdfLeft.current = pdfLeft.current.filter((k) => k !== at);
+        setPdfUse((u) => ({
+          left: pdfLeft.current,
+          made: problem === null ? u.made + 1 : u.made,
+          problems: problem === null ? u.problems : { ...u.problems, [at]: problem },
+        }));
+      }
+    })();
+  }, []);
+
   // Times for the checks: 20 seconds after start, when the Rust half ticks (every 10 minutes and after a sync), when
   // a sync changes, and every 10 minutes while the window is in view.
   useEffect(() => {
@@ -594,8 +637,10 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       refreshWanted,
       retryWanted,
       forget,
+      usePdfs,
+      pdfUse,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

@@ -41,7 +41,10 @@ fn ao3_book_imports_with_metadata_notes_and_cover() {
     assert_eq!(fic.fic.author, "Ada Quill, Ben Kerr");
     assert_eq!(fic.fic.site, Site::Ao3);
     assert_eq!(fic.fic.fic_status, FicStatus::Finished);
-    assert_eq!(fic.fic.pairing.as_deref(), Some("Ada Quill / Ben Kerr"));
+    assert_eq!(
+        fic.fic.pairing.as_deref(),
+        Some("Ada Quill / Ben Kerr, Cara M / Dev P")
+    );
     assert_eq!(
         fic.source_url.as_deref(),
         Some("https://archiveofourown.org/works/4242")
@@ -106,7 +109,11 @@ fn plain_book_imports_with_no_fandom_and_zero_cuts() {
     }
     let all = lib.list_fics().unwrap();
     assert_eq!(all.len(), 1);
-    assert_eq!(all[0].fandoms[0].name, "No fandom yet");
+    assert!(all[0].fandoms.is_empty());
+    assert!(
+        lib.list_fandoms().unwrap().is_empty(),
+        "no fandom is not a fandom"
+    );
     assert_eq!(all[0].fic_status, FicStatus::Unknown);
     assert_eq!(all[0].site, Site::Other);
 }
@@ -502,6 +509,107 @@ fn fandom_rename_merges_and_colour_redraws() {
 }
 
 #[test]
+fn merged_fandoms_show_as_one_and_can_be_taken_apart() {
+    let dir = TempDir::new("merge");
+    let lib = open(&dir);
+    let a = write(
+        dir.path(),
+        "a.epub",
+        &ao3_book(101, "Invented One", "Ada Quill", "2/2"),
+    );
+    let b = write(
+        dir.path(),
+        "b.epub",
+        &ffnet_book(102, "Invented Two", "Mira Pell"),
+    );
+    let ida = fic_id(&import_one(&lib, &a));
+    let names = |lib: &Library, id: i64| -> Vec<String> {
+        let fic = lib.get_fic(id).unwrap().fic;
+        fic.fandoms.into_iter().map(|f| f.name).collect()
+    };
+    let before = names(&lib, ida);
+    let cover = lib.get_fic(ida).unwrap().fic.cover;
+    let glass = lib
+        .list_fandoms()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.name == "Glass Harbour")
+        .unwrap();
+
+    let rows = lib.merge_fandoms(&[glass.id], "Harbour Stories").unwrap();
+    let one = rows
+        .iter()
+        .find(|f| f.name == "Harbour Stories")
+        .unwrap()
+        .clone();
+    assert_eq!(one.merged, vec!["Glass Harbour"]);
+    assert_eq!(one.fics, 1);
+    assert!(!rows.iter().any(|f| f.name == "Glass Harbour"));
+    assert!(names(&lib, ida).contains(&"Harbour Stories".to_string()));
+    assert_ne!(
+        lib.get_fic(ida).unwrap().fic.cover,
+        cover,
+        "the cover is drawn again"
+    );
+
+    // Saving the sheet with the fandoms it showed keeps the names under the merge.
+    let shown = names(&lib, ida);
+    lib.update_fic(
+        ida,
+        FicPatch {
+            fandoms: Some(shown.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(names(&lib, ida), shown);
+
+    // Merging the merged one again keeps every name, and a later book follows by itself.
+    let idb = fic_id(&import_one(&lib, &b));
+    let ids: Vec<i64> = lib.list_fandoms().unwrap().iter().map(|f| f.id).collect();
+    let rows = lib.merge_fandoms(&ids, "Everything").unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].fics, 2);
+    assert!(rows[0].merged.iter().any(|n| n == "Glass Harbour"));
+    assert_eq!(names(&lib, idb), vec!["Everything"]);
+
+    for name in rows[0].merged.clone() {
+        lib.unmerge_fandom(&name).unwrap();
+    }
+    assert_eq!(names(&lib, ida), before);
+    assert_eq!(lib.get_fic(ida).unwrap().fic.cover, cover);
+    assert!(lib.unmerge_fandom("Glass Harbour").is_err());
+}
+
+#[test]
+fn a_book_that_arrives_after_a_merge_follows_it() {
+    let dir = TempDir::new("merge-later");
+    let lib = open(&dir);
+    let a = write(
+        dir.path(),
+        "a.epub",
+        &ao3_book(101, "Invented One", "Ada Quill", "2/2"),
+    );
+    import_one(&lib, &a);
+    let glass = lib
+        .list_fandoms()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.name == "Glass Harbour")
+        .unwrap();
+    lib.merge_fandoms(&[glass.id], "Harbour Stories").unwrap();
+    let c = write(
+        dir.path(),
+        "c.epub",
+        &ao3_book(103, "Invented Three", "Ada Quill", "2/2"),
+    );
+    let id = fic_id(&import_one(&lib, &c));
+    let fic = lib.get_fic(id).unwrap().fic;
+    assert!(fic.fandoms.iter().any(|f| f.name == "Harbour Stories"));
+    assert!(!fic.fandoms.iter().any(|f| f.name == "Glass Harbour"));
+}
+
+#[test]
 fn update_fic_rules_and_patch_semantics() {
     let dir = TempDir::new("update");
     let lib = open(&dir);
@@ -520,15 +628,16 @@ fn update_fic_rules_and_patch_semantics() {
             }
         )
         .is_err());
-    assert!(lib
+    let none = lib
         .update_fic(
             id,
             FicPatch {
                 fandoms: Some(vec![]),
                 ..Default::default()
-            }
+            },
         )
-        .is_err());
+        .unwrap();
+    assert!(none.fic.fandoms.is_empty(), "a book can have no fandom");
     let d = lib
         .update_fic(
             id,

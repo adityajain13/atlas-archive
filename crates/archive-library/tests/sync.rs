@@ -97,14 +97,31 @@ fn random_op(rng: &mut Rng, lib: &Library, dir: &TempDir, tpl: &[Vec<u8>]) {
         }
         4 => {
             let fandoms = lib.list_fandoms().unwrap();
-            if let Some(f) = fandoms.get(rng.pick(fandoms.len())) {
+            if let Some(f) = fandoms.get(rng.pick(fandoms.len().max(1))) {
                 let _ = lib.set_fandom_colour(f.id, COLOURS[rng.pick(3)]);
             }
         }
         5 => {
             let fandoms = lib.list_fandoms().unwrap();
-            if let Some(f) = fandoms.get(rng.pick(fandoms.len())) {
+            if let Some(f) = fandoms.get(rng.pick(fandoms.len().max(1))) {
                 let _ = lib.rename_fandom(f.id, FANDOMS[rng.pick(3)]);
+            }
+            if rng.pick(3) == 0 {
+                let ids: Vec<i64> = lib
+                    .list_fandoms()
+                    .unwrap()
+                    .iter()
+                    .map(|f| f.id)
+                    .take(2)
+                    .collect();
+                let _ = lib.merge_fandoms(&ids, FANDOMS[rng.pick(3)]);
+            } else if let Some(name) = lib
+                .list_fandoms()
+                .unwrap()
+                .iter()
+                .find_map(|f| f.merged.first().cloned())
+            {
+                lib.unmerge_fandom(&name).unwrap();
             }
         }
         6 | 7 => {

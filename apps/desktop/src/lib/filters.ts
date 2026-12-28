@@ -1,3 +1,4 @@
+import { splitPairings } from './pairings';
 import type { FicSummary, ReadingStatus, Site } from '../api/types';
 import { fold } from './fold';
 import { sortFics, type SortDir, type SortKey } from './sortFics';
@@ -112,7 +113,7 @@ export function applyFilters(list: FicSummary[], f: Filters): FicSummary[] {
     if (!matchesSearch(fic, f.q)) return false;
     if (f.fandom && !fic.fandoms.some((x) => String(x.id) === f.fandom)) return false;
     if (f.pairing) {
-      if (f.pairing === 'none' ? fic.pairing !== null : fic.pairing !== f.pairing) return false;
+      if (f.pairing === 'none' ? fic.pairing !== null : !splitPairings(fic.pairing).includes(f.pairing)) return false;
     }
     if (f.reading && fic.reading_status !== f.reading) return false;
     if (f.length && lengthBucket(fic.words) !== f.length) return false;

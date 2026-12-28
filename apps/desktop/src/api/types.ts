@@ -12,7 +12,7 @@ export interface FicSummary {
   title: string;
   author: string;
   fandoms: FandomRef[];
-  pairing: string | null;
+  pairing: string | null; // several have ", " between them, see lib/pairings.ts
   words: number;
   chapters: number;
   reading_status: ReadingStatus;
@@ -83,6 +83,7 @@ export interface FicPatch {
 }
 export interface FandomRow extends FandomRef {
   fics: number;
+  merged: string[]; // the names shown under this one
 }
 export type ImportOutcome =
   | { kind: 'added'; fic_id: number; title: string; cut: number; review: number }

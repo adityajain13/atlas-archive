@@ -156,7 +156,7 @@ describe('phone pacing', () => {
     await flush();
     expect(api.syncNow).toHaveBeenCalled();
     // The Library link does not call "not found" an error.
-    expect(screen.getByRole('link').textContent).toMatch(/^Not synced with Desk PC yet$/);
+    expect(screen.getByRole('link').textContent).toMatch(/^Not synced with your PC yet$/);
   });
 });
 
@@ -175,7 +175,7 @@ describe('the Library link', () => {
         ],
       }),
     );
-    expect((await screen.findByRole('link')).textContent).toBe('2 removed on Desk PC. Keep them here?');
+    expect((await screen.findByRole('link')).textContent).toBe('2 removed on your PC. Keep them here?');
   });
 
   it('says "Syncing" while a run is going', async () => {
@@ -194,7 +194,7 @@ describe('the Library link', () => {
         peers: [{ id: 'pc-1', name: 'Desk PC', last_sync: new Date(Date.now() - 2 * 60_000).toISOString(), last_result: null, reachable: true }],
       }),
     );
-    expect((await screen.findByRole('link')).textContent).toBe('Synced with Desk PC 2 minutes ago');
+    expect((await screen.findByRole('link')).textContent).toBe('Synced with your PC 2 minutes ago');
   });
 
   it('invites a PC to connect a phone when nothing is paired', async () => {

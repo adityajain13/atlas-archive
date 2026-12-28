@@ -226,6 +226,8 @@ pub struct FandomRow {
     pub name: String,
     pub colour: String,
     pub fics: i64,
+    /// The names merged into this fandom.
+    pub merged: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

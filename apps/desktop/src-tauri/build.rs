@@ -15,6 +15,8 @@ fn main() {
             "list_fandoms",
             "set_fandom_colour",
             "rename_fandom",
+            "merge_fandoms",
+            "unmerge_fandom",
             "import_paths",
             "cancel_import",
             "use_newer_copy",

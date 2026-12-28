@@ -49,7 +49,8 @@ describe('All fics: filters in the URL, sorting, search, selection', () => {
     const user = userEvent.setup();
     renderAt('/all');
     await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Site' }), 'ffnet');
+    await user.click(screen.getByRole('combobox', { name: 'Site' }));
+    await user.click(screen.getByRole('option', { name: 'FF.net' }));
     expect(screen.getByTestId('address').textContent).toBe('?site=ffnet');
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByTestId('address').textContent).toBe('');
@@ -125,8 +126,10 @@ describe('All fics: one reading column, the story filter, the new-chapter filter
     renderAt('/all');
     await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
     const story = screen.getByRole('combobox', { name: 'Story' });
-    expect(within(story).getAllByRole('option').map((o) => o.textContent)).toEqual(['Any story', 'Ongoing', 'Finished', 'Abandoned']);
-    await user.selectOptions(story, 'ongoing');
+    await user.click(story);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Any story', 'Ongoing', 'Finished', 'Abandoned']);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByTestId('address').textContent).toBe('?story=ongoing');
   });
 

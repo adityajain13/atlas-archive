@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-unmerge-fandom"
+description = "Enables the unmerge_fandom command without any pre-configured scope."
+commands.allow = ["unmerge_fandom"]
+
+[[permission]]
+identifier = "deny-unmerge-fandom"
+description = "Denies the unmerge_fandom command without any pre-configured scope."
+commands.deny = ["unmerge_fandom"]

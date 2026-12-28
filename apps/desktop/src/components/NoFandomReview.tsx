@@ -1,0 +1,112 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
+import { errorText } from '../lib/errors';
+import { plural } from '../lib/format';
+import { useLibrary } from '../state/LibraryContext';
+import { Notice } from './Notice';
+import { PillInput, withTyped } from './PillInput';
+import { btnLinkText, btnPrimary } from './ui';
+
+const PAGE = 100;
+
+// The fics with no fandom: tick some, choose the fandom, and they are done together.
+export function NoFandomReview({ ficId }: { ficId: number | undefined }) {
+  const { fics, reload } = useLibrary();
+  const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [values, setValues] = useState<string[]>([]);
+  const [text, setText] = useState('');
+  const [left, setLeft] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
+
+  const rows = useMemo(() => (fics ?? []).filter((f) => !f.removed && f.fandoms.length === 0 && (ficId === undefined || f.id === ficId)), [fics, ficId]);
+  const known = useMemo(() => [...new Set((fics ?? []).flatMap((f) => f.fandoms.map((x) => x.name)))].sort((a, b) => a.localeCompare(b)), [fics]);
+  // One fic alone needs no tick.
+  const chosen = rows.length === 1 ? rows : rows.filter((f) => picked.has(f.id));
+  const fandoms = withTyped(values, text);
+
+  const save = async () => {
+    setError(null);
+    try {
+      for (const [i, f] of chosen.entries()) {
+        setLeft(chosen.length - i);
+        await api.updateFic(f.id, { fandoms });
+      }
+      setPicked(new Set());
+      setValues([]);
+      setText('');
+    } catch (e) {
+      setError(errorText(e, 'The fandom could not be saved. Try again.'));
+    } finally {
+      setLeft(0);
+      await reload();
+    }
+  };
+
+  if (rows.length === 0) return <p className="mt-8 text-base text-muted">Every fic has a fandom.</p>;
+
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {error && <Notice>{error}</Notice>}
+      <p className="text-base text-muted">
+        {plural(rows.length, 'fic has', 'fics have')} no fandom. {rows.length > 1 ? 'Tick the ones that go together and choose their fandom.' : 'Choose one for it.'}
+      </p>
+      <form
+        className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (chosen.length > 0 && fandoms.length > 0 && left === 0) void save();
+        }}
+      >
+        <PillInput id="no-fandom" label="Fandom" one="fandom" values={values} onChange={setValues} text={text} onText={setText} known={known} />
+        <div>
+          <button type="submit" disabled={chosen.length === 0 || fandoms.length === 0 || left > 0} className={btnPrimary}>
+            {left > 0 ? `Saving, ${left} to go` : chosen.length === 0 ? 'Save' : `Save for ${plural(chosen.length, 'fic')}`}
+          </button>
+        </div>
+      </form>
+      <div>
+        {rows.length > 1 && (
+          <button type="button" onClick={() => setPicked(picked.size >= rows.length ? new Set() : new Set(rows.map((f) => f.id)))} className={btnLinkText}>
+            {picked.size >= rows.length ? 'Tick none' : 'Tick all'}
+          </button>
+        )}
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+          {rows.slice(0, shown).map((f) => (
+            <li key={f.id} className="flex items-center gap-2 pr-5">
+              <label className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-4 py-3 pl-5">
+                {rows.length > 1 && (
+                  <input
+                    type="checkbox"
+                    className="atlas-check shrink-0"
+                    checked={picked.has(f.id)}
+                    onChange={() =>
+                      setPicked((old) => {
+                        const next = new Set(old);
+                        if (!next.delete(f.id)) next.add(f.id);
+                        return next;
+                      })
+                    }
+                  />
+                )}
+                <span className="min-w-0">
+                  <span className="block break-words font-medium">{f.title}</span>
+                  <span className="block break-words text-sm text-muted lg:text-base">{f.author}</span>
+                </span>
+              </label>
+              <Link to={`/fic/${f.id}`} aria-label={`Open ${f.title}`} className={`${btnLinkText} shrink-0`}>
+                Open
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {rows.length > shown && (
+          <button type="button" onClick={() => setShown((n) => n + PAGE)} className={`${btnLinkText} mt-2`}>
+            Show more
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

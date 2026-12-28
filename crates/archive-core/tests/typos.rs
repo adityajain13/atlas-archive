@@ -204,6 +204,87 @@ fn spacing_skips_urls_and_unknown_words() {
     assert!(ran.fixes.iter().all(|f| f.kind != FixKind::Spacing));
 }
 
+// ---------------------------------------------------------------- codes shown as text
+
+/// Runs one paragraph and returns its text after the fixes, still as markup.
+fn fixed_paragraph(inner: &str) -> (String, Vec<Fix>) {
+    let ran = go(&one(&format!("<p>{inner}</p>")));
+    let body = body_of(&ran.epub);
+    let s = body.rfind("<p>").expect("a paragraph") + 3;
+    let e = body[s..].find("</p>").expect("its end") + s;
+    (body[s..e].to_string(), ran.fixes)
+}
+
+#[test]
+fn a_code_shown_as_text_becomes_its_character() {
+    for (from, to) in [
+        (
+            "The lamp went out. &amp;quot;Is it late?\"",
+            "The lamp went out. \"Is it late?\"",
+        ),
+        (
+            "The lamp went out. &amp; quot;Is it late?\"",
+            "The lamp went out. \"Is it late?\"",
+        ),
+        (
+            "The lamp went out. &amp;amp;quot;Is it late?\"",
+            "The lamp went out. \"Is it late?\"",
+        ),
+        (
+            "It wasn&amp;#39;t late, and it wasn&amp;#x27;t dark.",
+            "It wasn't late, and it wasn't dark.",
+        ),
+        (
+            "Bread &amp;amp; butter for the boats.",
+            "Bread &amp; butter for the boats.",
+        ),
+        (
+            "The sign said &amp;lt;closed&amp;gt; again.",
+            "The sign said &lt;closed&gt; again.",
+        ),
+        (
+            "They sat in the caf&amp;eacute; again.",
+            "They sat in the café again.",
+        ),
+        ("The lamp&amp;nbsp;went out.", "The lamp went out."),
+    ] {
+        let (text, fixes) = fixed_paragraph(from);
+        assert_eq!(text, to, "from {from}");
+        assert!(fixes.iter().all(|f| f.sure && f.state == FixState::Fixed));
+    }
+}
+
+#[test]
+fn a_code_in_any_language_or_a_short_line_is_fixed() {
+    assert_eq!(
+        fixed_paragraph("&amp;quot;Zorblax!&amp;quot;").0,
+        "\"Zorblax!\""
+    );
+}
+
+#[test]
+fn a_fixed_code_can_be_undone() {
+    let bytes = one("<p>The lamp went out. &amp;quot;Is it late?\"</p>");
+    let key = go(&bytes).fixes[0].key.clone();
+    let ran = run(&bytes, &answers(&[(&key, Decision::Keep)]), &[], None).expect("runs");
+    assert_eq!(body_of(&ran.epub), body_of(&bytes));
+}
+
+#[test]
+fn a_plain_ampersand_or_an_unknown_code_is_left_alone() {
+    for text in [
+        "Bread &amp; butter; the boats came in.",
+        "Bread &amp; the;boats came in.",
+        "The sign said &amp;lamp;boats again.",
+        "Boats &amp; lamps &amp; bread.",
+        "Boats &amp;",
+        "Boats &amp; ",
+    ] {
+        let (_, fixes) = fixed_paragraph(text);
+        assert!(fixes.is_empty(), "{text}: {fixes:?}");
+    }
+}
+
 // ---------------------------------------------------------------- guards
 
 #[test]

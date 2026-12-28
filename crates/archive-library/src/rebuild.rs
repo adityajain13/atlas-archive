@@ -39,7 +39,7 @@ pub(crate) fn snapshot(conn: &rusqlite::Connection, id: i64) -> Result<Snapshot>
     let options = store::report(conn, id)?
         .map(|s| s.report.options)
         .unwrap_or_default();
-    let fandom_names = store::fandoms_of(conn, id)?
+    let fandom_names = store::stored_fandoms_of(conn, id)?
         .into_iter()
         .map(|f| f.name)
         .collect();
@@ -141,7 +141,7 @@ impl Library {
         let fandom_names: Vec<String> = if edits.contains("fandoms") {
             snap.fandom_names.clone()
         } else if prepared.fandom_names.is_empty() {
-            vec!["No fandom yet".to_string()]
+            vec![store::NO_FANDOM.to_string()]
         } else {
             prepared.fandom_names.clone()
         };
@@ -162,8 +162,23 @@ impl Library {
                 });
             }
         }
+        // The cover and the exported copy show merged fandoms under their one name.
+        let mut shown: Vec<(String, String)> = Vec::new();
+        {
+            let conn = self.conn();
+            for (name, colour_hex) in &fandoms {
+                let one = store::shown_name(&conn, name)?;
+                let pair = match store::fandom_by_name(&conn, &one)? {
+                    Some(found) if !one.eq_ignore_ascii_case(name) => found,
+                    _ => (name.clone(), colour_hex.clone()),
+                };
+                if !shown.iter().any(|(n, _)| n.eq_ignore_ascii_case(&pair.0)) {
+                    shown.push(pair);
+                }
+            }
+        }
         let input = CoverInput {
-            fandoms: fandoms.clone(),
+            fandoms: shown.clone(),
             title: title.clone(),
             author: author.clone(),
             words: prepared.words,
@@ -198,7 +213,7 @@ impl Library {
         let export_meta = ExportMeta {
             title: title.clone(),
             author: author.clone(),
-            fandoms: fandoms.iter().map(|(n, _)| n.clone()).collect(),
+            fandoms: shown.iter().map(|(n, _)| n.clone()).collect(),
             source_url: prepared.identity.source_url.clone(),
         };
         let clean_out = build::export(&typo.epub, &export_meta, &big_bytes)?;

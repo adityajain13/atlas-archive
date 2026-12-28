@@ -55,6 +55,8 @@ export const api: Backend & {
   listFandoms: async () => (await load()).listFandoms(),
   setFandomColour: async (id, colour) => (await load()).setFandomColour(id, colour),
   renameFandom: async (id, name) => (await load()).renameFandom(id, name),
+  mergeFandoms: async (ids, name) => (await load()).mergeFandoms(ids, name),
+  unmergeFandom: async (name) => (await load()).unmergeFandom(name),
   importPaths: async (paths) => (await load()).importPaths(paths),
   cancelImport: async (job) => (await load()).cancelImport(job),
   useNewerCopy: async (token) => (await load()).useNewerCopy(token),

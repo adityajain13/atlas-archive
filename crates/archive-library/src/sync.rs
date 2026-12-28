@@ -143,6 +143,17 @@ pub struct LibraryState {
     pub device_name: String,
     pub fics: Vec<FicState>,
     pub fandoms: Vec<FandomState>,
+    /// Fandoms shown as one. Older versions do not send them.
+    #[serde(default)]
+    pub merges: Vec<MergeState>,
+}
+
+/// One fandom merged into another, or taken out again when `into` is empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeState {
+    pub name: String,
+    pub into: String,
+    pub at: i64,
 }
 
 /// What `apply` would do, counted before anything changes.
@@ -425,7 +436,7 @@ impl Library {
                 at: stamp::get(conn, id, field)?,
             })
         };
-        let names: Vec<String> = store::fandoms_of(conn, id)?
+        let names: Vec<String> = store::stored_fandoms_of(conn, id)?
             .into_iter()
             .map(|f| f.name)
             .collect();
@@ -546,7 +557,7 @@ impl Library {
         let fics = self.export_entries()?.into_iter().map(|(_, s)| s).collect();
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT DISTINCT f.name, f.colour, f.stamp FROM fandoms f JOIN fic_fandoms ff ON ff.fandom_id = f.id ORDER BY f.name COLLATE NOCASE",
+            "SELECT DISTINCT f.name, f.colour, f.stamp FROM fandoms f WHERE EXISTS(SELECT 1 FROM fic_fandoms ff WHERE ff.fandom_id = f.id) OR EXISTS(SELECT 1 FROM fandom_merges m WHERE m.into_name = f.name COLLATE NOCASE) ORDER BY f.name COLLATE NOCASE",
         )?;
         let fandoms = stmt
             .query_map([], |r| {
@@ -563,6 +574,14 @@ impl Library {
                 .unwrap_or_else(|| "This device".into()),
             fics,
             fandoms,
+            merges: store::merge_rows(&conn)?
+                .into_iter()
+                .map(|m| MergeState {
+                    name: m.name,
+                    into: m.into,
+                    at: m.at,
+                })
+                .collect(),
         })
     }
 
@@ -674,6 +693,9 @@ impl Library {
             progress(n + 1, total);
         }
         let mut report = ApplyReport::default();
+        if let Err(e) = self.take_merges(remote, &mut report) {
+            report.errors.push(e.to_string());
+        }
         for f in &remote.fandoms {
             if let Err(e) = self.merge_fandom(f, &mut report) {
                 report.errors.push(e.to_string());
@@ -694,6 +716,65 @@ impl Library {
         // The report travels to the other device, so it stays short.
         report.errors.truncate(20);
         Ok(report)
+    }
+
+    /// Takes the other side's newer fandom merges, and redraws the books that change name.
+    fn take_merges(&self, remote: &LibraryState, report: &mut ApplyReport) -> Result<()> {
+        if remote.merges.is_empty() {
+            return Ok(());
+        }
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let changed: Vec<i64> = {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let shown = |tx: &Connection| -> Result<Vec<(i64, Vec<String>)>> {
+                let mut out = Vec::new();
+                for row in store::all_fics(tx)? {
+                    let names = store::fandoms_of(tx, row.id)?;
+                    out.push((row.id, names.into_iter().map(|f| f.name).collect()));
+                }
+                Ok(out)
+            };
+            let before = shown(&tx)?;
+            let mine = store::merge_rows(&tx)?;
+            for m in &remote.merges {
+                let name = crate::source::tidy_title(&m.name);
+                let into = crate::source::tidy_title(&m.into);
+                if name.is_empty() || name.eq_ignore_ascii_case(&into) {
+                    continue;
+                }
+                let here = mine.iter().find(|x| x.name.eq_ignore_ascii_case(&name));
+                if here.is_some_and(|h| (h.at, &h.into) >= (m.at, &into)) {
+                    continue;
+                }
+                if !into.is_empty() {
+                    let info = remote
+                        .fandoms
+                        .iter()
+                        .find(|f| f.name.eq_ignore_ascii_case(&into));
+                    ensure_fandom(&tx, &into, info)?;
+                }
+                tx.execute(
+                    "INSERT OR REPLACE INTO fandom_merges (name, into_name, at) VALUES (?1, ?2, ?3)",
+                    params![name, into, m.at],
+                )?;
+            }
+            let after = shown(&tx)?;
+            tx.commit()?;
+            before
+                .into_iter()
+                .zip(after)
+                .filter(|(b, a)| b != a)
+                .map(|(b, _)| b.0)
+                .collect()
+        };
+        if !changed.is_empty() {
+            report.changed += 1;
+        }
+        for fic in changed {
+            self.rebuild_locked(fic, None)?;
+        }
+        Ok(())
     }
 
     /// Takes the other side's colour for a fandom when it is newer. Only existing fandoms
@@ -729,10 +810,7 @@ impl Library {
             )?;
             let colour_changed = colour_now != remote_colour;
             let fics: Vec<i64> = if colour_changed {
-                let mut stmt =
-                    tx.prepare("SELECT DISTINCT fic_id FROM fic_fandoms WHERE fandom_id = ?1")?;
-                let rows = stmt.query_map(params![id], |r| r.get(0))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
+                crate::edit::fics_shown_under(&tx, id)?
             } else {
                 Vec::new()
             };

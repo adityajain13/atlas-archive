@@ -775,8 +775,8 @@ function ReaderFor({ id }: { id: number }) {
       )}
       {other && (
         <div role="region" aria-label="Another device" className="reader-bar absolute inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 font-sans text-sm" style={{ background: theme.raised, color: theme.text, borderColor: theme.muted }}>
-          <span>
-            {other.name} is at Chapter {other.spot.chapter + 1}, {other.pct}%
+          <span className="min-w-0 max-w-full truncate">
+            Chapter {other.spot.chapter + 1}, {other.pct}% on {other.name}
           </span>
           <div className="flex gap-2">
             <button

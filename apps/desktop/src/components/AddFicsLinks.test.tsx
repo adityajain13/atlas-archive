@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 
 // The links path on the browser mock: the sheet, its rows, and the fake site's answers. The mock runs at a quick pace.
@@ -105,4 +105,49 @@ describe('Add fics: paste links, on the mock', () => {
     expect(await within(row).findByText('Not added. This fic came back with no story text. Try again later.', undefined, { timeout: 8000 })).toBeTruthy();
     expect(within(row).getByRole('button', { name: 'Try again' })).toBeTruthy();
   }, 15000);
+});
+
+describe('Add fics: PDFs with no link, on the mock', () => {
+  const openWithPdfs = async (user: ReturnType<typeof userEvent.setup>, titles: string[]) => {
+    window.location.hash = '#/library';
+    const dialog = await openSheet(user);
+    const { api } = await import('../api');
+    const real = await api.wantedList();
+    const list = titles.map((title, i) => ({ key: `pdf-t${i}`, url: null, site: null, title, from: 'pdf' as const, state: 'no_link' as const, reason: null, has_pdf: true }));
+    const listed = vi.spyOn(api, 'wantedList').mockImplementation(async () => [...real, ...list]);
+    const used = vi.spyOn(api, 'wantedUsePdf').mockImplementation(async (key) => {
+      const at = list.findIndex((w) => w.key === key);
+      if (list[at].title === 'Broken Scan') throw new Error('This PDF has no text to read. It may be a scan.');
+      list.splice(at, 1);
+      return 1;
+    });
+    // Closing the sheet and opening it again: the PDFs are still there.
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getAllByRole('button', { name: 'Add fics' })[0]);
+    return { sheet: await screen.findByRole('dialog', { name: 'Add fics' }), listed, used };
+  };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('they stay in the sheet, and a link to another site offers the PDF', async () => {
+    const user = userEvent.setup();
+    const { sheet, used } = await openWithPdfs(user, ['Invented Harbour']);
+    const row = await within(sheet).findByTestId('pdf-t0');
+    expect(within(sheet).queryByRole('button', { name: /Use all/ })).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Paste its link' }));
+    await user.type(within(row).getByRole('textbox'), 'https://writer.example.net/Harbour/index/');
+    await user.click(within(row).getByRole('button', { name: 'Save link' }));
+    expect(await within(row).findByText('The app only gets fics from AO3 and FF.net, not from writer.example.net. Use the PDF instead.')).toBeTruthy();
+    await user.click(within(row).getByRole('button', { name: 'Use the PDF' }));
+    await waitFor(() => expect(used).toHaveBeenCalledWith('pdf-t0'));
+  });
+
+  it('one button uses them all, and one that cannot be read says why and does not stop the rest', async () => {
+    const user = userEvent.setup();
+    const { sheet, used } = await openWithPdfs(user, ['Broken Scan', 'Invented Harbour', 'Invented Quay']);
+    await user.click(await within(sheet).findByRole('button', { name: 'Use all 3 PDFs' }));
+    expect(await within(sheet).findByText('2 fics added from your PDFs.')).toBeTruthy();
+    expect(used).toHaveBeenCalledTimes(3);
+    expect(within(sheet).getByText('This PDF has no text to read. It may be a scan.')).toBeTruthy();
+  });
 });

@@ -128,10 +128,16 @@ export function createMockCurrent(deps: CurrentDeps) {
       emitWanted();
       return { usedPdf: null };
     },
+    // A file with no link was added.
+    noLinkPdf(token: string, title: string) {
+      wanted = [...wanted, { key: `pdf-${token}`, url: null, site: null, title, from: 'pdf', state: 'no_link', reason: null, has_pdf: true }];
+      emitWanted();
+    },
     async wantedLink(key: string, url: string): Promise<Wanted> {
       const w = wanted.find((x) => x.key === key);
       if (!w) throw new Error('That fic is no longer waiting. Add the file again.');
       const m = /fanfiction\.net\/s\/(\d+)/.exec(url);
+      if (!m && !/archiveofourown\.org\/works\/\d+/.test(url)) throw new Error('That is not an AO3 or FF.net fic link.');
       const updated: Wanted = { ...w, url, site: m ? 'ffnet' : 'ao3', key: m ? `ffnet-${m[1]}` : w.key, state: 'waiting', reason: null };
       wanted = wanted.map((x) => (x.key === key ? updated : x));
       emitWanted();

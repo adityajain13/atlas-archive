@@ -148,7 +148,90 @@ pub fn all_fics(conn: &Connection) -> Result<Vec<FicRow>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// The name stored for a book that has no fandom. It is not a fandom: no list shows it.
+pub const NO_FANDOM: &str = "No fandom yet";
+
+/// A merge of fandom `name` into `into`. An empty `into` is a merge taken apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeRow {
+    pub name: String,
+    pub into: String,
+    pub at: i64,
+}
+
+pub fn merge_rows(conn: &Connection) -> Result<Vec<MergeRow>> {
+    let mut stmt =
+        conn.prepare("SELECT name, into_name, at FROM fandom_merges ORDER BY name COLLATE NOCASE")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(MergeRow {
+            name: r.get(0)?,
+            into: r.get(1)?,
+            at: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The name a fandom is shown under: itself, or the one it is merged into. Two devices can
+/// merge the same two fandoms opposite ways; then the first name by letters is taken, so
+/// that both show the same.
+pub fn shown_name(conn: &Connection, name: &str) -> Result<String> {
+    let mut stmt =
+        conn.prepare_cached("SELECT into_name FROM fandom_merges WHERE name = ?1 COLLATE NOCASE")?;
+    let mut trail = vec![name.to_string()];
+    loop {
+        let last = trail.last().cloned().unwrap_or_default();
+        let into: Option<String> = stmt.query_row(params![last], |r| r.get(0)).optional()?;
+        let Some(into) = into.filter(|i| !i.is_empty()) else {
+            return Ok(last);
+        };
+        if let Some(at) = trail.iter().position(|t| t.eq_ignore_ascii_case(&into)) {
+            let ring = trail[at..].iter().min_by_key(|t| t.to_lowercase());
+            return Ok(ring.cloned().unwrap_or(last));
+        }
+        trail.push(into);
+    }
+}
+
+/// A book's fandoms as they are shown: merged ones under one name, each once, and none for
+/// a book with no fandom.
 pub fn fandoms_of(conn: &Connection, fic_id: i64) -> Result<Vec<FandomRef>> {
+    let mut out: Vec<FandomRef> = Vec::new();
+    for raw in stored_fandoms_of(conn, fic_id)? {
+        if raw.name.eq_ignore_ascii_case(NO_FANDOM) {
+            continue;
+        }
+        let name = shown_name(conn, &raw.name)?;
+        let shown = if name.eq_ignore_ascii_case(&raw.name) {
+            raw
+        } else {
+            fandom_ref(conn, &name)?.unwrap_or(raw)
+        };
+        if !out.iter().any(|f| f.id == shown.id) {
+            out.push(shown);
+        }
+    }
+    Ok(out)
+}
+
+pub fn fandom_ref(conn: &Connection, name: &str) -> Result<Option<FandomRef>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, name, colour FROM fandoms WHERE name = ?1 COLLATE NOCASE",
+            params![name],
+            |r| {
+                Ok(FandomRef {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    colour: r.get(2)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// A book's fandoms under the names it came with, whatever is merged.
+pub fn stored_fandoms_of(conn: &Connection, fic_id: i64) -> Result<Vec<FandomRef>> {
     let mut stmt = conn.prepare(
         "SELECT f.id, f.name, f.colour FROM fic_fandoms ff JOIN fandoms f ON f.id = ff.fandom_id WHERE ff.fic_id = ?1 ORDER BY ff.position",
     )?;

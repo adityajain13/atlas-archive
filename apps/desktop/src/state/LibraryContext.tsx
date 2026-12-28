@@ -10,6 +10,8 @@ interface LibraryState {
   reviewCount: number;
   // Unsure typos not answered yet, all fics (the Typos tab's badge).
   typosCount: number;
+  // Fics with no fandom (the No fandom tab in Review).
+  noFandomCount: number;
 }
 
 const LibraryCtx = createContext<LibraryState | null>(null);
@@ -49,7 +51,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const typosCount = useMemo(() => (fics ?? []).reduce((sum, f) => sum + (f.removed ? 0 : f.typos_unsure), 0), [fics]);
 
-  const value = useMemo(() => ({ fics, error, reload, reviewCount, typosCount }), [fics, error, reload, reviewCount, typosCount]);
+  const noFandomCount = useMemo(() => (fics ?? []).filter((f) => !f.removed && f.fandoms.length === 0).length, [fics]);
+
+  const value = useMemo(() => ({ fics, error, reload, reviewCount, typosCount, noFandomCount }), [fics, error, reload, reviewCount, typosCount, noFandomCount]);
   return <LibraryCtx.Provider value={value}>{children}</LibraryCtx.Provider>;
 }
 

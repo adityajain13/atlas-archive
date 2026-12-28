@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Decision, FicDetail, FixItem, PassageItem, ReadingStatus } from '../api/types';
@@ -7,7 +7,10 @@ import { Cover } from '../components/Cover';
 import { Dialog } from '../components/Dialog';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
-import { btnDangerText, btnGuess, btnLinkText, btnPrimary, btnSecondary, chipCls, fieldCls, selectCls } from '../components/ui';
+import { Picker } from '../components/Picker';
+import { PillInput, withTyped } from '../components/PillInput';
+import { joinPairings, splitPairings, tidyPairing } from '../lib/pairings';
+import { btnDangerText, btnGuess, btnLinkText, btnPrimary, btnSecondary, chipCls, fieldCls } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { exportFileName } from '../lib/fileName';
 import { formatNumber, plural, sentences } from '../lib/format';
@@ -328,7 +331,7 @@ export function FicPage() {
           </div>
 
           <dl className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
-            <Fact label="Pairing" value={detail.pairing ?? 'No pairing'} />
+            <Fact label={splitPairings(detail.pairing).length > 1 ? 'Pairings' : 'Pairing'} value={detail.pairing ?? 'No pairing'} />
             <Fact label="Story" value={FIC_STATUS_LABEL[detail.fic_status]} />
             <Fact label="Source" value={sourceLabel} />
             <Fact label="Fandom" value={fandoms} />
@@ -530,7 +533,10 @@ function EditSheet({
   const [fandoms, setFandoms] = useState<string[]>(detail.fandoms.map((f) => f.name));
   const [fandomInput, setFandomInput] = useState('');
   const [known, setKnown] = useState<string[]>([]);
-  const [pairing, setPairing] = useState(detail.pairing ?? '');
+  const [pairings, setPairings] = useState<string[]>(splitPairings(detail.pairing));
+  const [pairingInput, setPairingInput] = useState('');
+  const { fics } = useLibrary();
+  const knownPairings = useMemo(() => [...new Set((fics ?? []).flatMap((f) => splitPairings(f.pairing)))].sort((a, b) => a.localeCompare(b)), [fics]);
   const [status, setStatus] = useState(detail.fic_status);
   const [summary, setSummary] = useState(detail.summary ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -543,7 +549,8 @@ function EditSheet({
     setAuthor(detail.author);
     setFandoms(detail.fandoms.map((f) => f.name));
     setFandomInput('');
-    setPairing(detail.pairing ?? '');
+    setPairings(splitPairings(detail.pairing));
+    setPairingInput('');
     setStatus(detail.fic_status);
     setSummary(detail.summary ?? '');
     setError(null);
@@ -552,17 +559,6 @@ function EditSheet({
       .then((rows) => setKnown(rows.map((r) => r.name)))
       .catch(() => setKnown([]));
   }, [open, detail]);
-
-  const suggestions = known.filter(
-    (name) => !fandoms.some((f) => f.toLowerCase() === name.toLowerCase()) && name.toLowerCase().includes(fandomInput.trim().toLowerCase()),
-  );
-
-  const addFandom = (name: string) => {
-    const clean = name.trim();
-    if (!clean) return;
-    if (!fandoms.some((f) => f.toLowerCase() === clean.toLowerCase())) setFandoms([...fandoms, clean]);
-    setFandomInput('');
-  };
 
   const save = async () => {
     if (!title.trim()) {
@@ -575,8 +571,8 @@ function EditSheet({
       await api.updateFic(detail.id, {
         title: title.trim(),
         author: author.trim(),
-        fandoms,
-        pairing: pairing.trim() || null,
+        fandoms: withTyped(fandoms, fandomInput),
+        pairing: joinPairings(withTyped(pairings, pairingInput, tidyPairing)),
         fic_status: status,
         summary: summary.trim() || null,
       });
@@ -610,75 +606,29 @@ function EditSheet({
           </label>
           <input id="ed-author" value={author} onChange={(e) => setAuthor(e.target.value)} className={fieldCls} />
         </div>
-        <div className="flex flex-col gap-2">
-          <span id="ed-fandoms-label" className="text-sm text-muted lg:text-base">
-            Fandoms
-          </span>
-          <ul aria-labelledby="ed-fandoms-label" className="flex flex-wrap gap-2">
-            {fandoms.map((name) => (
-              <li key={name}>
-                <button
-                  type="button"
-                  onClick={() => setFandoms(fandoms.filter((f) => f !== name))}
-                  aria-label={`Remove fandom ${name}`}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line px-4 text-sm lg:text-base hover:bg-line"
-                >
-                  {name}
-                  <span aria-hidden="true" className="text-muted">
-                    ×
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          <input
-            id="ed-fandom-input"
-            aria-label="Add a fandom"
-            placeholder="Add a fandom"
-            value={fandomInput}
-            onChange={(e) => setFandomInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                addFandom(fandomInput);
-              }
-            }}
-            className={fieldCls}
-          />
-          {fandomInput.trim() && (
-            <ul aria-label="Fandom suggestions" className="flex flex-wrap gap-2">
-              {suggestions.slice(0, 6).map((name) => (
-                <li key={name}>
-                  <button type="button" onClick={() => addFandom(name)} className={chipCls}>
-                    {name}
-                  </button>
-                </li>
-              ))}
-              <li>
-                <button type="button" onClick={() => addFandom(fandomInput)} className={chipCls}>
-                  Add “{fandomInput.trim()}”
-                </button>
-              </li>
-            </ul>
-          )}
-        </div>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="ed-pairing" className="text-sm text-muted lg:text-base">
-            Pairing
-          </label>
-          <input id="ed-pairing" value={pairing} onChange={(e) => setPairing(e.target.value)} className={fieldCls} placeholder="No pairing" />
-        </div>
+        <PillInput id="ed-fandom-input" label="Fandoms" one="fandom" values={fandoms} onChange={setFandoms} text={fandomInput} onText={setFandomInput} known={known} />
+        <PillInput
+          id="ed-pairing"
+          label="Pairings"
+          one="pairing"
+          values={pairings}
+          onChange={setPairings}
+          text={pairingInput}
+          onText={setPairingInput}
+          known={knownPairings}
+          tidy={tidyPairing}
+        />
         <div className="flex flex-col gap-2">
           <label htmlFor="ed-status" className="text-sm text-muted lg:text-base">
             Story
           </label>
-          <select id="ed-status" value={status} onChange={(e) => setStatus(e.target.value as FicDetail['fic_status'])} className={`${selectCls} w-full rounded-lg`}>
-            {(['finished', 'ongoing', 'abandoned', 'unknown'] as const).map((s) => (
-              <option key={s} value={s}>
-                {FIC_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
+          <Picker
+            id="ed-status"
+            value={status}
+            onChange={setStatus}
+            choices={(['finished', 'ongoing', 'abandoned', 'unknown'] as const).map((s) => ({ value: s, label: FIC_STATUS_LABEL[s] }))}
+            className="w-full !rounded-lg !px-3"
+          />
         </div>
         <div className="flex flex-col gap-2">
           <label htmlFor="ed-summary" className="text-sm text-muted lg:text-base">
