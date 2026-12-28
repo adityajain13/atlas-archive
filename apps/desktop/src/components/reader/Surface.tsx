@@ -39,7 +39,8 @@ export interface Hit {
 export interface SurfaceHandle {
   turn(dir: 1 | -1): void; // a page, or a screen in scroll mode
   step(dir: 1 | -1): void; // an arrow key: a page in pages mode, a short scroll in scroll mode
-  goTo(spot: Spot): void;
+  // `middle` puts the line in the middle of the screen when scrolling, for a search hit. Else it goes to the reading line.
+  goTo(spot: Spot, middle?: boolean): void;
   goChapter(chapter: number, where: 'start' | 'end'): void;
   // A place part way through a chapter, for the slider. The block is worked out from the chapter's text.
   goFraction(chapter: number, fraction: number): void;
@@ -209,7 +210,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   const wantedRef = useRef<number[]>([]);
   const inflight = useRef(new Set<number>());
 
-  const pendingRestore = useRef<(Spot & { fraction?: number }) | null>(start);
+  const pendingRestore = useRef<(Spot & { fraction?: number; middle?: boolean }) | null>(start);
   // Pages mode: a restore is reported once the view it landed on is on screen.
   const restoreTarget = useRef<{ chapter: number; view: number } | null>(null);
   const lastSpot = useRef<Spot | null>(start);
@@ -423,6 +424,8 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         const c = want.chapter;
         const section = sc.querySelector<HTMLElement>(`[data-chapter="${c}"]`);
         if (section && htmlRef.current[c] === undefined && !failedRef.current[c]) return;
+        // A line near the edge of its chapter can only be in the middle with the chapter beside it there too.
+        if (want.middle && listOf(range).some((x) => htmlRef.current[x] === undefined && !failedRef.current[x])) return;
         if (section && want.fraction !== undefined) {
           // The slider: the same measure as scrolledPart, so its knob stays under the finger.
           const box = sc.getBoundingClientRect();
@@ -440,9 +443,11 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
           const block = findBlock(sc, c, want.block) ?? blocksIn(section).slice(-1)[0] ?? null;
           if (block) {
             const rect = placeRect(block, want.char);
-            const target = rect.top;
+            const box = sc.getBoundingClientRect();
+            const room = box.height - safeRef.current - rect.height;
+            const line = safeRef.current + (want.middle ? Math.max(READ_LINE, room / 2) : READ_LINE);
             ignoreScrollUntil.current = Date.now() + 150;
-            sc.scrollTop += target - (sc.getBoundingClientRect().top + safeRef.current + READ_LINE);
+            sc.scrollTop += rect.top - (box.top + line);
           } else {
             sc.scrollTop = 0;
           }
@@ -595,9 +600,9 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         }
         turn(dir);
       },
-      goTo: (spot) => {
+      goTo: (spot, middle) => {
         userJump.current = true;
-        pendingRestore.current = { ...spot };
+        pendingRestore.current = { ...spot, middle };
         if (!pages) setRange(around(spot.chapter, n));
         else if (spot.chapter !== pageAtRef.current.chapter) setPageAt({ chapter: spot.chapter, view: 0 });
         setRestoreTick((t) => t + 1);

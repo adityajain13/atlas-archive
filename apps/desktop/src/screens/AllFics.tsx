@@ -1,5 +1,5 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { FicSummary, ReadingStatus } from '../api/types';
 import { Check } from '../components/Check';
@@ -49,8 +49,8 @@ function fandomText(fic: FicSummary): string {
 function FicTitle({ fic }: { fic: FicSummary }) {
   return (
     <span className="flex min-w-0 max-w-full items-center gap-2">
-      {/* On a phone the link's tap area is 44px tall. The extra padding is cancelled by the margin, so the row does not change. */}
-      <Link to={`/fic/${fic.id}`} title={fic.title} className="min-w-0 truncate font-medium text-text hover:underline max-lg:-my-2.5 max-lg:py-2.5">
+      {/* On a phone the link covers its whole row (the row is its containing block), under the checkbox. */}
+      <Link to={`/fic/${fic.id}`} title={fic.title} className="min-w-0 truncate font-medium text-text hover:underline max-lg:after:absolute max-lg:after:inset-0 max-lg:after:content-['']">
         {fic.title}
       </Link>
       {fic.removed && <span className="rounded-full border border-edgeWarn px-2 text-xs text-mutedWarn">Removed</span>}
@@ -65,6 +65,7 @@ function FicTitle({ fic }: { fic: FicSummary }) {
 export function AllFics() {
   const { fics, error, reload } = useLibrary();
   const { openSheet } = useImport();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => parseFilters(params), [params]);
   const deferredQ = useDeferredValue(filters.q);
@@ -118,6 +119,12 @@ export function AllFics() {
   const ariaSort = (key: SortKey): 'ascending' | 'descending' | 'none' => {
     if (filters.sort !== key) return 'none';
     return filters.dir === 'asc' ? 'ascending' : 'descending';
+  };
+
+  // In the table a click anywhere on a row opens the fic. The title stays a link, and a click with text marked is no click.
+  const openRow = (e: MouseEvent, id: number) => {
+    if ((e.target as Element).closest('a, button, input, label') || window.getSelection()?.toString()) return;
+    navigate(`/fic/${id}`);
   };
 
   const toggle = (id: number) =>
@@ -366,7 +373,7 @@ export function AllFics() {
                 </tr>
               )}
               {shown.map((fic, i) => (
-                <tr key={fic.id} aria-rowindex={first + i + 2} className="h-[52px] border-b border-line last:border-b-0 hover:bg-line/40">
+                <tr key={fic.id} aria-rowindex={first + i + 2} onClick={(e) => openRow(e, fic.id)} className="h-[52px] cursor-pointer border-b border-line last:border-b-0 hover:bg-line/40">
                   <td className="sticky left-0 z-10 bg-surface px-1">
                     <Check label={`Select ${fic.title}`} checked={selected.has(fic.id)} onChange={() => toggle(fic.id)} />
                   </td>
@@ -396,8 +403,10 @@ export function AllFics() {
           className="mt-4 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface"
         >
           {shown.map((fic) => (
-            <li key={fic.id} style={{ height: LIST_ITEM }} className="flex items-center gap-2 px-2">
-              <Check label={`Select ${fic.title}`} checked={selected.has(fic.id)} onChange={() => toggle(fic.id)} />
+            <li key={fic.id} style={{ height: LIST_ITEM }} className="relative flex items-center gap-2 px-2 active:bg-line/60">
+              <span className="relative z-10 inline-flex">
+                <Check label={`Select ${fic.title}`} checked={selected.has(fic.id)} onChange={() => toggle(fic.id)} />
+              </span>
               <div className="min-w-0 flex-1 pr-2">
                 <div className="flex items-baseline justify-between gap-3">
                   <FicTitle fic={fic} />

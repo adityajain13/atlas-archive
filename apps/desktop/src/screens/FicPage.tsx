@@ -282,7 +282,7 @@ export function FicPage() {
               )}
               {toReview > 0 && (
                 // One way in for the whole fic: the notes first, and the typos when no note is left.
-                <Link to={`/review?fic=${id}${detail.review_count > 0 ? '' : '&tab=typos'}`} className={btnGuess}>
+                <Link to={`/review?fic=${id}${detail.review_count > 0 ? '' : '&tab=typos'}`} state={{ fromFic: true }} className={btnGuess}>
                   Review {plural(toReview, 'part', 'parts')}
                 </Link>
               )}
@@ -356,7 +356,7 @@ export function FicPage() {
               {detail.typos_new + detail.typos_unsure > 0 ? (
                 <p className="text-base text-text">
                   {formatNumber(detail.typos_new)} fixed, {formatNumber(detail.typos_unsure)} to look at.{' '}
-                  <Link to={`/review?tab=typos&fic=${id}`} className={btnLinkText}>
+                  <Link to={`/review?tab=typos&fic=${id}`} state={{ fromFic: true }} className={btnLinkText}>
                     Look at them
                   </Link>
                 </p>

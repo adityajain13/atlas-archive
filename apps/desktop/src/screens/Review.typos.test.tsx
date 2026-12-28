@@ -88,11 +88,13 @@ describe('Review: Typos tab', () => {
     expect(screen.getByText('Change to “gray”?')).toBeTruthy();
   });
 
-  it('a fic link narrows the list to that fic and links back to all typos', async () => {
+  it('a fic link narrows the list to that fic and leads back to it', async () => {
     renderTypos('/review?tab=typos&fic=2');
     await screen.findByText('Change to “lantern to”?');
     expect(screen.queryByText('Change to “gray”?')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Show all typos' }).getAttribute('href')).toBe('/review?tab=typos');
+    // The review of one fic leads back to that fic, and not to the whole list.
+    expect(screen.getByRole('button', { name: 'Back to the fic' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Export answers' })).toBeNull();
   });
 
   it('the Notes tab is the default when the address has no tab', async () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { errorText } from '../lib/errors';
@@ -12,7 +12,7 @@ import { btnLinkText, btnPrimary } from './ui';
 const PAGE = 100;
 
 // The fics with no fandom: tick some, choose the fandom, and they are done together.
-export function NoFandomReview({ ficId }: { ficId: number | undefined }) {
+export function NoFandomReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: (tab: 'fandoms', n: number) => void }) {
   const { fics, reload } = useLibrary();
   const [picked, setPicked] = useState<Set<number>>(() => new Set());
   const [values, setValues] = useState<string[]>([]);
@@ -23,6 +23,7 @@ export function NoFandomReview({ ficId }: { ficId: number | undefined }) {
 
   const rows = useMemo(() => (fics ?? []).filter((f) => !f.removed && f.fandoms.length === 0 && (ficId === undefined || f.id === ficId)), [fics, ficId]);
   const known = useMemo(() => [...new Set((fics ?? []).flatMap((f) => f.fandoms.map((x) => x.name)))].sort((a, b) => a.localeCompare(b)), [fics]);
+  useEffect(() => onLeft('fandoms', rows.length), [rows.length, onLeft]);
   // One fic alone needs no tick.
   const chosen = rows.length === 1 ? rows : rows.filter((f) => picked.has(f.id));
   const fandoms = withTyped(values, text);

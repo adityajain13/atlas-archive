@@ -415,7 +415,7 @@ function ReaderFor({ id }: { id: number }) {
     barsTouched.current = true;
     setHitList({ hits, index });
     setHit({ spot, len: h.len });
-    surface.current?.goTo(spot);
+    surface.current?.goTo(spot, true);
   };
   const pickHit = (index: number) => {
     goHit(searchHits, index);

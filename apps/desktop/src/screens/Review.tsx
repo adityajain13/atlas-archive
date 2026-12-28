@@ -1,5 +1,5 @@
 import { memo, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -15,6 +15,7 @@ import { Notice } from '../components/Notice';
 import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural, sentences } from '../lib/format';
+import { useSwipeTabs } from '../lib/useSwipeTabs';
 import { isTyping, POSITION_LABEL } from '../lib/labels';
 import { useLibrary } from '../state/LibraryContext';
 
@@ -148,6 +149,10 @@ function byStory(list: PassageItem[]): PassageItem[] {
   return [...groups.values()].flat();
 }
 
+type ReviewTab = 'notes' | 'typos' | 'fandoms';
+// Each list tells how many rows wait for an answer.
+type OnLeft = (tab: ReviewTab, n: number) => void;
+
 // The names of the rows in the save queue.
 const noteKey = (i: PassageItem) => `note:${keyOf(i)}`;
 const fixKey = (i: { fic_id: number; key: string }) => `fix:${i.fic_id}:${i.key}`;
@@ -173,9 +178,9 @@ function isInDialog(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
-// The notes to review: keyboard first (up and down move, C cuts, K keeps, Z undoes), with the mouse working too. Only
-// mounted on the Notes tab, so its keys do nothing on the Typos tab.
-function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle: string | undefined }) {
+// The notes to review: keyboard first (up and down move, C cuts, K keeps, Z undoes), with the mouse working too. Its
+// keys work only while its tab is the one shown.
+function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number | undefined; onLeft: OnLeft }) {
   const { reviewCount } = useLibrary();
   const [items, setItems] = useState<PassageItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -206,6 +211,11 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   }, [ficId]);
 
   useReload(load, reviewCount);
+
+  const left = items?.length;
+  useEffect(() => {
+    if (left !== undefined) onLeft('notes', left);
+  }, [left, onLeft]);
 
   const ready = items !== null;
   useEffect(() => {
@@ -295,7 +305,7 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   // Keys act only on the list: never while typing, never under a dialog, never with a modifier.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!active || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target) || isInDialog() || !items) return;
       if (items.length === 0) return;
       switch (e.key) {
@@ -402,18 +412,7 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       <header className="mt-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm text-muted lg:text-base">
-            {ficId !== undefined ? (
-              <>
-                For {ficTitle ?? 'this fic'}.{' '}
-                <Link to="/review" className="text-mossLight hover:underline">
-                  Show all parts
-                </Link>
-              </>
-            ) : (
-              <>
-                {plural(count, 'part', 'parts')} that could be the author or the story. The highlighted choice is the app's guess.
-              </>
-            )}
+            {plural(count, 'part', 'parts')} that could be the author or the story. The highlighted choice is the app's guess.
           </p>
         </div>
         {guessed.length > 0 && (
@@ -445,19 +444,13 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       {error && items && <Notice className="mt-4">{error}</Notice>}
 
       {count === 0 ? (
-        <AllDone title="Nothing to review">
-          {ficId !== undefined && (
-            <Link to="/review" className={`${btnSecondary} mt-4`}>
-              Show all parts
-            </Link>
-          )}
-        </AllDone>
+        <AllDone title="Nothing to review" />
       ) : (
         stories.filter((g) => all || g.from < FIRST_ROWS).map((g) => {
           const mine = g.items.filter((i) => i.guess !== null).length;
           return (
             <section key={g.id} aria-labelledby={`notes-fic-${g.id}`} className="mt-8 first:mt-6">
-              <div data-flip className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div data-flip className={ficId === undefined ? 'flex flex-wrap items-center justify-between gap-x-4 gap-y-1' : 'sr-only'}>
                 <h2 id={`notes-fic-${g.id}`} className="min-w-0 text-xl font-semibold tracking-tight lg:text-2xl">
                   {g.title} <span className="count-pop text-sm font-normal tabular-nums tracking-normal text-mossLight" key={g.items.length}>{formatNumber(g.items.length)}</span>
                 </h2>
@@ -499,10 +492,13 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   );
 }
 
-type ReviewTab = 'notes' | 'typos' | 'fandoms';
+// How long the pile of books stands before the person is back at the fic, and a finished list before the next one.
+const DONE_MS = 1500;
+const NEXT_MS = 500;
+const TAB_LABEL: Record<ReviewTab, string> = { notes: 'Notes', typos: 'Typos', fandoms: 'Fandom' };
 
-// Shows the Notes or the Typos list under one heading. The tab is kept in the address (?tab=typos), and ?fic= still
-// narrows either list to one fic.
+// Shows the Notes or the Typos list under one heading. The tab is kept in the address (?tab=typos). With ?fic= it is the
+// review of one fic, reached from its page: only its parts and counts, and back to the fic when they are done.
 export function Review() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('tab');
@@ -510,7 +506,10 @@ export function Review() {
   const ficParam = params.get('fic');
   const ficId = ficParam && /^\d+$/.test(ficParam) ? Number(ficParam) : undefined;
   const { fics, reviewCount, typosCount, noFandomCount } = useLibrary();
-  const ficTitle = useMemo(() => fics?.find((f) => f.id === ficId)?.title, [fics, ficId]);
+  const fic = useMemo(() => fics?.find((f) => f.id === ficId), [fics, ficId]);
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const cameFromFic = (state as { fromFic?: boolean } | null)?.fromFic === true;
 
   const [exporting, setExporting] = useState(false);
   const [exported, setExported] = useState<string | null>(null);
@@ -526,55 +525,115 @@ export function Review() {
     }
   };
 
-  // The line under the chosen tab, which slides to the next one. The counts change the widths, so it is measured after
-  // every render.
-  const tabs = useRef<HTMLDivElement>(null);
-  const [line, setLine] = useState<{ left: number; width: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (el && (line?.left !== el.offsetLeft || line.width !== el.offsetWidth)) setLine({ left: el.offsetLeft, width: el.offsetWidth });
-  });
+  const pick = useCallback(
+    (next: ReviewTab) => {
+      setParams((prev) => {
+        const out = new URLSearchParams(prev);
+        if (next === 'notes') out.delete('tab');
+        else out.set('tab', next);
+        return out;
+        // A tab is not a step back: back leaves the review.
+      }, { replace: true, state });
+    },
+    [setParams, state],
+  );
 
-  const pick = (next: ReviewTab) => {
-    setParams((prev) => {
-      const out = new URLSearchParams(prev);
-      if (next === 'notes') out.delete('tab');
-      else out.set('tab', next);
-      return out;
-    });
-  };
+  // What is left of this fic, as its lists have it: they know of an answer before it is saved.
+  const [seen, setSeen] = useState<Partial<Record<ReviewTab, number>>>({});
+  const onLeft = useCallback<OnLeft>((t, n) => setSeen((prev) => (prev[t] === n ? prev : { ...prev, [t]: n })), []);
+  useEffect(() => setSeen({}), [ficId]);
+  const all: Record<ReviewTab, number> =
+    ficId === undefined
+      ? { notes: reviewCount, typos: typosCount, fandoms: noFandomCount }
+      : {
+          notes: seen.notes ?? fic?.review_count ?? 0,
+          typos: seen.typos ?? fic?.typos_unsure ?? 0,
+          fandoms: fic && fic.fandoms.length === 0 ? 1 : 0,
+        };
+  const withFandom = all.fandoms > 0 || tab === 'fandoms';
+  const tabs = useMemo<ReviewTab[]>(() => (withFandom ? ['notes', 'typos', 'fandoms'] : ['notes', 'typos']), [withFandom]);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const under = useCallback(() => {
+    const el = stripRef.current;
+    return el ? parseFloat(getComputedStyle(el).top) + el.offsetHeight : 0;
+  }, []);
+  const swipe = useSwipeTabs(tabs, tab, pick, under);
+
+  // A fic's parts are done: on to its next list, or back to the fic. Only when something was answered here, so that a
+  // fic opened to look at its fixes stays open. An Undo in the meantime brings a part back, and stops it.
+  const parts = all.notes + all.typos;
+  const hadParts = useRef(false);
+  useEffect(() => {
+    hadParts.current = false;
+  }, [ficId]);
+  useEffect(() => {
+    if (parts > 0) hadParts.current = true;
+  }, [parts]);
+  const back = useCallback(() => {
+    if (cameFromFic) navigate(-1);
+    else navigate(`/fic/${ficId}`, { replace: true });
+  }, [cameFromFic, ficId, navigate]);
+  const tabDone = tab !== 'fandoms' && all[tab] === 0;
+  const nextTab: ReviewTab | null = all.notes > 0 ? 'notes' : all.typos > 0 ? 'typos' : null;
+  const go = useRef(swipe.go);
+  go.current = swipe.go;
+  useEffect(() => {
+    if (ficId === undefined || !tabDone || !hadParts.current) return;
+    let live = true;
+    const t = setTimeout(
+      () => {
+        if (nextTab) go.current(nextTab);
+        // The fic's page shows the new counts when it opens.
+        else void allSaved().then(() => live && back());
+      },
+      nextTab ? NEXT_MS : DONE_MS,
+    );
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [ficId, tabDone, nextTab, back]);
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Review</h1>
-        <button type="button" disabled={exporting} onClick={() => void exportAnswers()} className={btnSecondary}>
-          {exporting ? 'Making the file' : 'Export answers'}
+      {ficId !== undefined && (
+        <button type="button" onClick={back} className={`${btnLinkText} -mt-2 mb-2`}>
+          Back to the fic
         </button>
+      )}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Review</h1>
+          {fic && <p className="mt-2 break-words text-base text-muted lg:text-lg">{fic.title}</p>}
+        </div>
+        {ficId === undefined && <button type="button" disabled={exporting} onClick={() => void exportAnswers()} className={btnSecondary}>
+          {exporting ? 'Making the file' : 'Export answers'}
+        </button>}
       </div>
       {exported && (
         <p role="status" className="mt-3 text-sm text-muted lg:text-base">
           {exported}
         </p>
       )}
-      <div ref={tabs} role="tablist" aria-label="What to review" className="relative mt-4 flex gap-1 border-b border-line">
-        <ReviewTabButton id="notes" selected={tab === 'notes'} count={reviewCount} onPick={pick}>
-          Notes
-        </ReviewTabButton>
-        <ReviewTabButton id="typos" selected={tab === 'typos'} count={typosCount} onPick={pick}>
-          Typos
-        </ReviewTabButton>
-        {(noFandomCount > 0 || tab === 'fandoms') && (
-          <ReviewTabButton id="fandoms" selected={tab === 'fandoms'} count={noFandomCount} onPick={pick}>
-            Fandom
-          </ReviewTabButton>
-        )}
-        {line && <span aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 w-px origin-left bg-moss transition-transform duration-200 ease-out" style={{ transform: `translateX(${line.left}px) scaleX(${line.width})` }} />}
+      {/* The tabs stay in sight while the list is scrolled, so that a swipe shows where it goes. */}
+      <div ref={stripRef} className="sticky top-[61px] z-20 -mx-6 mt-4 bg-ink px-6 lg:-mx-10 lg:px-10">
+        <div ref={swipe.strip} role="tablist" aria-label="What to review" className="relative flex gap-1 border-b border-line">
+          {tabs.map((t) => (
+            <ReviewTabButton key={t} id={t} selected={tab === t} count={all[t]} onPick={swipe.go}>
+              {TAB_LABEL[t]}
+            </ReviewTabButton>
+          ))}
+          <span ref={swipe.line} aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 w-px origin-left bg-moss" />
+        </div>
       </div>
-      <div role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${tab}`}>
-        {tab === 'notes' && <NotesReview ficId={ficId} ficTitle={ficTitle} />}
-        {tab === 'typos' && <TyposReview ficId={ficId} ficTitle={ficTitle} />}
-        {tab === 'fandoms' && <NoFandomReview ficId={ficId} />}
+      <div {...swipe.area} className="relative -mx-6 touch-pan-y overflow-x-clip lg:-mx-10">
+        {tabs.filter(swipe.shown).map((t) => (
+          <div key={t} ref={swipe.panel(t)} role="tabpanel" id={`review-panel-${t}`} aria-labelledby={`review-tab-${t}`} className={`px-6 lg:px-10 ${t === tab ? '' : 'hidden'}`}>
+            {t === 'notes' && <NotesReview active={t === tab} ficId={ficId} onLeft={onLeft} />}
+            {t === 'typos' && <TyposReview ficId={ficId} onLeft={onLeft} />}
+            {t === 'fandoms' && <NoFandomReview ficId={ficId} onLeft={onLeft} />}
+          </div>
+        ))}
       </div>
       <Saving />
     </div>
@@ -599,8 +658,9 @@ function ReviewTabButton({
       type="button"
       role="tab"
       id={`review-tab-${id}`}
+      data-tab={id}
       aria-selected={selected}
-      aria-controls="review-panel"
+      aria-controls={`review-panel-${id}`}
       tabIndex={selected ? 0 : -1}
       onClick={() => onPick(id)}
       className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-base sm:gap-2 sm:px-4 ${
@@ -617,7 +677,7 @@ function ReviewTabButton({
 const TYPO_PAGE = 50;
 
 // The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
-function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle: string | undefined }) {
+function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnLeft }) {
   const [items, setItems] = useState<FixItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<{ text: string } | null>(null);
@@ -637,6 +697,11 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
 
   const { typosCount } = useLibrary();
   useReload(load, typosCount);
+
+  const left = items?.filter((i) => i.kind !== 'mine' && i.state === 'unsure' && !i.answered).length;
+  useEffect(() => {
+    if (left !== undefined) onLeft('typos', left);
+  }, [left, onLeft]);
 
   // Rows that are answered leave the list at once. If the backend refuses, the list is read again, which puts them back.
   // A failure is shown after that read, which would otherwise clear it.
@@ -730,14 +795,6 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
 
   return (
     <div className="mt-6">
-      {ficId !== undefined && (
-        <p className="text-sm text-muted lg:text-base">
-          For {ficTitle ?? 'this fic'}.{' '}
-          <Link to="/review?tab=typos" className="text-mossLight hover:underline">
-            Show all typos
-          </Link>
-        </p>
-      )}
 
       {last && (
         <p role="status" className="mt-4 text-base text-text">
@@ -758,7 +815,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           const editKey = `${g.id}:edits`;
           return (
             <section key={g.id} aria-labelledby={`typos-fic-${g.id}`} className="mt-8 first:mt-6">
-              <h2 id={`typos-fic-${g.id}`} data-flip className="text-xl font-semibold tracking-tight lg:text-2xl">
+              <h2 id={`typos-fic-${g.id}`} data-flip className={ficId === undefined ? 'text-xl font-semibold tracking-tight lg:text-2xl' : 'sr-only'}>
                 {g.title}
               </h2>
 
