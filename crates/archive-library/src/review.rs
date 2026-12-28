@@ -8,11 +8,13 @@ use crate::types::{Decision, ItemRef, PassageItem};
 use crate::Library;
 use archive_core::epub::Epub;
 use archive_core::report::{Category, Item, Outcome, Report};
+use regex::Regex;
 use rusqlite::{params, OptionalExtension};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::sync::OnceLock;
 
-const CONTEXT_CHARS: usize = 300;
+const CONTEXT_CHARS: usize = 600;
 
 pub fn kind_of(c: Category) -> &'static str {
     match c {
@@ -48,8 +50,17 @@ fn position_of(item: &Item, report: &Report, source_len: Option<usize>) -> &'sta
     }
 }
 
-fn plain_chars(s: &str) -> String {
-    crate::source::plain_text(s)
+/// The text of some markup with one line for each paragraph.
+fn plain_lines(html: &str) -> Vec<String> {
+    static BREAK: OnceLock<Regex> = OnceLock::new();
+    let brk = BREAK.get_or_init(|| {
+        Regex::new(r"(?i)</(?:p|div|h[1-6]|li|blockquote|tr)\s*>|<br\b[^>]*>|<hr\b[^>]*>")
+            .expect("valid pattern")
+    });
+    brk.split(html)
+        .map(crate::source::plain_text)
+        .filter(|l| !l.is_empty())
+        .collect()
 }
 
 /// The original chapter text before and after an item, as plain text.
@@ -81,21 +92,41 @@ impl Context {
         self.sources.get(&chapter).map(String::as_str)
     }
 
+    /// The last lines before the item, up to `CONTEXT_CHARS`, cut at a word.
     pub(crate) fn before(&self, item: &Item) -> Option<String> {
-        let src = self.source(item.chapter_index)?;
-        let head = src.get(..item.start)?;
-        let text = plain_chars(head);
-        let chars: Vec<char> = text.chars().collect();
-        let from = chars.len().saturating_sub(CONTEXT_CHARS);
-        let out: String = chars[from..].iter().collect();
+        let head = self.source(item.chapter_index)?.get(..item.start)?;
+        // The head of the file holds its title and styles, which are not story text.
+        let head = head
+            .find("<body")
+            .and_then(|i| head[i..].find('>').map(|j| &head[i + j + 1..]))
+            .unwrap_or(head);
+        let text = plain_lines(head).join("\n");
+        let over = text.chars().count().saturating_sub(CONTEXT_CHARS);
+        let out = if over == 0 {
+            text
+        } else {
+            let tail: String = text.chars().skip(over).collect();
+            match tail.find(char::is_whitespace) {
+                Some(i) => format!("…{}", tail[i..].trim_start()),
+                None => tail,
+            }
+        };
         (!out.is_empty()).then_some(out)
     }
 
+    /// The first lines after the item, up to `CONTEXT_CHARS`, cut at a word.
     pub(crate) fn after(&self, item: &Item) -> Option<String> {
-        let src = self.source(item.chapter_index)?;
-        let tail = src.get(item.end..)?;
-        let text = plain_chars(tail);
-        let out: String = text.chars().take(CONTEXT_CHARS).collect();
+        let tail = self.source(item.chapter_index)?.get(item.end..)?;
+        let text = plain_lines(tail).join("\n");
+        let out = if text.chars().count() <= CONTEXT_CHARS {
+            text
+        } else {
+            let head: String = text.chars().take(CONTEXT_CHARS).collect();
+            match head.rfind(char::is_whitespace) {
+                Some(i) => format!("{}…", head[..i].trim_end()),
+                None => head,
+            }
+        };
         (!out.is_empty()).then_some(out)
     }
 }

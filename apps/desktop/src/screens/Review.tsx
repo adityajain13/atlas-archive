@@ -89,10 +89,18 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
       </span>
       {expanded && (
         <div className="mt-4 rounded-lg border border-line bg-ink p-4 text-base leading-relaxed text-muted">
-          {item.before && <p>{item.before}</p>}
-          <p className="my-2 rounded bg-mossDeep px-2 py-1 text-text">{item.text}</p>
-          {item.after && <p>{item.after}</p>}
-          {!item.before && !item.after && <p className="text-sm text-faint">The story text around this part is not stored.</p>}
+          {!item.before && !item.after ? (
+            <>
+              <p className="my-2 rounded bg-mossDeep px-2 py-1 text-text">{item.text}</p>
+              <p className="text-sm text-faint">There is no story text around this part.</p>
+            </>
+          ) : (
+            <>
+              {item.before ? <p className="whitespace-pre-line">{item.before}</p> : <p className="text-sm text-faint">The chapter starts here.</p>}
+              <p className="my-2 rounded bg-mossDeep px-2 py-1 text-text">{item.text}</p>
+              {item.after ? <p className="whitespace-pre-line">{item.after}</p> : <p className="text-sm text-faint">The chapter ends here.</p>}
+            </>
+          )}
         </div>
       )}
     </li>
