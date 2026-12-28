@@ -4,21 +4,24 @@ on:
     branches: [windows-test]
 permissions:
   contents: read
-  actions: read
 jobs:
   try:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          run-id: 52075130058
-          github-token: ${{ github.token }}
-          path: got
-      - shell: bash
+      - name: Try
+        shell: bash
+        working-directory: apps/setup
         run: |
-          pip install --quiet pillow psutil pyautogui playwright reportlab
-          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout test.key -out test.crt -subj "/CN=Made up sites" \
-            -addext "subjectAltName=DNS:archiveofourown.org,DNS:fanfiction.net,DNS:www.fanfiction.net,DNS:m.fanfiction.net"
-          python tests/windows/quick.py "$(find got -name '*Setup.exe')" test.crt test.key
-          python tests/windows/app.py test.crt test.key
+          cargo build --release 2>&1 | grep -vE "Compiling|Download"
+          cp target/release/fanfiction-archive-setup.exe uninstall.exe && ls -l uninstall.exe
+          export SETUP_APP="$(cygpath -w /c/Windows/System32/notepad.exe)" SETUP_UNINSTALLER="$(cygpath -w "$PWD/uninstall.exe")"
+          cargo build --release 2>&1 | grep -vE "Compiling|Download"
+          cargo clippy --release -- -D warnings 2>&1 | grep -vE "Compiling|Checking|Download"
+          export MSYS_NO_PATHCONV=1
+          cp target/release/fanfiction-archive-setup.exe setup.exe
+          ./setup.exe /S; echo "ok   quiet install $?"; ls -l "/c/Program Files/Fanfiction Archive"
+          reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Fanfiction Archive"
+          ./setup.exe /S "/D=C:\\Games\\Fanfiction Archive"; echo "ok   move $?"; ls -l "/c/Program Files/Fanfiction Archive" /c/Games/*
+          "/c/Games/Fanfiction Archive/uninstall.exe" /S; sleep 14; ls -l /c/Games; ls "$TEMP" | grep -i fanfic
+          echo finished
