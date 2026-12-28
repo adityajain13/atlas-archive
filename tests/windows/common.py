@@ -111,7 +111,15 @@ def shot(name):
 
 
 def running():
-    return [p.pid for p in psutil.process_iter(["name"]) if p.info["name"] == "atlas-archive.exe" and ID not in p.cmdline()]
+    pids = []
+    for p in psutil.process_iter(["name"]):
+        try:
+            # A process that was ended can stay listed for a while. It has no threads any more.
+            if p.info["name"] == "atlas-archive.exe" and ID not in p.cmdline() and p.num_threads() > 0:
+                pids.append(p.pid)
+        except psutil.NoSuchProcess:
+            pass
+    return pids
 
 
 def on_screen():
@@ -134,6 +142,9 @@ def on_screen():
 def stop():
     subprocess.run(["taskkill", "/F", "/IM", "atlas-archive.exe"], capture_output=True)
     time.sleep(2)
+    end = time.time() + 20
+    while running() and time.time() < end:
+        time.sleep(0.5)
 
 
 def waiting():
