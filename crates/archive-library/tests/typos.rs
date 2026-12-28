@@ -267,3 +267,41 @@ fn a_line_that_is_in_many_places_changes_only_where_it_was_held() {
         );
     }
 }
+
+#[test]
+fn a_kept_reader_edit_leaves_the_list_on_both_sides_and_an_undo_brings_it_back() {
+    let (da, a) = library("keep-edit-a");
+    let (_db, b) = library("keep-edit-b");
+    let id = import_typo(&a, &da, "keep-edit");
+    a.edit_everywhere(id, "the".into(), "teh".into()).unwrap();
+    sync_once(&a, &b);
+    let text = both_chapters(&a, id);
+    let mine = |lib: &Library| {
+        lib.fixes_list(None)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.kind == "mine")
+            .expect("the edit is listed")
+    };
+    let edit = mine(&a);
+    assert!(!edit.answered);
+    let one = [FixRef {
+        fic_id: id,
+        key: edit.key.clone(),
+    }];
+    assert!(
+        a.fixes_answer(&one, false).is_err(),
+        "an edit is taken out by edit_remove alone"
+    );
+    a.fixes_answer(&one, true).unwrap();
+    assert!(mine(&a).answered);
+    assert_eq!(both_chapters(&a, id), text, "keeping it changes no text");
+    sync_once(&a, &b);
+    assert!(mine(&b).answered, "the other device knows it too");
+    assert_eq!(both_chapters(&b, only_id(&b)), text);
+    assert!(a.undo_last_answer().unwrap());
+    assert!(!mine(&a).answered);
+    assert_eq!(both_chapters(&a, id), text);
+    sync_once(&a, &b);
+    assert!(!mine(&b).answered);
+}

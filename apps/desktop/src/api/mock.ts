@@ -677,7 +677,7 @@ export function createMockBackend(): Backend {
     async fixesAnswer(items: FixRef[], apply: boolean) {
       const batch: (() => void)[] = [];
       for (const ref of items) {
-        const f = fixes.find((x) => x.fic_id === ref.fic_id && x.key === ref.key);
+        const f = [...fixes, ...edits].find((x) => x.fic_id === ref.fic_id && x.key === ref.key);
         if (!f) continue;
         const prev = { ...f };
         batch.push(() => Object.assign(f, prev));

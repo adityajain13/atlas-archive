@@ -44,3 +44,17 @@ it('an Undo after the last one keeps the review open', async () => {
   await new Promise((r) => setTimeout(r, 1900));
   expect(window.location.hash).toBe(`#/review?fic=${fic.id}`);
 }, 10000);
+
+it('an edit made by hand can be kept, and then it leaves the list', async () => {
+  const user = userEvent.setup();
+  const fic = (await api.listFics())[0];
+  for (const [a, b] of [['grey', 'gray'], ['hour', 'time'], ['quay', 'dock']]) await api.editEverywhere(fic.id, a, b);
+  window.location.hash = `#/review?tab=typos&fic=${fic.id}`;
+  render(<App />);
+  const mine = async () => (await screen.findByRole('heading', { name: 'Your edits' })).parentElement as HTMLElement;
+  await user.click(within(await mine()).getAllByRole('button', { name: 'Keep it' })[0]);
+  await waitFor(async () => expect(within(await mine()).getAllByRole('listitem')).toHaveLength(2));
+  await user.click(within(await mine()).getByRole('button', { name: 'Keep all my edits' }));
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Your edits' })).toBeNull());
+  expect((await api.fixesList(fic.id)).filter((f) => f.kind === 'mine').every((f) => f.answered)).toBe(true);
+});

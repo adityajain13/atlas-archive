@@ -23,6 +23,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The start of every answer key that belongs to a typo fix.
 pub(crate) const PREFIX: &str = "t:";
+/// Keys of answers about the reader's own edits: this, then the id of the edit. An edit that
+/// is kept is no longer listed as something to look at.
+const EDIT_PREFIX: &str = "t:e:";
 /// The typo rules version, as the core has it. Books built with an older one are built again.
 pub(crate) const RULES: i64 = ctypo::RULES;
 
@@ -395,6 +398,7 @@ impl Library {
                     places: 1,
                 });
             }
+            let answers = store::answers(&conn, row.id)?;
             for e in store::edits_of(&conn, row.id)?
                 .iter()
                 .filter(|e| !e.removed)
@@ -407,7 +411,7 @@ impl Library {
                     kind: "mine".to_string(),
                     state: "fixed".to_string(),
                     sure: true,
-                    answered: true,
+                    answered: answers.0.contains_key(&format!("{EDIT_PREFIX}{}", e.id)),
                     old: e.old.clone(),
                     new: e.new.clone(),
                     before: String::new(),
@@ -420,7 +424,8 @@ impl Library {
     }
 
     /// Saves one decision for each typo fix, as one batch, then rebuilds each book once.
-    /// `apply` true takes the fix; false keeps the author's text.
+    /// `apply` true takes the fix; false keeps the author's text. One of the reader's own edits
+    /// can only be kept here: [`Library::edit_remove`] takes it out.
     pub fn fixes_answer(&self, items: &[FixRef], apply: bool) -> Result<()> {
         if items.is_empty() {
             return Ok(());
@@ -428,9 +433,19 @@ impl Library {
         let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
         // Every key is checked against its book first, so a bad one writes nothing.
         let mut rows: Vec<(i64, String)> = Vec::new();
+        // Keeping an edit changes no text, so its book is not rebuilt for it.
+        let mut fics: Vec<i64> = Vec::new();
         {
             let conn = self.conn();
             for item in items {
+                let is_edit = apply
+                    && store::edits_of(&conn, item.fic_id)?
+                        .iter()
+                        .any(|e| e.id == item.key && !e.removed);
+                if is_edit {
+                    rows.push((item.fic_id, format!("{EDIT_PREFIX}{}", item.key)));
+                    continue;
+                }
                 if !item.key.starts_with(PREFIX) {
                     return Err(Error::NoItem(item.key.clone()));
                 }
@@ -439,10 +454,12 @@ impl Library {
                     return Err(Error::NoItem(item.key.clone()));
                 }
                 rows.push((item.fic_id, item.key.clone()));
+                if !fics.contains(&item.fic_id) {
+                    fics.push(item.fic_id);
+                }
             }
         }
         let word = if apply { "cut" } else { "keep" };
-        let mut fics: Vec<i64> = Vec::new();
         {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
@@ -460,9 +477,6 @@ impl Library {
                         "INSERT INTO answers (fic_id, key, decision, at, batch, at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                         params![fic_id, key, word, at, batch, at_ms],
                     )?;
-                }
-                if !fics.contains(fic_id) {
-                    fics.push(*fic_id);
                 }
             }
             tx.commit()?;

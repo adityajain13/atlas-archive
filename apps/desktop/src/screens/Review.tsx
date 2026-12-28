@@ -769,7 +769,9 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
         byFic.set(item.fic_id, g);
       }
       // Answered fixes and undone sure fixes are not listed here.
-      if (item.kind === 'mine') g.edits.push(item);
+      if (item.kind === 'mine') {
+        if (!item.answered) g.edits.push(item);
+      }
       else if (item.state === 'unsure' && !item.answered) g.unsure.push(item);
       else if (item.sure && item.state === 'fixed' && !item.answered) g.fixed.push(item);
     }
@@ -868,7 +870,14 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
                           <Scratch old={item.old} next={item.new} />
                           {item.after}
                         </p>
-                        <div className="mt-3">
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            className={btnGuess}
+                            onClick={(e) => answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Kept.', e.currentTarget)}
+                          >
+                            Keep it
+                          </button>
                           <button
                             type="button"
                             className={btnSecondary}
@@ -909,20 +918,39 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
                   <h3 data-flip className="text-sm font-medium uppercase tracking-wider text-muted">Your edits</h3>
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.edits.slice(0, limitOf(editKey)).map((item) => (
-                      <li key={item.key} data-flip className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+                      <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
                           <Scratch old={item.old} next={item.new} />
                           {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
                         </p>
-                        <button type="button" className={btnSecondary} onClick={(e) => removeEdit(item, e.currentTarget)}>
-                          Undo
-                        </button>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            className={btnGuess}
+                            onClick={(e) => answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Kept.', e.currentTarget)}
+                          >
+                            Keep it
+                          </button>
+                          <button type="button" className={btnSecondary} onClick={(e) => removeEdit(item, e.currentTarget)}>
+                            Undo
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
                   {g.edits.length > limitOf(editKey) && (
                     <button type="button" onClick={() => showMore(editKey)} className={`${btnLinkText} mt-3`}>
                       Show more
+                    </button>
+                  )}
+                  {g.edits.length > 1 && (
+                    <button
+                      type="button"
+                      data-flip
+                      className={`${btnLinkText} mt-3 block`}
+                      onClick={() => answerFixes(g.edits.map((i) => ({ fic_id: i.fic_id, key: i.key })), true, 'Your edits are kept.')}
+                    >
+                      Keep all my edits
                     </button>
                   )}
                 </div>
