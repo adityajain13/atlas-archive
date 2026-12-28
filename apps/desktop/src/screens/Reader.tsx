@@ -276,7 +276,13 @@ function ReaderFor({ id }: { id: number }) {
       setLast(m);
       const saver = ensureSaver();
       if (m.user) {
-        if (shortTimer.current) clearTimeout(shortTimer.current);
+        if (shortTimer.current) {
+          clearTimeout(shortTimer.current);
+          shortTimer.current = null;
+          // The place of a story on one screen stays the same however it is moved, so it still has to be saved once.
+          saver.restored(null);
+          if (m.restore) saver.moved(m.place);
+        }
         movedRef.current = true;
         barsTouched.current = true;
       }
@@ -286,6 +292,7 @@ function ReaderFor({ id }: { id: number }) {
         if (shortTimer.current) clearTimeout(shortTimer.current);
         if (m.place.atEnd && firstOpen.current) {
           shortTimer.current = setTimeout(() => {
+            shortTimer.current = null;
             saver.restored(null);
             saver.moved(m.place);
           }, 5000);
