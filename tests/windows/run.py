@@ -107,7 +107,7 @@ def main():
     check("send every open fic: the other tab", bool(until(lambda: buttons() == ["Sent"])), buttons())
     check("the app took them all", bool(until(lambda: waiting() == [], 40)), waiting())
 
-    got = until(lambda: in_library("5550001"), 90)
+    got = until(lambda: (lambda r: r if r and r[2] else None)(in_library("5550001")), 90)
     check("the FF.net fic is added with every chapter", bool(got) and got[2] == 2, got)
     check("coming back marks it", bool(until(lambda: (ff.switch_to.window(ff.window_handles[1]), ff.refresh(), time.sleep(2), buttons() == ["In library"])[3], 30)), buttons())
     ff.quit()
