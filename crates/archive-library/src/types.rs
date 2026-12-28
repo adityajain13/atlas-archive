@@ -177,6 +177,14 @@ pub struct PassageItem {
     pub after: Option<String>,
 }
 
+/// One answer to one item.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnswerPick {
+    pub fic_id: i64,
+    pub id: String,
+    pub decision: Decision,
+}
+
 /// A reference to one item, as the UI sends it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemRef {

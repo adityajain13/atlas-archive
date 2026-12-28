@@ -50,6 +50,7 @@ export const api: Backend & {
   editEverywhere: async (ficId, old, next) => (await load()).editEverywhere(ficId, old, next),
   editRemove: async (ficId, id) => (await load()).editRemove(ficId, id),
   answer: async (items, decision) => (await load()).answer(items, decision),
+  answerEach: async (picks) => (await load()).answerEach(picks),
   acceptGuesses: async (items) => (await load()).acceptGuesses(items),
   undoLastAnswer: async () => (await load()).undoLastAnswer(),
   listFandoms: async () => (await load()).listFandoms(),

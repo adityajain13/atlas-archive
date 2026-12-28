@@ -16,8 +16,8 @@ mod typos;
 mod wanted;
 
 use archive_library::{
-    Decision, FandomRow, FicDetail, FicPatch, FicSummary, ImportProgress, ItemRef, Library,
-    LibraryInfo, PassageItem, ReadingStatus,
+    AnswerPick, Decision, FandomRow, FicDetail, FicPatch, FicSummary, ImportProgress, ItemRef,
+    Library, LibraryInfo, PassageItem, ReadingStatus,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -150,6 +150,18 @@ async fn answer(
 ) -> Result<(), String> {
     let lib = state.lib.clone();
     blocking(move || lib.answer(&items, decision).map_err(err)).await?;
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn answer_each(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    picks: Vec<AnswerPick>,
+) -> Result<(), String> {
+    let lib = state.lib.clone();
+    blocking(move || lib.answer_each(&picks).map_err(err)).await?;
     changed(&app);
     Ok(())
 }
@@ -636,6 +648,7 @@ pub fn run() {
             list_review,
             list_cuts,
             answer,
+            answer_each,
             accept_guesses,
             undo_last_answer,
             list_fandoms,

@@ -7,9 +7,8 @@ export function canMove(): boolean {
 }
 
 // Slides a row off to one side and closes the gap it leaves. Resolves when the row can be taken out of the list.
-// `putBack` undoes it, for an answer that could not be saved.
-export function slideAway(row: HTMLElement | null, side: 'left' | 'right', delay = 0): { done: Promise<void>; putBack: () => void } {
-  if (!row || !canMove()) return { done: Promise.resolve(), putBack: () => {} };
+export function slideAway(row: HTMLElement | null, side: 'left' | 'right', delay = 0): Promise<void> {
+  if (!row || !canMove()) return Promise.resolve();
   const { paddingTop, paddingBottom } = getComputedStyle(row);
   const gap = parseFloat(getComputedStyle(row.parentElement ?? row).rowGap) || 0;
   const x = side === 'left' ? -56 : 56;
@@ -25,17 +24,10 @@ export function slideAway(row: HTMLElement | null, side: 'left' | 'right', delay
     ],
     { duration: 260, delay, easing: 'ease-in-out', fill: 'forwards' },
   );
-  return {
-    done: anim.finished.then(
-      () => undefined,
-      () => undefined,
-    ),
-    putBack: () => {
-      anim.cancel();
-      row.style.overflow = '';
-      row.style.pointerEvents = '';
-    },
-  };
+  return anim.finished.then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 type WithTransition = Document & { startViewTransition?: (change: () => Promise<void>) => { finished: Promise<void> } };

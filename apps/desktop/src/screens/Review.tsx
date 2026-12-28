@@ -6,7 +6,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Loading } from '../components/Loading';
 import { AllDone } from '../components/AllDone';
 import { Scratch } from '../components/Scratch';
+import { Saving, Spinner } from '../components/Spinner';
 import { slideAway } from '../lib/motion';
+import { allSaved, isSaving, readList, save, takeBack } from '../lib/saveQueue';
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
 import { Notice } from '../components/Notice';
@@ -121,6 +123,10 @@ function byStory(list: PassageItem[]): PassageItem[] {
   return [...groups.values()].flat();
 }
 
+// The names of the rows in the save queue.
+const noteKey = (i: PassageItem) => `note:${keyOf(i)}`;
+const fixKey = (i: { fic_id: number; key: string }) => `fix:${i.fic_id}:${i.key}`;
+
 function isInDialog(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
@@ -146,8 +152,7 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
 
   const load = useCallback(async () => {
     try {
-      const list = byStory(await api.listReview(ficId));
-      await leavingRef.current;
+      const list = byStory(await readList(() => api.listReview(ficId), noteKey, () => leavingRef.current));
       setItems(list);
       setError(null);
       return list;
@@ -178,36 +183,40 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     setFocusIdx(clamped);
   };
 
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
   const answer = async (index: number, decision: Decision) => {
-    if (!items || busyRef.current) return;
-    const item = items[index];
-    if (!item) return;
-    busyRef.current = true;
-    setBusy(true);
+    const item = items?.[index];
+    if (!item || busyRef.current || isSaving(noteKey(item))) return;
     setError(null);
-    // The answer is saved while the note leaves, so the motion costs no time of its own. A cut note is struck through.
-    const row = refs.current[index] ?? null;
-    const note = row?.querySelector('[data-note]');
-    if (decision === 'cut') note?.classList.add('cut-through');
-    const leaving = slideAway(row, decision === 'cut' ? 'left' : 'right', decision === 'cut' ? 110 : 0);
-    leavingRef.current = leaving.done;
-    try {
-      await api.answer([{ fic_id: item.fic_id, id: item.id }], decision);
-      await leaving.done;
-      const next = items.filter((x) => keyOf(x) !== keyOf(item));
-      setItems(next);
-      setLast({ item, decision });
-      // Focus goes to the next item, which takes this one's place. The page does not jump.
-      focusTo(index, next.length);
-      if (next.length === 0) wantFocus.current = false;
-    } catch (e) {
-      note?.classList.remove('cut-through');
-      leaving.putBack();
+    const pick = { fic_id: item.fic_id, id: item.id, decision };
+    save({
+      keys: [noteKey(item)],
+      run: () => api.answer([{ fic_id: item.fic_id, id: item.id }], decision),
+      together: { kind: 'notes', value: pick, run: (picks: (typeof pick)[]) => api.answerEach(picks) },
+    }).catch(async (e) => {
+      // It is on the list again after this read.
+      await load();
+      setLast(null);
       setError(errorText(e, 'That answer could not be saved. Try again.'));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
+    });
+    setLast({ item, decision });
+    // The note leaves while the answer is saved. A cut note is struck through first.
+    const row = refs.current[index] ?? null;
+    if (decision === 'cut') row?.querySelector('[data-note]')?.classList.add('cut-through');
+    const leaving = slideAway(row, decision === 'cut' ? 'left' : 'right', decision === 'cut' ? 110 : 0);
+    leavingRef.current = Promise.all([leavingRef.current, leaving]).then(() => undefined);
+    await leaving;
+    const now = itemsRef.current ?? [];
+    const at = now.findIndex((x) => keyOf(x) === keyOf(item));
+    if (at < 0) return;
+    const next = now.filter((x) => keyOf(x) !== keyOf(item));
+    itemsRef.current = next;
+    setItems(next);
+    // Focus goes to the next item, which takes this one's place. The page does not jump.
+    focusTo(at, next.length);
+    if (next.length === 0) wantFocus.current = false;
   };
 
   const undo = async () => {
@@ -215,7 +224,12 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     busyRef.current = true;
     setBusy(true);
     try {
-      const undone = await api.undoLastAnswer();
+      // An answer still waiting to be saved is only taken off the queue.
+      let undone = 'item' in last && takeBack();
+      if (!undone) {
+        await allSaved();
+        undone = await api.undoLastAnswer();
+      }
       if (undone) {
         const list = await load();
         if (list && 'item' in last) {
@@ -296,6 +310,7 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     setBusy(true);
     setError(null);
     try {
+      await allSaved();
       await api.acceptGuesses(accepting.map((i) => ({ fic_id: i.fic_id, id: i.id })));
       setLast({ accepted: accepting.length });
       await load();
@@ -343,7 +358,8 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           </p>
         </div>
         {guessed.length > 0 && (
-          <button type="button" disabled={busy} onClick={() => setAcceptFor('all')} className={btnPrimary}>
+          <button type="button" disabled={busy} onClick={() => setAcceptFor('all')} className={`${btnPrimary} gap-2`}>
+            {busy && <Spinner />}
             {guessed.length === 1 ? 'Accept the guess' : `Accept all ${formatNumber(guessed.length)} guesses`}
           </button>
         )}
@@ -505,6 +521,7 @@ export function Review() {
         {tab === 'typos' && <TyposReview ficId={ficId} ficTitle={ficTitle} />}
         {tab === 'fandoms' && <NoFandomReview ficId={ficId} />}
       </div>
+      <Saving />
     </div>
   );
 }
@@ -556,8 +573,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
 
   const load = useCallback(async () => {
     try {
-      const list = await api.fixesList(ficId);
-      await leavingRef.current;
+      const list = await readList(() => api.fixesList(ficId), fixKey, () => leavingRef.current);
       setItems(list);
       setError(null);
       return list;
@@ -576,30 +592,37 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   // The list is read again after each change, so the screen shows what the backend holds. A failure is shown after that
   // read, which would otherwise clear it.
   const answerFixes = async (refs: FixRef[], apply: boolean, text: string, from?: HTMLElement) => {
-    const gone = new Set(refs.map((r) => `${r.fic_id}:${r.key}`));
-    setError(null);
-    let failure: string | null = null;
     // The row slides off while the answer is saved. `from` is the button that was pressed in it.
-    const saving = api.fixesAnswer(refs, apply);
-    saving.catch(() => {});
-    leavingRef.current = slideAway(from?.closest('li') ?? null, apply ? 'right' : 'left').done;
-    await leavingRef.current;
-    setItems((prev) => prev && prev.filter((i) => !gone.has(`${i.fic_id}:${i.key}`)));
-    try {
-      await saving;
-      setLast({ text });
-    } catch (e) {
-      failure = errorText(e, 'That answer could not be saved. Try again.');
-    }
-    await load();
-    if (failure) setError(failure);
+    await takeOff(refs, () => api.fixesAnswer(refs, apply), 'That answer could not be saved. Try again.', from, apply ? 'right' : 'left');
+    setLast({ text });
+  };
+
+  const takeOff = async (refs: FixRef[], run: () => Promise<unknown>, problem: string, from: HTMLElement | undefined, side: 'left' | 'right') => {
+    if (refs.some((x) => isSaving(fixKey(x)))) return;
+    setError(null);
+    const gone = new Set(refs.map(fixKey));
+    save({ keys: [...gone], run }).then(
+      () => load(),
+      async (e) => {
+        await load();
+        setLast(null);
+        setError(errorText(e, problem));
+      },
+    );
+    const leaving = slideAway(from?.closest('li') ?? null, side);
+    leavingRef.current = Promise.all([leavingRef.current, leaving]).then(() => undefined);
+    await leaving;
+    setItems((prev) => prev && prev.filter((i) => !gone.has(fixKey(i))));
   };
 
   const undo = async () => {
     setLast(null);
     let failure: string | null = null;
     try {
-      await api.undoLastAnswer();
+      if (!takeBack()) {
+        await allSaved();
+        await api.undoLastAnswer();
+      }
     } catch (e) {
       failure = errorText(e, 'The last answer could not be undone. Try again.');
     }
@@ -607,17 +630,10 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     if (failure) setError(failure);
   };
 
-  const removeEdit = async (item: FixItem) => {
-    setItems((prev) => prev && prev.filter((i) => !(i.fic_id === item.fic_id && i.key === item.key)));
-    setError(null);
-    let failure: string | null = null;
-    try {
-      await api.editRemove(item.fic_id, item.key);
-    } catch (e) {
-      failure = errorText(e, 'That edit could not be removed. Try again.');
-    }
-    await load();
-    if (failure) setError(failure);
+  const removeEdit = (item: FixItem, from: HTMLElement) => {
+    // The Undo line is for the answer before this one, which is no longer the last.
+    setLast(null);
+    return takeOff([item], () => api.editRemove(item.fic_id, item.key), 'That edit could not be removed. Try again.', from, 'left');
   };
 
   const groups = useMemo(() => {
@@ -781,7 +797,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                           <Scratch old={item.old} next={item.new} />
                           {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
                         </p>
-                        <button type="button" className={btnSecondary} onClick={() => void removeEdit(item)}>
+                        <button type="button" className={btnSecondary} onClick={(e) => void removeEdit(item, e.currentTarget)}>
                           Undo
                         </button>
                       </li>

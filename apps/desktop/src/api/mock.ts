@@ -655,6 +655,14 @@ export function createMockBackend(): Backend {
     async listCuts(ficId) {
       return passagesOf(ficId).map((p) => ({ ...p }));
     },
+    async answerEach(picks) {
+      for (const { decision, ...ref } of picks) {
+        const batch = snapshot([ref]);
+        setState(ref, decision);
+        if (batch.length) undo.push(batch);
+      }
+      emitLibrary();
+    },
     async answer(items, decision) {
       const batch = snapshot(items);
       for (const ref of items) setState(ref, decision);

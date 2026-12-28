@@ -4,7 +4,7 @@ use crate::error::{Error, Result};
 use crate::files::{format_unix, now_rfc3339, Layout};
 use crate::stamp;
 use crate::store::{self, StoredReport};
-use crate::types::{Decision, ItemRef, PassageItem};
+use crate::types::{AnswerPick, Decision, ItemRef, PassageItem};
 use crate::Library;
 use archive_core::epub::Epub;
 use archive_core::report::{Category, Item, Outcome, Report};
@@ -240,7 +240,17 @@ impl Library {
             .iter()
             .map(|i| (i.fic_id, i.id.clone(), decision))
             .collect();
-        self.save_answers(&picks)
+        self.save_answers(&picks, false)
+    }
+
+    /// Saves several answers, each its own step for [`Library::undo_last_answer`], and
+    /// builds each book once for all of them.
+    pub fn answer_each(&self, picks: &[AnswerPick]) -> Result<()> {
+        let picks: Vec<(i64, String, Decision)> = picks
+            .iter()
+            .map(|p| (p.fic_id, p.id.clone(), p.decision))
+            .collect();
+        self.save_answers(&picks, true)
     }
 
     /// Applies each item's own suggestion. Items with no suggestion are left alone.
@@ -264,10 +274,10 @@ impl Library {
                 picks.push((i.fic_id, i.id.clone(), d));
             }
         }
-        self.save_answers(&picks)
+        self.save_answers(&picks, false)
     }
 
-    fn save_answers(&self, picks: &[(i64, String, Decision)]) -> Result<()> {
+    fn save_answers(&self, picks: &[(i64, String, Decision)], each: bool) -> Result<()> {
         if picks.is_empty() {
             return Ok(());
         }
@@ -300,16 +310,20 @@ impl Library {
         {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
-            let batch: i64 = tx.query_row(
+            let mut batch: i64 = tx.query_row(
                 "SELECT COALESCE(MAX(batch), 0) + 1 FROM answers WHERE batch > 0",
                 [],
                 |r| r.get(0),
             )?;
             let at = now_rfc3339();
-            let at_ms = stamp::next(&tx)?;
+            let mut at_ms = stamp::next(&tx)?;
             let mut seen: HashSet<(i64, String)> = HashSet::new();
-            for (fic_id, key, word) in &rows {
-                if seen.insert((*fic_id, key.clone())) {
+            for (i, (fic_id, key, word)) in rows.iter().enumerate() {
+                if each && i > 0 {
+                    batch += 1;
+                    at_ms = stamp::next(&tx)?;
+                }
+                if each || seen.insert((*fic_id, key.clone())) {
                     tx.execute(
                         "INSERT INTO answers (fic_id, key, decision, at, batch, at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                         params![fic_id, key, word, at, batch, at_ms],

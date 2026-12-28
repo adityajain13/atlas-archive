@@ -60,6 +60,8 @@ export interface Backend {
   editRemove(ficId: number, id: string): Promise<void>;
   listCuts(ficId: number): Promise<PassageItem[]>;
   answer(items: ItemRef[], decision: Decision): Promise<void>;
+  // Several answers at once, each undone on its own.
+  answerEach(picks: (ItemRef & { decision: Decision })[]): Promise<void>;
   acceptGuesses(items: ItemRef[]): Promise<void>;
   undoLastAnswer(): Promise<boolean>;
   listFandoms(): Promise<FandomRow[]>;

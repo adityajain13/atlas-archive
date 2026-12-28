@@ -59,6 +59,7 @@ export function createBackend(): Backend {
     editEverywhere: (ficId, old, next) => invoke('edit_everywhere', { ficId, old, new: next }),
     editRemove: (ficId, id) => invoke('edit_remove', { ficId, id }),
     answer: (items, decision) => invoke('answer', { items, decision }),
+    answerEach: (picks) => invoke('answer_each', { picks }),
     acceptGuesses: (items) => invoke('accept_guesses', { items }),
     undoLastAnswer: () => invoke('undo_last_answer'),
     listFandoms: () => invoke('list_fandoms'),

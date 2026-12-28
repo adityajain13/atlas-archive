@@ -409,3 +409,23 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* The little ring that turns while something is saved. The mark shows only when the save takes a moment. */
+.spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  border: 2px solid #525e30;
+  border-top-color: #cbdb93;
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.saving {
+  animation: fade-in 160ms 200ms ease-out backwards;
+}

@@ -5,8 +5,8 @@ mod support;
 
 use archive_core::epub::Epub;
 use archive_library::{
-    Decision, FandomRef, FicPatch, FicStatus, ImportOutcome, ImportProgress, ItemRef, Library,
-    ReadingStatus, Site,
+    AnswerPick, Decision, FandomRef, FicPatch, FicStatus, ImportOutcome, ImportProgress, ItemRef,
+    Library, ReadingStatus, Site,
 };
 use std::sync::atomic::AtomicBool;
 use support::*;
@@ -506,6 +506,42 @@ fn fandom_rename_merges_and_colour_redraws() {
     );
     let _ = idb;
     let _: Vec<FandomRef> = Vec::new();
+}
+
+#[test]
+fn answers_saved_together_are_undone_one_at_a_time() {
+    let dir = TempDir::new("each");
+    let lib = open(&dir);
+    let a = write(
+        dir.path(),
+        "a.epub",
+        &ao3_book(101, "Invented One", "Ada Quill", "2/2"),
+    );
+    let id = fic_id(&import_one(&lib, &a));
+    let cuts = lib.list_cuts(id).unwrap();
+    assert!(cuts.len() >= 2);
+    let kept = |lib: &Library| {
+        lib.list_cuts(id)
+            .unwrap()
+            .iter()
+            .filter(|c| c.answered)
+            .count()
+    };
+    let before = kept(&lib);
+    let picks: Vec<AnswerPick> = cuts[..2]
+        .iter()
+        .map(|c| AnswerPick {
+            fic_id: id,
+            id: c.id.clone(),
+            decision: Decision::Keep,
+        })
+        .collect();
+    lib.answer_each(&picks).unwrap();
+    assert_eq!(kept(&lib), before + 2);
+    assert!(lib.undo_last_answer().unwrap());
+    assert_eq!(kept(&lib), before + 1);
+    assert!(lib.undo_last_answer().unwrap());
+    assert_eq!(kept(&lib), before);
 }
 
 #[test]

@@ -10,6 +10,7 @@ fn main() {
             "list_review",
             "list_cuts",
             "answer",
+            "answer_each",
             "accept_guesses",
             "undo_last_answer",
             "list_fandoms",

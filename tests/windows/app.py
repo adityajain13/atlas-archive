@@ -120,7 +120,7 @@ def main():
         page.get_by_text("Fixed by itself").click()
         time.sleep(1)
         shot("typos")
-        row = page.get_by_role("listitem").filter(has_text="\u201cthreatto\u201d to")
+        row = page.get_by_role("listitem").filter(has=page.locator("del", has_text="threatto"))
         row.get_by_role("button", name="Undo").click()
         check("Undo puts the author's text back", bool(until(lambda: "a threatto the boats" in story(), 20)), story()[-900:])
         original = sql("SELECT sha256 FROM originals WHERE fic_id = ? AND current = 1", ao3)[0][0]
