@@ -40,7 +40,7 @@ it('fics with no fandom are in Review, and one choice does several', async () =>
   expect(none.length).toBeGreaterThan(0);
   window.location.hash = '#/review?tab=fandoms';
   render(<App />);
-  const box = await screen.findByLabelText('Fandom');
+  const box = await screen.findByRole('textbox', { name: 'Fandom' });
   if (none.length > 1) await user.click(screen.getByRole('button', { name: 'Tick all' }));
   // The name stays in the box: Save takes it.
   await user.type(box, 'Hollow Keep');

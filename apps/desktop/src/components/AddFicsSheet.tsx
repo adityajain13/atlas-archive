@@ -9,6 +9,7 @@ import { gettingCount, isFinished, rowTitle, statusText, type FetchRow } from '.
 import { useFetch } from '../state/FetchContext';
 import { useImport } from '../state/ImportContext';
 import { Dialog } from './Dialog';
+import { Fold } from './Fold';
 import { Notice } from './Notice';
 import { areaCls, btnPrimary, btnSecondary, btnLinkText } from './ui';
 
@@ -341,8 +342,7 @@ function WantedSection() {
       )}
       <NoLinkPdfs list={noLink} />
       {waiting.length > 0 && (
-        <details>
-          <summary className="inline-flex min-h-11 cursor-pointer items-center text-base">{formatNumber(waiting.length)} waiting</summary>
+        <Fold label="Waiting" count={waiting.length}>
           <ul className="mt-2 divide-y divide-line">
             {waiting.slice(0, shown).map((w) => (
               <li key={w.key} className="flex items-center justify-between gap-3 py-2 text-sm lg:text-base">
@@ -365,7 +365,7 @@ function WantedSection() {
               Show {formatNumber(Math.min(WANTED_PAGE, waiting.length - shown))} more
             </button>
           )}
-        </details>
+        </Fold>
       )}
       {failed.length > 0 && (
         <div className="flex flex-col gap-2">

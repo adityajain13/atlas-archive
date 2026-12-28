@@ -4,6 +4,7 @@ import { api } from '../api';
 import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Loading } from '../components/Loading';
+import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
 import { Notice } from '../components/Notice';
 import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
@@ -396,7 +397,7 @@ export function Review() {
         </ReviewTabButton>
         {(noFandomCount > 0 || tab === 'fandoms') && (
           <ReviewTabButton id="fandoms" selected={tab === 'fandoms'} count={noFandomCount} onPick={pick}>
-            No fandom
+            Fandom
           </ReviewTabButton>
         )}
       </div>
@@ -431,7 +432,7 @@ function ReviewTabButton({
       aria-controls="review-panel"
       tabIndex={selected ? 0 : -1}
       onClick={() => onPick(id)}
-      className={`-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-4 text-base ${
+      className={`-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-base sm:gap-2 sm:px-4 ${
         selected ? 'border-moss text-text' : 'border-transparent text-muted hover:text-text'
       }`}
     >
@@ -620,10 +621,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
               )}
 
               {g.fixed.length > 0 && (
-                <details className="mt-6">
-                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-base text-text">
-                    Fixed by itself ({formatNumber(g.fixed.length)})
-                  </summary>
+                <Fold label="Fixed by itself" count={g.fixed.length} className="mt-6">
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.fixed.slice(0, limitOf(fixedKey)).map((item) => (
                       <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
@@ -652,7 +650,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                       Show more
                     </button>
                   )}
-                </details>
+                </Fold>
               )}
               {g.fixed.length > 0 && (
                 <button
