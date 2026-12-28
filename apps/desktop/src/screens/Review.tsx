@@ -1,4 +1,4 @@
-import { memo, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
@@ -16,6 +16,7 @@ import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/u
 import { errorText } from '../lib/errors';
 import { formatNumber, plural, sentences } from '../lib/format';
 import { useSwipeTabs } from '../lib/useSwipeTabs';
+import { wordDiff } from '../lib/wordDiff';
 import { isTyping, POSITION_LABEL } from '../lib/labels';
 import { useLibrary } from '../state/LibraryContext';
 
@@ -677,6 +678,21 @@ function ReviewTabButton({
 const TYPO_PAGE = 50;
 
 // The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
+// An edit is kept as its whole sentence. Only the words that changed are scratched out; the rest is there to read.
+function EditText({ old, next }: { old: string; next: string }) {
+  const parts = useMemo(() => wordDiff(old, next), [old, next]);
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' '}
+          {p.old === p.new ? p.old : <Scratch old={p.old} next={p.new} />}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnLeft }) {
   const [items, setItems] = useState<FixItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -920,7 +936,7 @@ function TyposReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: OnL
                     {g.edits.slice(0, limitOf(editKey)).map((item) => (
                       <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
-                          <Scratch old={item.old} next={item.new} />
+                          <EditText old={item.old} next={item.new} />
                           {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">

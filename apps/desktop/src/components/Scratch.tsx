@@ -28,20 +28,23 @@ function useSeen<T extends Element>() {
   return [ref, seen] as const;
 }
 
-// The old words scratched out, and the new ones after them.
+// The old words scratched out, and the new ones after them. Either side can be empty: a word put in or taken out.
 export function Scratch({ old, next }: { old: string; next: string }) {
   const [ref, seen] = useSeen<HTMLSpanElement>();
   return (
     <span ref={ref} className={seen ? 'scratch scratch-on' : 'scratch'}>
-      <del className="scratch-old">
-        {old}
-        <span className="pen" aria-hidden="true">
-          <svg viewBox="0 0 100 20" preserveAspectRatio="none">
-            <path d={strokeFor(old)} vectorEffect="non-scaling-stroke" />
-          </svg>
-        </span>
-      </del>{' '}
-      <ins className="scratch-new">{next}</ins>
+      {old && (
+        <del className="scratch-old">
+          {old}
+          <span className="pen" aria-hidden="true">
+            <svg viewBox="0 0 100 20" preserveAspectRatio="none">
+              <path d={strokeFor(old)} vectorEffect="non-scaling-stroke" />
+            </svg>
+          </span>
+        </del>
+      )}
+      {old && next && ' '}
+      {next && <ins className="scratch-new">{next}</ins>}
     </span>
   );
 }
