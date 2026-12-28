@@ -36,6 +36,7 @@ export function Sync() {
       {state.asks.length > 0 && <Asks asks={state.asks} onDone={refresh} onError={setError} />}
       {state.role === 'pc' ? <PcSync state={state} onError={setError} /> : <PhoneSync state={state} onError={setError} />}
       {state.role === 'pc' && !isAndroid() && <KoboCard />}
+      <p className="text-sm text-muted">Fanfiction Archive {__APP_VERSION__}</p>
     </div>
   );
 }

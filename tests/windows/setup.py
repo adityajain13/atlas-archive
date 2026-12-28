@@ -7,7 +7,10 @@ from PIL import ImageGrab
 setup = os.path.abspath(sys.argv[1])
 NAME = "Fanfiction Archive"
 LOCAL, ROAM = os.environ["LOCALAPPDATA"], os.environ["APPDATA"]
-EXE = os.path.join(LOCAL, NAME, "atlas-archive.exe")
+PROGRAMS = os.path.join(os.environ["ProgramW6432"], NAME)
+EXE = os.path.join(PROGRAMS, "atlas-archive.exe")
+OTHER = os.path.join(LOCAL, NAME)
+DATA = os.path.join(ROAM, "ca.adityajain.atlasarchive")
 MENU = os.path.join(ROAM, r"Microsoft\Windows\Start Menu\Programs")
 DESK = os.path.join(os.environ["USERPROFILE"], "Desktop", NAME + ".lnk")
 failed = []
@@ -48,6 +51,14 @@ def at_start():
         return None
 
 
+def listed(name="InstallLocation"):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{NAME}") as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except OSError:
+        return None
+
+
 def target(link):
     out = subprocess.run(["powershell", "-NoProfile", "-Command", f"(New-Object -ComObject WScript.Shell).CreateShortcut('{link}').TargetPath"], capture_output=True, text=True)
     return out.stdout.strip()
@@ -65,13 +76,13 @@ def opened():
     time.sleep(5)
 
 
-def to_front():
+def to_front(verb="Install "):
     """Clicks beside the installer's picture, as a person would. A program started by a script opens behind."""
     user32 = ctypes.windll.user32
     user32.ShowWindow(user32.FindWindowW(None, NAME), 6)
     time.sleep(1)
     box = (ctypes.c_long * 4)()
-    user32.GetWindowRect(user32.FindWindowW(None, "Install " + NAME), box)
+    user32.GetWindowRect(user32.FindWindowW(None, verb + NAME), box)
     pyautogui.click(box[0] + 30, box[3] - 30)
     time.sleep(0.5)
 
@@ -112,10 +123,10 @@ pyautogui.press("tab")
 pyautogui.press("space")
 time.sleep(1)
 shot("setup3")
-pyautogui.press("tab")
+pyautogui.press("tab", presses=2, interval=0.2)  # past Change
 pyautogui.press("enter")
 check("an update adds the desktop shortcut", until(lambda: os.path.exists(DESK), 60))
-check("and starts with Windows", until(lambda: at_start() == EXE + " --hidden"), at_start())
+check("and starts with Windows", until(lambda: at_start() == f'"{EXE}" --hidden'), at_start())
 time.sleep(3)
 shot("setup4")
 pyautogui.press("escape")
@@ -125,8 +136,81 @@ left = [f for f in os.listdir(os.environ["TEMP"]) if f.startswith(NAME)]
 check("no unpacked files stay behind", not left, left)
 
 close_app()
-subprocess.run([os.path.join(LOCAL, NAME, "uninstall.exe"), "/S"])
-check("uninstalling removes the app", until(lambda: not os.path.exists(EXE), 60))
+check("Windows lists version 1.0.0", listed("DisplayVersion") == "1.0.0", listed("DisplayVersion"))
+check("the app is in Program Files", listed() == PROGRAMS, listed())
+
+# Moving: the app goes along with everything that points to it, and other files in the old folder stay
+with open(os.path.join(PROGRAMS, "not ours.txt"), "w") as f:
+    f.write("stays")
+r = subprocess.run(f'"{setup}" /S /D={OTHER}', timeout=300)
+check("it moves to another folder", r.returncode == 0 and os.path.exists(os.path.join(OTHER, "atlas-archive.exe")), r.returncode)
+check("the old copy is gone", not os.path.exists(EXE) and not os.path.exists(os.path.join(PROGRAMS, "uninstall.exe")), os.listdir(PROGRAMS))
+check("a file that is not ours stays", os.listdir(PROGRAMS) == ["not ours.txt"], os.listdir(PROGRAMS))
+check("Windows lists the new folder", listed() == OTHER, listed())
+check("both shortcuts follow", all(target(l).lower().startswith(OTHER.lower()) for l in (DESK, os.path.join(MENU, NAME + ".lnk"))))
+check("start with Windows follows", (at_start() or "").startswith(f'"{OTHER}'), at_start())
+with open(os.path.join(DATA, "firefox.json")) as f:
+    check("Firefox follows", OTHER.lower() in f.read().lower().replace("\\\\", "\\"))
+r = subprocess.run([setup, "/S", f"/D={PROGRAMS}"], timeout=300)
+check("and back to Program Files", r.returncode == 0 and os.path.exists(EXE) and not os.path.exists(OTHER), r.returncode)
+os.remove(os.path.join(PROGRAMS, "not ours.txt"))
+with open(EXE, "rb") as f:
+    whole = f.read()
+check("the app is whole", len(whole) > 5_000_000 and whole[:2] == b"MZ", len(whole))
+
+
+def uninstall(shots, *keys):
+    """Starts it the way Windows' settings do, and answers with the keyboard."""
+    subprocess.Popen(listed("UninstallString"))
+    time.sleep(4)
+    until(drawn, 40)
+    time.sleep(4)
+    to_front("Uninstall ")
+    shot(shots)
+    for key in keys:
+        pyautogui.press(key)
+        time.sleep(0.4)
+        if key == "space":
+            shot(shots + "-box")
+
+
+# Uninstalling keeps the library
+library = os.path.join(DATA, "library", "library.db")
+check("there is a library", os.path.exists(library))
+uninstall("uninstall", "tab", "enter")  # Cancel has the focus, so Enter by accident does nothing
+check("uninstalling removes the app and its folder", until(lambda: not os.path.exists(PROGRAMS), 60), os.path.exists(PROGRAMS) and os.listdir(PROGRAMS))
 check("and its shortcuts", until(lambda: not os.path.exists(DESK) and not os.path.exists(os.path.join(MENU, NAME + ".lnk"))))
+check("and its place in Windows' list", until(lambda: listed("DisplayName") is None))
+check("and the start with Windows", at_start() is None, at_start())
+check("the library stays", os.path.exists(library))
+time.sleep(2)
+shot("uninstalled")
+pyautogui.press("enter")
+work = os.path.join(os.environ["TEMP"], "fanfiction-archive-uninstall")
+check("nothing of the uninstaller stays behind", until(lambda: not os.path.exists(work), 40), os.path.exists(work) and os.listdir(work))
+
+# And with the library, asked for by hand
+check("it installs again", subprocess.run([setup, "/S"], timeout=300).returncode == 0 and os.path.exists(EXE))
+check("the library is still there", os.path.exists(library))
+subprocess.Popen(listed("UninstallString"))
+time.sleep(4)
+until(drawn, 40)
+time.sleep(4)
+to_front("Uninstall ")
+pyautogui.hotkey("shift", "tab")
+time.sleep(0.4)
+pyautogui.press("space")
+time.sleep(1)
+shot("delete")
+pyautogui.press("tab")
+pyautogui.press("tab")
+pyautogui.press("enter")
+check("the library goes when it is ticked", until(lambda: not os.path.exists(DATA), 60))
+check("and the app", until(lambda: not os.path.exists(PROGRAMS), 60))
+time.sleep(2)
+pyautogui.press("enter")
+subprocess.run([setup, "/S"], timeout=300)
+subprocess.run([os.path.join(PROGRAMS, "uninstall.exe"), "/S"])
+check("a quiet uninstall works too", until(lambda: not os.path.exists(PROGRAMS), 60))
 print("FAILED" if failed else "ALL OK", failed)
 sys.exit(1 if failed else 0)

@@ -2,21 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Install Fanfiction Archive</title>
+    <title>Fanfiction Archive</title>
     <link rel="stylesheet" href="setup.css" />
     <script src="setup.js" defer></script>
   </head>
   <body>
     <div class="shelf" data-tauri-drag-region aria-hidden="true">
       <img src="icon.png" alt="" data-tauri-drag-region />
+      <p class="version" id="version" data-tauri-drag-region></p>
     </div>
     <main>
       <div class="bar" data-tauri-drag-region>
-        <button type="button" id="hide" aria-label="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8" /></svg></button>
-        <button type="button" id="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7l-7 7" /></svg></button>
+        <button type="button" id="hide" aria-label="Minimise"><svg viewBox="0 0 16 16"><path d="M3 8.5h10" /></svg></button>
+        <button type="button" id="close" aria-label="Close"><svg viewBox="0 0 16 16"><path d="M3.5 3.5l9 9m0-9l-9 9" /></svg></button>
       </div>
 
-      <form id="choose">
+      <form id="choose" hidden>
         <h1>Fanfiction Archive</h1>
         <p class="lead" id="lead">Your fics in one place, without the author's notes.</p>
         <fieldset>
@@ -30,12 +31,28 @@
           <output id="folder" aria-labelledby="folder_name"></output>
           <button type="button" class="link" id="change">Change</button>
         </div>
+        <p class="asks" id="asks" hidden>Windows will ask for your permission to use this folder.</p>
         <p class="problem" id="problem" role="alert"></p>
         <div class="end"><button type="submit" class="main" id="go">Install</button></div>
       </form>
 
+      <form id="remove" hidden>
+        <h1>Uninstall?</h1>
+        <p class="lead" id="remove_lead">This takes the app off this PC. Your library stays, for when you install it again.</p>
+        <fieldset>
+          <legend class="unseen">Options</legend>
+          <label><input type="checkbox" id="delete_library" /><span class="box"></span>Delete my library too</label>
+        </fieldset>
+        <p class="danger" id="danger" role="status" hidden>Every fic, reading spot, bookmark and fix on this PC is deleted for good. Fics on your phone stay there.</p>
+        <p class="problem" id="remove_problem" role="alert"></p>
+        <div class="end">
+          <button type="button" class="plain" id="keep">Cancel</button>
+          <button type="submit" class="main" id="remove_go">Uninstall</button>
+        </div>
+      </form>
+
       <section id="working" hidden>
-        <h1>Installing</h1>
+        <h1 id="working_title">Installing</h1>
         <p class="lead" role="status">This takes a few seconds.</p>
         <div class="line"><span></span></div>
       </section>

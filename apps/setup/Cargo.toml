@@ -1,20 +1,21 @@
 [package]
 name = "fanfiction-archive-setup"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 publish = false
-description = "The Windows installer window for Fanfiction Archive"
+description = "Installs, updates, moves and uninstalls Fanfiction Archive"
 
 [workspace]
 
 [dependencies]
 tauri = { version = "2.13", features = ["custom-protocol"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.15"
 winreg = "0.55"
-windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem"] }
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading"] }
 
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }

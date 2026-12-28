@@ -71,14 +71,17 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
-      - name: Build the installer and the program
-        run: npx tauri build
+      - name: Build the program
+        run: npx tauri build --no-bundle
 
-      - name: Build the installer window around it
+      - name: Build the uninstaller, then the installer with both inside
         shell: bash
         run: |
-          export APP_SETUP="$(cygpath -w "$(ls "$PWD"/src-tauri/target/release/bundle/nsis/*-setup.exe)")"
+          app="$(cygpath -w "$PWD/src-tauri/target/release/atlas-archive.exe")"
           cd ../setup
+          cargo build --release
+          cp target/release/fanfiction-archive-setup.exe uninstall.exe
+          export SETUP_APP="$app" SETUP_UNINSTALLER="$(cygpath -w "$PWD/uninstall.exe")"
           cargo build --release
           cp target/release/fanfiction-archive-setup.exe "../../Fanfiction Archive Setup.exe"
 
@@ -108,5 +111,5 @@ jobs:
           python tests/windows/setup.py "Fanfiction Archive Setup.exe"
           MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout test.key -out test.crt -subj "/CN=Made up sites" \
             -addext "subjectAltName=DNS:archiveofourown.org,DNS:fanfiction.net,DNS:www.fanfiction.net,DNS:m.fanfiction.net"
-          python tests/windows/run.py apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe fanfiction-archive-firefox.zip test.crt test.key
+          python tests/windows/run.py "Fanfiction Archive Setup.exe" fanfiction-archive-firefox.zip test.crt test.key
           python tests/windows/app.py test.crt test.key

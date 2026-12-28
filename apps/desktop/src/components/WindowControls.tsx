@@ -31,7 +31,7 @@ const BUTTON =
 
 function Icon({ d }: { d: string }) {
   return (
-    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="0.85" aria-hidden="true">
       <path d={d} />
     </svg>
   );

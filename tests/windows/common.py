@@ -6,7 +6,7 @@ import psutil
 from PIL import ImageGrab
 
 DATA = os.path.join(os.environ["APPDATA"], "ca.adityajain.atlasarchive")
-EXE = os.path.join(os.environ["LOCALAPPDATA"], "Fanfiction Archive", "atlas-archive.exe")
+EXE = os.path.join(os.environ["ProgramW6432"], "Fanfiction Archive", "atlas-archive.exe")
 ID = "fanfiction-archive@adityajain.ca"
 AO3, FF = "http://archiveofourown.org", "http://www.fanfiction.net"
 user32 = ctypes.windll.user32

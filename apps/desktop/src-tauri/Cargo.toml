@@ -1,6 +1,6 @@
 [package]
 name = "atlas-archive"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 publish = false
 description = "Fanfiction Archive app: a library for fanfic EPUBs, on desktop and Android"
