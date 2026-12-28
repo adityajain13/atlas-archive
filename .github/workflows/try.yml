@@ -4,24 +4,33 @@ on:
     branches: [windows-test]
 permissions:
   contents: read
+  actions: read
 jobs:
   try:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Try
-        shell: bash
-        working-directory: apps/setup
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52230886445
+          github-token: ${{ github.token }}
+          path: got
+      - name: The way through Windows' permission step
+        shell: pwsh
         run: |
-          cargo build --release 2>&1 | grep -vE "Compiling|Download"
-          cp target/release/fanfiction-archive-setup.exe uninstall.exe && ls -l uninstall.exe
-          export SETUP_APP="$(cygpath -w /c/Windows/System32/notepad.exe)" SETUP_UNINSTALLER="$(cygpath -w "$PWD/uninstall.exe")"
-          cargo build --release 2>&1 | grep -vE "Compiling|Download"
-          cargo clippy --release -- -D warnings 2>&1 | grep -vE "Compiling|Checking|Download"
-          export MSYS_NO_PATHCONV=1
-          cp target/release/fanfiction-archive-setup.exe setup.exe
-          ./setup.exe /S; echo "ok   quiet install $?"; ls -l "/c/Program Files/Fanfiction Archive"
-          reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Fanfiction Archive"
-          ./setup.exe /S "/D=C:\\Games\\Fanfiction Archive"; echo "ok   move $?"; ls -l "/c/Program Files/Fanfiction Archive" /c/Games/*
-          "/c/Games/Fanfiction Archive/uninstall.exe" /S; sleep 14; ls -l /c/Games; ls "$TEMP" | grep -i fanfic
-          echo finished
+          $setup = (Get-ChildItem got -Recurse -Filter "*Setup.exe").FullName
+          $f = "C:\Program Files\Fanfiction Archive"
+          mkdir $f | Out-Null
+          # Folders cannot be made here, files can: the installer's own try fails, so it must go through "runas"
+          icacls $f /deny "${env:USERNAME}:(AD)" | Out-Null
+          try { mkdir "$f\x" -ErrorAction Stop; "FAILED  the folder is not closed" } catch { "ok   the folder is closed" }
+          Start-Job { 1..100 | % { Get-CimInstance Win32_Process -Filter "CommandLine like '%--place%' or CommandLine like '%--clear%'" | % { $_.CommandLine }; Start-Sleep -Milliseconds 60 } } -Name watch | Out-Null
+          Start-Sleep 3
+          $p = Start-Process $setup "/S" -Wait -PassThru; "ok   install code $($p.ExitCode)"
+          Get-ChildItem $f | % { "ok   $($_.Name) $($_.Length)" }
+          $u = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Fanfiction Archive").QuietUninstallString; "ok   $u"
+          Wait-Job watch | Out-Null; Receive-Job watch | Sort-Object -Unique | % { "ok   seen: $_" }
+          cmd /c $u; Start-Sleep 14
+          "ok   app left: $(Test-Path "$f\atlas-archive.exe")  folder left: $(Test-Path $f)"
+          # And when the administrator's part fails, the installer must say so
+          mkdir $f -Force | Out-Null; icacls $f /deny "${env:USERNAME}:(AD,WD)" | Out-Null
+          $p = Start-Process $setup "/S" -Wait -PassThru; "ok   refused code $($p.ExitCode)"
