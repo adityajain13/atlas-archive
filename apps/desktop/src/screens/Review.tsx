@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
@@ -7,8 +7,8 @@ import { Loading } from '../components/Loading';
 import { AllDone } from '../components/AllDone';
 import { Scratch } from '../components/Scratch';
 import { Saving, Spinner } from '../components/Spinner';
-import { slideAway } from '../lib/motion';
-import { allSaved, isSaving, readList, save, takeBack } from '../lib/saveQueue';
+import { leave } from '../lib/motion';
+import { allSaved, isSaving, keepRows, readList, save, takeBack } from '../lib/saveQueue';
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
 import { Notice } from '../components/Notice';
@@ -24,40 +24,65 @@ const excerpt = (text: string) => (text.length > 60 ? `${text.slice(0, 60).trim(
 
 type Last = { item: PassageItem; decision: Decision } | { accepted: number } | null;
 
-interface ItemProps {
-  item: PassageItem;
-  index: number;
-  focused: boolean;
-  expanded: boolean;
-  register: (index: number, el: HTMLLIElement | null) => void;
-  onFocusItem: (index: number) => void;
-  onAnswer: (index: number, decision: Decision) => void;
-  onToggleExpand: (key: string) => void;
+// What a row can do. One object for the life of the list, so that a row is drawn again only when it changed itself.
+interface RowActions {
+  register: (key: string, el: HTMLLIElement | null) => void;
+  focus: (key: string) => void;
+  answer: (key: string, decision: Decision) => void;
+  toggle: (key: string) => void;
 }
 
+interface ItemProps {
+  item: PassageItem;
+  focused: boolean;
+  expanded: boolean;
+  actions: RowActions;
+}
+
+const LONG_TEXT = 360;
+
 // One unsure part: where it is, the text, why it was flagged, the app's guess, and the two answers.
-function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onAnswer, onToggleExpand }: ItemProps) {
+const ReviewItem = memo(function ReviewItem({ item, focused, expanded, actions }: ItemProps) {
+  const key = keyOf(item);
+  const guessId = useId();
+  const rowRef = useRef<HTMLLIElement | null>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [showFull, setShowFull] = useState(false);
+  const long = item.text.length > LONG_TEXT;
 
-  useLayoutEffect(() => {
-    const el = textRef.current;
-    if (!el || showFull) return;
-    setOverflows(el.scrollHeight > el.clientHeight + 1);
-  }, [item.text, showFull]);
+  // A long text is measured when its row comes on the screen. Measuring all of them at the start would lay out the list.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || !long || showFull) return;
+    const measure = () => {
+      const el = textRef.current;
+      if (el) setOverflows(el.scrollHeight > el.clientHeight + 1);
+    };
+    const onShown = (e: Event) => {
+      if (!(e as Event & { skipped?: boolean }).skipped) measure();
+    };
+    row.addEventListener('contentvisibilityautostatechange', onShown);
+    return () => row.removeEventListener('contentvisibilityautostatechange', onShown);
+  }, [long, showFull]);
+
+  useEffect(() => {
+    actions.register(key, rowRef.current);
+    return () => actions.register(key, null);
+  }, [actions, key]);
 
   const guess = item.guess;
   const guessWord = guess === 'cut' ? 'Cut' : guess === 'keep' ? 'Keep' : null;
-  const clamped = !showFull && (overflows || item.text.length > 360);
+  const clamped = !showFull && long;
 
   return (
     <li
-      ref={(el) => register(index, el)}
+      ref={rowRef}
       tabIndex={-1}
-      data-index={index}
-      onFocus={() => onFocusItem(index)}
-      className={`rounded-2xl border bg-surface p-5 focus:outline-none ${focused ? 'border-moss' : 'border-line'}`}
+      data-row
+      data-flip
+      onFocus={() => actions.focus(key)}
+      className={`long-row rounded-2xl border bg-surface p-5 focus:outline-none ${focused ? 'border-moss' : 'border-line'}`}
     >
       <p className="text-sm text-muted lg:text-base">
         {item.chapter}, {POSITION_LABEL[item.position]}
@@ -65,7 +90,7 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
       <p ref={textRef} className={`mt-2 text-base text-text lg:text-lg ${clamped ? 'line-clamp-6' : ''}`}>
         <span data-note>{item.text}</span>
       </p>
-      {(overflows || showFull) && item.text.length > 360 && (
+      {(overflows || showFull) && long && (
         <button type="button" onClick={() => setShowFull((v) => !v)} className={`${btnLinkText} mt-1`}>
           {showFull ? 'Show less' : 'Show more'}
         </button>
@@ -79,17 +104,17 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
         )}
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" onClick={() => onAnswer(index, 'cut')} className={guess === 'cut' ? btnGuess : btnSecondary} aria-describedby={`g-${index}`}>
+        <button type="button" onClick={() => actions.answer(key, 'cut')} className={guess === 'cut' ? btnGuess : btnSecondary} aria-describedby={guessId}>
           Cut
         </button>
-        <button type="button" onClick={() => onAnswer(index, 'keep')} className={guess === 'keep' ? btnGuess : btnSecondary} aria-describedby={`g-${index}`}>
+        <button type="button" onClick={() => actions.answer(key, 'keep')} className={guess === 'keep' ? btnGuess : btnSecondary} aria-describedby={guessId}>
           Keep
         </button>
-        <button type="button" aria-expanded={expanded} onClick={() => onToggleExpand(keyOf(item))} className={btnSecondary}>
+        <button type="button" aria-expanded={expanded} onClick={() => actions.toggle(key)} className={btnSecondary}>
           See in chapter
         </button>
       </div>
-      <span id={`g-${index}`} className="sr-only">
+      <span id={guessId} className="sr-only">
         {guessWord ? `The app's guess is ${guessWord.toLowerCase()}.` : 'No guess.'}
       </span>
       {expanded && (
@@ -110,7 +135,7 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
       )}
     </li>
   );
-}
+});
 
 // The parts of one story together, the stories in the order they first come.
 function byStory(list: PassageItem[]): PassageItem[] {
@@ -126,6 +151,23 @@ function byStory(list: PassageItem[]): PassageItem[] {
 // The names of the rows in the save queue.
 const noteKey = (i: PassageItem) => `note:${keyOf(i)}`;
 const fixKey = (i: { fic_id: number; key: string }) => `fix:${i.fic_id}:${i.key}`;
+
+const FIRST_ROWS = 12;
+
+// Reads a list at the start, and again when the library's own count changes. While the person is answering, each saved
+// answer changes the count, so the reading waits until that has been still for a moment.
+function useReload(load: () => Promise<unknown>, count: number) {
+  const done = useRef<unknown>(null);
+  useEffect(() => {
+    if (done.current !== load) {
+      done.current = load;
+      void load();
+      return;
+    }
+    const t = setTimeout(() => void load(), 600);
+    return () => clearTimeout(t);
+  }, [load, count]);
+}
 
 function isInDialog(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
@@ -144,16 +186,17 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   const [acceptFor, setAcceptFor] = useState<number | 'all' | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const wantFocus = useRef(false);
-  const refs = useRef<(HTMLLIElement | null)[]>([]);
-  // A row on its way out. The app says that the library changed as soon as the answer is saved, and a list read then
-  // waits for the row, or it would vanish halfway.
-  const leavingRef = useRef<Promise<void>>(Promise.resolve());
+  const wantFocus = useRef<false | 'show' | 'still'>(false);
+  // Goes up with each wish for focus, as the place in the list can be the same as before.
+  const [focusAsk, setFocusAsk] = useState(0);
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  // The first rows are drawn at once and the rest right after, so that a long list opens without a wait.
+  const [all, setAll] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const list = byStory(await readList(() => api.listReview(ficId), noteKey, () => leavingRef.current));
-      setItems(list);
+      const list = byStory(await readList(() => api.listReview(ficId), noteKey));
+      setItems((before) => keepRows(before, list, keyOf));
       setError(null);
       return list;
     } catch (e) {
@@ -162,34 +205,37 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     }
   }, [ficId]);
 
-  useEffect(() => {
-    void load();
-  }, [load, reviewCount]);
+  useReload(load, reviewCount);
 
-  const register = useCallback((index: number, el: HTMLLIElement | null) => {
-    refs.current[index] = el;
-  }, []);
+  const ready = items !== null;
+  useEffect(() => {
+    if (ready) startTransition(() => setAll(true));
+  }, [ready]);
 
   // Moves focus only when the person moves it with a key or an answer, so the page does not jump on load.
   useEffect(() => {
     if (!wantFocus.current || !items) return;
+    const item = items[focusIdx];
+    // An answered row's place is taken by the next one, which is where the person looks already.
+    if (item) rows.current.get(keyOf(item))?.focus({ preventScroll: wantFocus.current === 'still' });
     wantFocus.current = false;
-    refs.current[focusIdx]?.focus();
-  }, [focusIdx, items]);
+  }, [focusIdx, items, focusAsk]);
 
-  const focusTo = (index: number, count: number) => {
+  const focusTo = (index: number, count: number, how: 'show' | 'still' = 'show') => {
     const clamped = Math.max(0, Math.min(index, count - 1));
-    wantFocus.current = true;
+    wantFocus.current = how;
+    setFocusAsk((n) => n + 1);
     setFocusIdx(clamped);
   };
 
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
-  const answer = async (index: number, decision: Decision) => {
-    const item = items?.[index];
+  const answer = (key: string, decision: Decision) => {
+    const now = itemsRef.current ?? [];
+    const at = now.findIndex((x) => keyOf(x) === key);
+    const item = now[at];
     if (!item || busyRef.current || isSaving(noteKey(item))) return;
-    setError(null);
     const pick = { fic_id: item.fic_id, id: item.id, decision };
     save({
       keys: [noteKey(item)],
@@ -201,22 +247,22 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       setLast(null);
       setError(errorText(e, 'That answer could not be saved. Try again.'));
     });
-    setLast({ item, decision });
-    // The note leaves while the answer is saved. A cut note is struck through first.
-    const row = refs.current[index] ?? null;
-    if (decision === 'cut') row?.querySelector('[data-note]')?.classList.add('cut-through');
-    const leaving = slideAway(row, decision === 'cut' ? 'left' : 'right', decision === 'cut' ? 110 : 0);
-    leavingRef.current = Promise.all([leavingRef.current, leaving]).then(() => undefined);
-    await leaving;
-    const now = itemsRef.current ?? [];
-    const at = now.findIndex((x) => keyOf(x) === keyOf(item));
-    if (at < 0) return;
-    const next = now.filter((x) => keyOf(x) !== keyOf(item));
-    itemsRef.current = next;
-    setItems(next);
-    // Focus goes to the next item, which takes this one's place. The page does not jump.
-    focusTo(at, next.length);
-    if (next.length === 0) wantFocus.current = false;
+    const row = rows.current.get(key) ?? null;
+    const next = now.filter((x) => x !== item);
+    leave(
+      row,
+      decision === 'cut' ? 'left' : 'right',
+      () => {
+        itemsRef.current = next;
+        setItems(next);
+        setError(null);
+        setLast({ item, decision });
+        // Focus goes to the next item, which takes this one's place. The page does not jump.
+        focusTo(at, next.length, 'still');
+        if (next.length === 0) wantFocus.current = false;
+      },
+      decision === 'cut' ? row?.querySelector('[data-note]') : null,
+    );
   };
 
   const undo = async () => {
@@ -263,11 +309,11 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           break;
         case 'c':
         case 'C':
-          void answer(focusIdx, 'cut');
+          if (items[focusIdx]) answer(keyOf(items[focusIdx]), 'cut');
           break;
         case 'k':
         case 'K':
-          void answer(focusIdx, 'keep');
+          if (items[focusIdx]) answer(keyOf(items[focusIdx]), 'keep');
           break;
         case 'z':
         case 'Z':
@@ -288,6 +334,19 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       else next.add(key);
       return next;
     });
+
+  // The rows keep one set of functions, which always calls the newest ones.
+  const newest = useRef({ answer, toggleExpand });
+  newest.current = { answer, toggleExpand };
+  const actions = useMemo<RowActions>(
+    () => ({
+      register: (key, el) => void (el ? rows.current.set(key, el) : rows.current.delete(key)),
+      focus: (key) => setFocusIdx(Math.max(0, (itemsRef.current ?? []).findIndex((x) => keyOf(x) === key))),
+      answer: (key, decision) => newest.current.answer(key, decision),
+      toggle: (key) => newest.current.toggleExpand(key),
+    }),
+    [],
+  );
 
   const guessed = (items ?? []).filter((i) => i.guess !== null);
   const stories = useMemo(() => {
@@ -394,11 +453,11 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           )}
         </AllDone>
       ) : (
-        stories.map((g) => {
+        stories.filter((g) => all || g.from < FIRST_ROWS).map((g) => {
           const mine = g.items.filter((i) => i.guess !== null).length;
           return (
             <section key={g.id} aria-labelledby={`notes-fic-${g.id}`} className="mt-8 first:mt-6">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div data-flip className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <h2 id={`notes-fic-${g.id}`} className="min-w-0 text-xl font-semibold tracking-tight lg:text-2xl">
                   {g.title} <span className="count-pop text-sm font-normal tabular-nums tracking-normal text-mossLight" key={g.items.length}>{formatNumber(g.items.length)}</span>
                 </h2>
@@ -409,19 +468,15 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                 )}
               </div>
               <ol className="mt-3 flex flex-col gap-3" aria-label={`Parts to review in ${g.title}`}>
-                {g.items.map((item, i) => {
+                {(all ? g.items : g.items.slice(0, FIRST_ROWS)).map((item, i) => {
                   const index = g.from + i;
                   return (
                     <ReviewItem
                       key={keyOf(item)}
                       item={item}
-                      index={index}
                       focused={index === focusIdx}
                       expanded={expanded.has(keyOf(item))}
-                      register={register}
-                      onFocusItem={setFocusIdx}
-                      onAnswer={(at, d) => void answer(at, d)}
-                      onToggleExpand={toggleExpand}
+                      actions={actions}
                     />
                   );
                 })}
@@ -514,7 +569,7 @@ export function Review() {
             Fandom
           </ReviewTabButton>
         )}
-        {line && <span aria-hidden="true" className="absolute -bottom-px h-0.5 bg-moss transition-[left,width] duration-200 ease-out" style={line} />}
+        {line && <span aria-hidden="true" className="absolute -bottom-px left-0 h-0.5 w-px origin-left bg-moss transition-transform duration-200 ease-out" style={{ transform: `translateX(${line.left}px) scaleX(${line.width})` }} />}
       </div>
       <div role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${tab}`}>
         {tab === 'notes' && <NotesReview ficId={ficId} ficTitle={ficTitle} />}
@@ -567,14 +622,11 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<{ text: string } | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
-  // A row on its way out. The app says that the library changed as soon as the answer is saved, and a list read then
-  // waits for the row, or it would vanish halfway.
-  const leavingRef = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback(async () => {
     try {
-      const list = await readList(() => api.fixesList(ficId), fixKey, () => leavingRef.current);
-      setItems(list);
+      const list = await readList(() => api.fixesList(ficId), fixKey);
+      setItems((before) => keepRows(before, list, fixKey));
       setError(null);
       return list;
     } catch (e) {
@@ -584,35 +636,44 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   }, [ficId]);
 
   const { typosCount } = useLibrary();
-  useEffect(() => {
-    void load();
-  }, [load, typosCount]);
+  useReload(load, typosCount);
 
   // Rows that are answered leave the list at once. If the backend refuses, the list is read again, which puts them back.
-  // The list is read again after each change, so the screen shows what the backend holds. A failure is shown after that
-  // read, which would otherwise clear it.
-  const answerFixes = async (refs: FixRef[], apply: boolean, text: string, from?: HTMLElement) => {
-    // The row slides off while the answer is saved. `from` is the button that was pressed in it.
-    await takeOff(refs, () => api.fixesAnswer(refs, apply), 'That answer could not be saved. Try again.', from, apply ? 'right' : 'left');
-    setLast({ text });
-  };
+  // A failure is shown after that read, which would otherwise clear it.
+  const answerFixes = (refs: FixRef[], apply: boolean, text: string, from?: HTMLElement) =>
+    // `from` is the button that was pressed in the row.
+    takeOff(refs, () => api.fixesAnswer(refs, apply), 'That answer could not be saved. Try again.', from, apply ? 'right' : 'left', { text });
 
-  const takeOff = async (refs: FixRef[], run: () => Promise<unknown>, problem: string, from: HTMLElement | undefined, side: 'left' | 'right') => {
+  // The lists of the other groups can change with an answer, so they are read again when the last one is saved.
+  const reading = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(reading.current), []);
+
+  const takeOff = (
+    refs: FixRef[],
+    run: () => Promise<unknown>,
+    problem: string,
+    from: HTMLElement | undefined,
+    side: 'left' | 'right',
+    said: { text: string } | null,
+  ) => {
     if (refs.some((x) => isSaving(fixKey(x)))) return;
-    setError(null);
     const gone = new Set(refs.map(fixKey));
     save({ keys: [...gone], run }).then(
-      () => load(),
+      () => {
+        clearTimeout(reading.current);
+        reading.current = setTimeout(() => void load(), 500);
+      },
       async (e) => {
         await load();
         setLast(null);
         setError(errorText(e, problem));
       },
     );
-    const leaving = slideAway(from?.closest('li') ?? null, side);
-    leavingRef.current = Promise.all([leavingRef.current, leaving]).then(() => undefined);
-    await leaving;
-    setItems((prev) => prev && prev.filter((i) => !gone.has(fixKey(i))));
+    leave(from?.closest('li') ?? null, side, () => {
+      setError(null);
+      setLast(said);
+      setItems((prev) => prev && prev.filter((i) => !gone.has(fixKey(i))));
+    });
   };
 
   const undo = async () => {
@@ -630,11 +691,9 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     if (failure) setError(failure);
   };
 
-  const removeEdit = (item: FixItem, from: HTMLElement) => {
-    // The Undo line is for the answer before this one, which is no longer the last.
-    setLast(null);
-    return takeOff([item], () => api.editRemove(item.fic_id, item.key), 'That edit could not be removed. Try again.', from, 'left');
-  };
+  // The Undo line is for the answer before this one, which is no longer the last: it goes.
+  const removeEdit = (item: FixItem, from: HTMLElement) =>
+    takeOff([item], () => api.editRemove(item.fic_id, item.key), 'That edit could not be removed. Try again.', from, 'left', null);
 
   const groups = useMemo(() => {
     const byFic = new Map<number, { title: string; unsure: FixItem[]; fixed: FixItem[]; edits: FixItem[] }>();
@@ -699,16 +758,16 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           const editKey = `${g.id}:edits`;
           return (
             <section key={g.id} aria-labelledby={`typos-fic-${g.id}`} className="mt-8 first:mt-6">
-              <h2 id={`typos-fic-${g.id}`} className="text-xl font-semibold tracking-tight lg:text-2xl">
+              <h2 id={`typos-fic-${g.id}`} data-flip className="text-xl font-semibold tracking-tight lg:text-2xl">
                 {g.title}
               </h2>
 
               {g.unsure.length > 0 && (
                 <div className="mt-4">
-                  <h3 className="text-sm font-medium uppercase tracking-wider text-muted">Not sure</h3>
+                  <h3 data-flip className="text-sm font-medium uppercase tracking-wider text-muted">Not sure</h3>
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.unsure.slice(0, limitOf(unsureKey)).map((item) => (
-                      <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
+                      <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
                           {item.before}
                           <Scratch old={item.old} next={item.new} />
@@ -719,14 +778,14 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                           <button
                             type="button"
                             className={btnGuess}
-                            onClick={(e) => void answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Changed.', e.currentTarget)}
+                            onClick={(e) => answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Changed.', e.currentTarget)}
                           >
                             Change
                           </button>
                           <button
                             type="button"
                             className={btnSecondary}
-                            onClick={(e) => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Left as it was.', e.currentTarget)}
+                            onClick={(e) => answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Left as it was.', e.currentTarget)}
                           >
                             Leave it
                           </button>
@@ -746,7 +805,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                 <Fold label="Fixed by itself" count={g.fixed.length} className="mt-6">
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.fixed.slice(0, limitOf(fixedKey)).map((item) => (
-                      <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
+                      <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
                           {item.before}
                           <Scratch old={item.old} next={item.new} />
@@ -756,7 +815,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                           <button
                             type="button"
                             className={btnSecondary}
-                            onClick={(e) => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Put back.', e.currentTarget)}
+                            onClick={(e) => answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Put back.', e.currentTarget)}
                           >
                             Undo
                           </button>
@@ -774,9 +833,10 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
               {g.fixed.length > 0 && (
                 <button
                   type="button"
+                  data-flip
                   className={`${btnLinkText} mt-3`}
                   onClick={() =>
-                    void answerFixes(
+                    answerFixes(
                       g.fixed.map((i) => ({ fic_id: i.fic_id, key: i.key })),
                       true,
                       'Marked as fine.',
@@ -789,15 +849,15 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
 
               {g.edits.length > 0 && (
                 <div className="mt-6">
-                  <h3 className="text-sm font-medium uppercase tracking-wider text-muted">Your edits</h3>
+                  <h3 data-flip className="text-sm font-medium uppercase tracking-wider text-muted">Your edits</h3>
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.edits.slice(0, limitOf(editKey)).map((item) => (
-                      <li key={item.key} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+                      <li key={item.key} data-flip className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
                           <Scratch old={item.old} next={item.new} />
                           {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
                         </p>
-                        <button type="button" className={btnSecondary} onClick={(e) => void removeEdit(item, e.currentTarget)}>
+                        <button type="button" className={btnSecondary} onClick={(e) => removeEdit(item, e.currentTarget)}>
                           Undo
                         </button>
                       </li>

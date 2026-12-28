@@ -114,15 +114,24 @@
   color: #8f928b;
   text-decoration: none;
 }
-.scratch-old svg {
+/* The stroke is drawn by a window that slides over it while the stroke itself stays where it is. */
+.pen,
+.pen svg {
   position: absolute;
-  left: -3px;
-  top: 0;
-  width: calc(100% + 6px);
+  inset: 0;
+  width: 100%;
   height: 100%;
-  overflow: visible;
+}
+.pen {
+  inset: -2px -4px;
+  width: auto;
+  height: auto;
+  overflow: hidden;
   pointer-events: none;
-  clip-path: inset(-4px 101% -4px -4px);
+  transform: translateX(-100%);
+}
+.pen svg {
+  transform: translateX(100%);
 }
 .scratch-old path {
   fill: none;
@@ -139,18 +148,29 @@
   text-decoration: none;
   opacity: 0;
 }
-.scratch-on svg {
+.scratch-on .pen {
   animation: pen 380ms 120ms cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+.scratch-on .pen svg {
+  animation: pen-hold 380ms 120ms cubic-bezier(0.5, 0, 0.3, 1) both;
 }
 .scratch-on .scratch-new {
   animation: write 240ms 420ms ease-out both;
 }
 @keyframes pen {
   from {
-    clip-path: inset(-4px 101% -4px -4px);
+    transform: translateX(-100%);
   }
   to {
-    clip-path: inset(-4px -4px -4px -4px);
+    transform: none;
+  }
+}
+@keyframes pen-hold {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
   }
 }
 @keyframes write {
@@ -168,16 +188,18 @@
   max-width: 100%;
 }
 
-/* A note being cut: a line runs through all its text. */
-.cut-through {
-  background: linear-gradient(#e06c75, #e06c75) no-repeat 0 55% / 0 2px;
-  animation: cut-through 150ms ease-out forwards;
+/* The line through a note that was cut. */
+.strike {
+  position: absolute;
+  height: 2px;
+  background: #e06c75;
+  transform-origin: left;
 }
-@keyframes cut-through {
-  to {
-    background-size: 100% 2px;
-    color: #8f928b;
-  }
+
+/* A row of a long list. One that is off the screen is not laid out or drawn, so the length of the list costs nothing. */
+.long-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 230px;
 }
 
 /* A page of the app coming in. */
@@ -202,9 +224,18 @@
   }
 }
 .cover-lift {
-  transition:
-    transform 180ms ease-out,
-    box-shadow 180ms ease-out;
+  transition: transform 180ms ease-out;
+}
+/* The shadow is always there and only fades in, which costs less than growing one. */
+.cover-lift::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 8px;
+  box-shadow: 0 14px 24px -10px #000;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
 }
 .cover-lift:active {
   transform: scale(0.97);
@@ -212,7 +243,9 @@
 @media (hover: hover) and (pointer: fine) {
   .cover-lift:hover {
     transform: translateY(-6px) rotate(-1deg);
-    box-shadow: 0 14px 24px -10px #000;
+  }
+  .cover-lift:hover::after {
+    opacity: 1;
   }
   .cover-lift:active {
     transform: translateY(-2px) scale(0.98);
@@ -260,19 +293,15 @@
   }
 }
 
-/* A fold opens by its height, where the engine can. */
-.fold {
-  interpolate-size: allow-keywords;
+/* What a fold opens. */
+.fold[open] > :not(summary) {
+  animation: fold-in 200ms cubic-bezier(0.2, 0, 0, 1);
 }
-.fold::details-content {
-  height: 0;
-  overflow: clip;
-  transition:
-    height 220ms ease-out,
-    content-visibility 220ms allow-discrete;
-}
-.fold[open]::details-content {
-  height: auto;
+@keyframes fold-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
 }
 
 /* The turning pages of the loading book. */
@@ -329,12 +358,31 @@
 }
 
 /* The turning globe: its meridians go from one edge to the other. */
-.globe ellipse {
-  transform-box: fill-box;
-  transform-origin: center;
+.globe {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 1.25px solid currentColor;
+  border-radius: 50%;
+}
+.globe::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.6px);
+  height: 1.25px;
+  background: currentColor;
+}
+.globe i {
+  position: absolute;
+  inset: -1.25px;
+  border: 1.25px solid currentColor;
+  border-radius: 50%;
   animation: globe 2.4s linear infinite;
 }
-.globe ellipse:last-child {
+.globe i:last-child {
   animation-delay: -1.2s;
 }
 @keyframes globe {

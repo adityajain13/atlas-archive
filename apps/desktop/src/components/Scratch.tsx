@@ -35,9 +35,11 @@ export function Scratch({ old, next }: { old: string; next: string }) {
     <span ref={ref} className={seen ? 'scratch scratch-on' : 'scratch'}>
       <del className="scratch-old">
         {old}
-        <svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">
-          <path d={strokeFor(old)} vectorEffect="non-scaling-stroke" />
-        </svg>
+        <span className="pen" aria-hidden="true">
+          <svg viewBox="0 0 100 20" preserveAspectRatio="none">
+            <path d={strokeFor(old)} vectorEffect="non-scaling-stroke" />
+          </svg>
+        </span>
       </del>{' '}
       <ins className="scratch-new">{next}</ins>
     </span>

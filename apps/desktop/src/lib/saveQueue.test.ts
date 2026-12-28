@@ -58,11 +58,28 @@ it('never shows a row that is being saved, nor one from a list read before its s
     },
   });
   const read = async () => stored;
-  expect(await q.readList(read, (k) => k, async () => {})).toEqual(['b']);
+  expect(await q.readList(read, (k) => k)).toEqual(['b']);
   // The save ends between the read and the use of the list.
-  const list = await q.readList(read, (k) => k, async () => {
-    g.open();
-    await saving;
-  });
+  let first = true;
+  const list = await q.readList(async () => {
+    const old = stored;
+    if (first) {
+      first = false;
+      g.open();
+      await saving;
+    }
+    return old;
+  }, (k) => k);
   expect(list).toEqual(['b']);
+});
+
+it('keeps the rows that did not change', () => {
+  const a = { id: 'a', text: '1' };
+  const b = { id: 'b', text: '2' };
+  const before = [a, b];
+  const key = (i: { id: string }) => i.id;
+  expect(q.keepRows(before, [{ ...a }, { ...b }], key)).toBe(before);
+  const next = q.keepRows(before, [{ ...a }, { ...b, text: '3' }], key);
+  expect(next[0]).toBe(a);
+  expect(next[1].text).toBe('3');
 });

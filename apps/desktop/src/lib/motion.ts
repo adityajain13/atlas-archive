@@ -6,28 +6,102 @@ export function canMove(): boolean {
   return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
-// Slides a row off to one side and closes the gap it leaves. Resolves when the row can be taken out of the list.
-export function slideAway(row: HTMLElement | null, side: 'left' | 'right', delay = 0): Promise<void> {
-  if (!row || !canMove()) return Promise.resolve();
-  const { paddingTop, paddingBottom } = getComputedStyle(row);
-  const gap = parseFloat(getComputedStyle(row.parentElement ?? row).rowGap) || 0;
-  const x = side === 'left' ? -56 : 56;
-  const full = { height: `${row.offsetHeight}px`, marginBottom: '0px', paddingTop, paddingBottom };
-  const gone = { transform: `translateX(${x}px) rotate(${x / 40}deg)`, opacity: 0 };
-  row.style.overflow = 'hidden';
-  row.style.pointerEvents = 'none';
-  const anim = row.animate(
-    [
-      { transform: 'none', opacity: 1, ...full },
-      { ...gone, ...full, offset: 0.6 },
-      { ...gone, height: '0px', marginBottom: `${-gap}px`, paddingTop: '0px', paddingBottom: '0px' },
-    ],
-    { duration: 260, delay, easing: 'ease-in-out', fill: 'forwards' },
-  );
-  return anim.finished.then(
-    () => undefined,
-    () => undefined,
-  );
+// Only transform and opacity are animated here: the graphics chip moves those on its own, at the full rate of the
+// screen, also while the page is busy. Sizes and margins would lay out the whole list again on every frame.
+const LEAVE_MS = 240;
+const CLOSE_MS = 300;
+const STRIKE_MS = 140;
+// The moves still going, so that a quick second answer goes on from where the rows are.
+const closing = new WeakMap<Element, Animation>();
+
+// Takes a row out of a list. `remove` changes the list at once; a picture of the row flies off to one side, and what is
+// under it slides up into the gap. `strike` is text in the row to draw a line through first. Everything that stands in
+// the list and must move along has data-flip.
+export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: () => void, strike?: Element | null): void {
+  if (!row || !canMove()) {
+    remove();
+    return;
+  }
+  const box = row.getBoundingClientRect();
+  const lines = strike ? linesOf(strike, box) : [];
+
+  // What is on the screen under the row, or will be when it is gone.
+  const all = [...document.querySelectorAll<HTMLElement>('[data-flip]')];
+  const reach = window.innerHeight + box.height;
+  const under: { el: HTMLElement; top: number }[] = [];
+  for (const el of all.slice(all.indexOf(row) + 1)) {
+    if (under.some((u) => u.el.contains(el))) continue;
+    const { top } = el.getBoundingClientRect();
+    if (top > reach) break;
+    under.push({ el, top });
+  }
+  const ghost = row.cloneNode(true) as HTMLElement;
+  for (const u of under) closing.get(u.el)?.cancel();
+
+  flushSync(remove);
+
+  const wait = lines.length > 0 ? STRIKE_MS : 0;
+  // All positions are read before anything is written.
+  const moves = under.filter((u) => u.el.isConnected).map((u) => ({ el: u.el, by: u.top - u.el.getBoundingClientRect().top }));
+  for (const { el, by } of moves) {
+    if (Math.abs(by) < 1) continue;
+    const anim = el.animate([{ transform: `translate3d(0, ${by}px, 0)` }, { transform: 'none' }], {
+      duration: CLOSE_MS,
+      delay: wait + 100,
+      easing: 'cubic-bezier(0.2, 0, 0, 1)',
+      fill: 'backwards',
+    });
+    closing.set(el, anim);
+  }
+
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.inert = true;
+  ghost.removeAttribute('data-flip');
+  ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  Object.assign(ghost.style, {
+    position: 'fixed',
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+    margin: '0',
+    zIndex: '15',
+    contentVisibility: 'visible',
+    pointerEvents: 'none',
+    willChange: 'transform, opacity',
+    listStyle: 'none',
+  });
+  lines.forEach((l, i) => {
+    const pen = document.createElement('span');
+    pen.className = 'strike';
+    Object.assign(pen.style, { left: `${l.left}px`, top: `${l.top}px`, width: `${l.width}px` });
+    ghost.append(pen);
+    pen.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
+      duration: STRIKE_MS / lines.length,
+      delay: (STRIKE_MS / lines.length) * i,
+      fill: 'both',
+    });
+  });
+  document.body.append(ghost);
+  const x = side === 'left' ? -1 : 1;
+  const gone = () => ghost.remove();
+  ghost
+    .animate(
+      [
+        { transform: 'none', opacity: 1 },
+        { transform: `translate3d(${x * 70}%, 0, 0) rotate(${x * 2}deg)`, opacity: 0 },
+      ],
+      { duration: LEAVE_MS, delay: wait, easing: 'cubic-bezier(0.4, 0, 0.9, 0.6)', fill: 'forwards' },
+    )
+    .finished.then(gone, gone);
+}
+
+// The lines a text takes on the screen, from the corner of its row. The part cut off by "Show more" has none.
+function linesOf(text: Element, row: DOMRect) {
+  const seen = (text.parentElement ?? text).getBoundingClientRect();
+  return [...text.getClientRects()]
+    .filter((r) => r.width > 1 && r.bottom <= seen.bottom + 2)
+    .map((r) => ({ left: r.left - row.left, top: r.top - row.top + r.height * 0.52, width: r.width }));
 }
 
 type WithTransition = Document & { startViewTransition?: (change: () => Promise<void>) => { finished: Promise<void> } };

@@ -69,13 +69,23 @@ export function takeBack(): boolean {
 }
 
 // Reads a list, again if a save ended meanwhile, and leaves out the rows still being saved.
-export async function readList<T>(read: () => Promise<T[]>, key: (item: T) => string, ready: () => Promise<void>): Promise<T[]> {
+export async function readList<T>(read: () => Promise<T[]>, key: (item: T) => string): Promise<T[]> {
   for (let tries = 0; ; tries += 1) {
     const at = ended;
     const list = await read();
-    await ready();
     if (at === ended || tries >= 4) return list.filter((i) => !isSaving(key(i)));
   }
+}
+
+// A new reading of a list, with the rows that did not change kept as they are, so that only the others are drawn again.
+export function keepRows<T>(before: T[] | null, now: T[], key: (item: T) => string): T[] {
+  if (!before) return now;
+  const old = new Map(before.map((i) => [key(i), i]));
+  const next = now.map((i) => {
+    const o = old.get(key(i));
+    return o && JSON.stringify(o) === JSON.stringify(i) ? o : i;
+  });
+  return next.length === before.length && next.every((i, n) => i === before[n]) ? before : next;
 }
 
 const count = () => waiting.length + running.length;
