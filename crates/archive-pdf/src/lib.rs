@@ -5,6 +5,7 @@
 mod book;
 mod layout;
 mod outline;
+mod plain;
 mod text;
 
 use archive_fetch::{find_links, parse_link};
@@ -76,12 +77,15 @@ pub fn find_link(bytes: &[u8]) -> Result<PdfFacts, PdfError> {
         link = info_link(&doc);
     }
 
-    let title = info_title(&doc).or_else(|| {
-        texts
-            .iter()
-            .find(|(n, _)| *n == 1)
-            .and_then(|(_, text)| first_line(text))
-    });
+    let first_page = texts.iter().find(|(n, _)| *n == 1).map(|(_, text)| text);
+    let info = info_title(&doc);
+    let file = info.as_deref().and_then(plain::file_title);
+    let title = match (info, file) {
+        // The name of a printed file says less than a title over the author's name.
+        (Some(_), Some(file)) => plain::title_over_byline(&first_lines(&doc)).or(Some(file)),
+        (Some(info), None) => Some(info),
+        (None, _) => first_page.and_then(|t| first_line(t)),
+    };
 
     Ok(PdfFacts { link, title })
 }
@@ -147,6 +151,16 @@ fn page_text(doc: &Document, page: u32) -> String {
         Ok(Ok(text)) => text,
         _ => String::new(),
     }
+}
+
+/// The lines of page 1 as the converter reads them. It knows fonts that the quick text
+/// reading does not.
+fn first_lines(doc: &Document) -> String {
+    let pages = catch_unwind(AssertUnwindSafe(|| text::pages_text(doc))).unwrap_or_default();
+    layout::build_lines(pages.get(..1).unwrap_or_default())
+        .iter()
+        .map(|l| l.text() + "\n")
+        .collect()
 }
 
 /// Follows a reference to the object it names. A direct object is returned as it is.

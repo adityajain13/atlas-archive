@@ -3,6 +3,7 @@
 //! Everything here works on the positions and sizes the walker gives. No text is guessed.
 
 use crate::outline::OutlineEntry;
+use crate::plain;
 use crate::text::{Glyph, PageText};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -52,6 +53,8 @@ pub struct Para {
     pub page: usize,
     pub y: f64,
     pub runs: Vec<Run>,
+    /// A numbered chapter line of a plain text print. It always starts a chapter.
+    pub chapter: bool,
 }
 
 impl Para {
@@ -219,9 +222,19 @@ fn is_page_number(text: &str) -> bool {
 /// Removes running heads, feet and page numbers. A line in the top or bottom band is
 /// dropped when its text repeats on about half the pages, or when it is only a page number.
 pub fn drop_furniture(lines: Vec<Line>, pages: &[PageText]) -> Vec<Line> {
+    // The first and last line of a page count too: a print can have wide margins.
+    let edges: HashSet<(usize, u64)> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| {
+            let other = |n: Option<&Line>| n.is_none_or(|n| n.page != l.page);
+            other(i.checked_sub(1).and_then(|p| lines.get(p))) || other(lines.get(i + 1))
+        })
+        .map(|(_, l)| (l.page, l.y.to_bits()))
+        .collect();
     let in_band = |l: &Line| {
         let h = pages.get(l.page).map(|p| p.height).unwrap_or(792.0);
-        l.y > 0.90 * h || l.y < 0.08 * h
+        l.y > 0.90 * h || l.y < 0.08 * h || edges.contains(&(l.page, l.y.to_bits()))
     };
     let with_text: HashSet<usize> = lines.iter().map(|l| l.page).collect();
     let mut repeats: HashMap<String, HashSet<usize>> = HashMap::new();
@@ -280,6 +293,10 @@ fn is_scene(text: &str) -> bool {
 
 /// Words that start a chapter heading on their own line.
 fn chapter_word(text: &str) -> bool {
+    // The rest of a sentence can wrap to a line that starts with "chapter" or "part".
+    if !text.trim().starts_with(char::is_uppercase) {
+        return false;
+    }
     let lower = text.trim().to_lowercase();
     ["chapter", "prologue", "epilogue", "interlude", "part"]
         .iter()
@@ -321,17 +338,26 @@ pub fn paragraphs(lines: &[Line]) -> Vec<Para> {
         median(gaps)
     };
     let known = known_words(lines);
+    let plain = plain::is_plain(lines);
+    let numbered = if plain {
+        plain::chapter_lines(lines, typical)
+    } else {
+        HashMap::new()
+    };
+    // Where the text of a full page starts. In a plain print a lower first line has an
+    // empty line above it, so it starts a paragraph.
+    let top = lines.iter().map(|l| l.y).fold(f64::MIN, f64::max);
 
     let mut out: Vec<Para> = Vec::new();
     let mut prev: Option<&Line> = None;
     let mut prev_kind = Kind::Body;
     let mut prev_center = false;
-    for l in lines {
+    for (i, l) in lines.iter().enumerate() {
         let text = l.text();
         let trimmed = text.trim();
         let kind = if is_scene(trimmed) {
             Kind::Scene
-        } else if heading_like(l, body_size) {
+        } else if numbered.contains_key(&i) || (numbered.is_empty() && heading_like(l, body_size)) {
             Kind::Heading
         } else {
             Kind::Body
@@ -340,6 +366,20 @@ pub fn paragraphs(lines: &[Line]) -> Vec<Para> {
             || (kind == Kind::Body
                 && (((l.x0 + l.x1) / 2.0) - l.page_width / 2.0).abs() < 0.06 * l.page_width
                 && (l.x1 - l.x0) < 0.75 * (right - left).max(1.0));
+        if let Some(title) = numbered.get(&i) {
+            let mut para = new_para(l, kind, false);
+            para.runs = vec![Run {
+                text: title.clone(),
+                bold: false,
+                italic: false,
+            }];
+            para.chapter = true;
+            out.push(para);
+            prev = Some(l);
+            prev_kind = kind;
+            prev_center = false;
+            continue;
+        }
         let Some(p) = prev else {
             out.push(new_para(l, kind, center));
             prev = Some(l);
@@ -365,11 +405,12 @@ pub fn paragraphs(lines: &[Line]) -> Vec<Para> {
                 || center
                 || prev_center
                 || same_page_gap
+                || (plain && p.page != l.page && l.y < top - 0.8 * typical)
                 || indent
                 || short_end
                 || front_label(&text)
                 || (prev_first && byline(trimmed))
-                || ends_front_block(&p.text())
+                || (p.page == 0 && ends_front_block(&p.text()))
         };
         if start_new {
             out.push(new_para(l, kind, center));
@@ -380,7 +421,11 @@ pub fn paragraphs(lines: &[Line]) -> Vec<Para> {
         prev_kind = kind;
         prev_center = center;
     }
-    out
+    if numbered.is_empty() {
+        out
+    } else {
+        plain::tidy(out)
+    }
 }
 
 fn new_para(l: &Line, kind: Kind, center: bool) -> Para {
@@ -390,6 +435,7 @@ fn new_para(l: &Line, kind: Kind, center: bool) -> Para {
         page: l.page,
         y: l.y,
         runs: l.runs.clone(),
+        chapter: false,
     }
 }
 
@@ -607,7 +653,7 @@ fn front_end(paras: &[Para], known_title: &str) -> usize {
             break;
         }
         if p.kind == Kind::Heading {
-            if chapter_word(t) || front_headings >= 2 || in_summary {
+            if p.chapter || chapter_word(t) || front_headings >= 2 || in_summary {
                 break;
             }
             front_headings += 1;
@@ -783,6 +829,7 @@ mod tests {
                 bold: false,
                 italic: false,
             }],
+            chapter: false,
         };
         join_into(
             &mut p,
@@ -805,6 +852,7 @@ mod tests {
                 bold: false,
                 italic: false,
             }],
+            chapter: false,
         };
         join_into(
             &mut q,

@@ -11,10 +11,16 @@ import { btnLinkText, btnPrimary } from './ui';
 
 const PAGE = 100;
 
+// The ticks stay when a fic is opened to look at it and the person comes back.
+let ticked = new Set<number>();
+
 // The fics with no fandom: tick some, choose the fandom, and they are done together.
 export function NoFandomReview({ ficId, onLeft }: { ficId: number | undefined; onLeft: (tab: 'fandoms', n: number) => void }) {
   const { fics, reload } = useLibrary();
-  const [picked, setPicked] = useState<Set<number>>(() => new Set());
+  const [picked, setPicked] = useState(ticked);
+  useEffect(() => {
+    ticked = picked;
+  }, [picked]);
   const [values, setValues] = useState<string[]>([]);
   const [text, setText] = useState('');
   const [left, setLeft] = useState(0);
@@ -76,11 +82,13 @@ export function NoFandomReview({ ficId, onLeft }: { ficId: number | undefined; o
         )}
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
           {rows.slice(0, shown).map((f) => (
-            <li key={f.id} className="flex items-center gap-2 pr-5">
-              <label className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-4 py-3 pl-5">
-                {rows.length > 1 && (
+            <li key={f.id} className="relative flex items-center pr-5 hover:bg-line/40">
+              {/* The box alone ticks. It lies above the link, which covers the rest of the row. */}
+              {rows.length > 1 && (
+                <label className="relative z-10 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center ml-2">
                   <input
                     type="checkbox"
+                    aria-label={`Tick ${f.title}`}
                     className="atlas-check shrink-0"
                     checked={picked.has(f.id)}
                     onChange={() =>
@@ -91,14 +99,16 @@ export function NoFandomReview({ ficId, onLeft }: { ficId: number | undefined; o
                       })
                     }
                   />
-                )}
-                <span className="min-w-0">
+                </label>
+              )}
+              <Link to={`/fic/${f.id}`} aria-label={`Open ${f.title}`} className={`flex min-h-14 min-w-0 flex-1 items-center gap-4 py-3 after:absolute after:inset-0 ${rows.length > 1 ? 'pl-2' : 'pl-5'}`}>
+                <span className="min-w-0 flex-1">
                   <span className="block break-words font-medium">{f.title}</span>
                   <span className="block break-words text-sm text-muted lg:text-base">{f.author}</span>
                 </span>
-              </label>
-              <Link to={`/fic/${f.id}`} aria-label={`Open ${f.title}`} className={`${btnLinkText} shrink-0`}>
-                Open
+                <span aria-hidden="true" className="shrink-0 text-mossLight">
+                  Open
+                </span>
               </Link>
             </li>
           ))}

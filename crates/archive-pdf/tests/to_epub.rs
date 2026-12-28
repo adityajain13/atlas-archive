@@ -438,3 +438,142 @@ fn a_title_page_in_plain_text_is_not_a_chapter() {
     assert_eq!(story_chapters(&epub).len(), 2);
     assert!(all_text(&epub).contains("By noon the rain had stopped"));
 }
+
+/// A page of a printed text file, with its running head and page number. An empty text is
+/// an empty line.
+fn printed(number: &'static str, lines: &[&'static str]) -> Vec<Ln> {
+    let mut out = vec![ln(
+        200.0,
+        709.0,
+        9.0,
+        F::Regular,
+        "Harbour - Pell - Tide.txt",
+    )];
+    for (i, text) in lines.iter().enumerate() {
+        if !text.is_empty() {
+            out.push(ln(56.0, 696.0 - 13.0 * i as f64, 9.0, F::Regular, text));
+        }
+    }
+    let foot = 696.0 - 13.0 * lines.len() as f64;
+    out.push(ln(290.0, foot, 9.0, F::Regular, number));
+    out
+}
+
+#[test]
+fn a_printed_text_file_has_its_numbered_chapters() {
+    const LONG: &str = "The boats went out before the light came up over the wall and the men";
+    let pages = [
+        printed(
+            "Page 1",
+            &[
+                "The Tide",
+                "",
+                "by Pell",
+                "",
+                "",
+                "1. Low Water",
+                "",
+                "**Chapter 1**",
+                "",
+                "Low Water",
+                "",
+                LONG,
+                "were quiet.",
+                "",
+                "She made a list:",
+                "",
+                "1. rope",
+                "2. oil",
+                "3. bread",
+                "",
+                LONG,
+                LONG,
+                LONG,
+                LONG,
+            ],
+        ),
+        printed(
+            "Page 2",
+            &[
+                "part of it was hers.",
+                "",
+                "By noon they had all come back to the harbour and then to the",
+                "warm kitchen.",
+                "",
+                "**",
+                "",
+                "* * *",
+                "",
+                "A word from Pell:**",
+                "",
+                "**This one was hard to write. Tell me if you liked the",
+                "chapter. I hope you did! **",
+                "",
+                "**~Pell*****",
+                "",
+                "",
+                "2. Slack Water",
+                "",
+                LONG,
+                LONG,
+                LONG,
+                LONG,
+                "",
+                "_Not again._",
+            ],
+        ),
+        printed(
+            "Page 3",
+            &[
+                "",
+                LONG,
+                LONG,
+                LONG,
+                LONG,
+                LONG,
+                LONG,
+                "",
+                "",
+                "3. High Water",
+                "",
+                LONG,
+                "were quiet.",
+                "",
+                "End file.",
+            ],
+        ),
+    ];
+    let book = to_epub(&make(&pages, &[]), &facts("The Tide", None)).expect("converts");
+    let found = story_chapters(&book);
+    let heads: Vec<&str> = found
+        .iter()
+        .filter_map(|c| c.split("<h2>").nth(1)?.split("</h2>").next())
+        .collect();
+    assert_eq!(heads, ["Low Water", "Slack Water", "High Water"]);
+    let text = found.join("\n");
+    for gone in [
+        "Tide.txt",
+        "Page 2",
+        "**",
+        "End file",
+        "Chapter 1",
+        "_Not",
+        "by Pell",
+    ] {
+        assert!(!text.contains(gone), "{gone} is left in: {text}");
+    }
+    for there in [
+        "the men part of it was hers.</p>",
+        "then to the warm kitchen.</p>",
+        "<p><strong>A word from Pell:</strong></p>",
+        "liked the chapter. I hope you did!</strong></p>",
+        "<p><strong>~Pell</strong></p>",
+    ] {
+        assert!(
+            found[0].contains(there),
+            "{there} is missing in: {}",
+            found[0]
+        );
+    }
+    assert!(found[1].contains("<em>Not again.</em>"));
+}
