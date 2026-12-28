@@ -97,7 +97,7 @@ describe('Review: Typos tab', () => {
 
   it('the Notes tab is the default when the address has no tab', async () => {
     renderTypos('/review');
-    await screen.findByRole('list', { name: 'Parts to review' });
+    await screen.findAllByRole('list', { name: /^Parts to review in/ });
     expect(tab('Notes').getAttribute('aria-selected')).toBe('true');
   });
 });

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentType, ReactNode } from 'react';
 
 // Each test gets a fresh library, so the mock's undo and counts never leak from one test into the next.
@@ -25,8 +25,8 @@ function renderReview() {
   );
 }
 
-const list = () => within(screen.getByRole('list', { name: 'Parts to review' })).getAllByRole('listitem');
-const focusedTitle = () => document.activeElement?.querySelector('.font-semibold')?.textContent ?? '';
+const list = () => screen.getAllByRole('list', { name: /^Parts to review in/ }).flatMap((l) => within(l).getAllByRole('listitem'));
+const focusedTitle = () => document.activeElement?.closest('section')?.querySelector('h2')?.firstChild?.textContent ?? '';
 
 describe('Review keyboard and answers', () => {
   it('lists the unsure parts, with the number of guesses on the accept button', async () => {
@@ -96,5 +96,25 @@ describe('Review keyboard and answers', () => {
     await waitFor(() => expect(list()).toHaveLength(1));
     expect(screen.getByText(/No guess\. Choose one\./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Accept all/ })).toBeNull();
+  });
+});
+
+describe('Review by story', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('puts the parts of one story under its title, and accepts the guesses of that story alone', async () => {
+    const { api } = await import('../api');
+    const real = await api.listReview();
+    const part = (id: string, fic: number, title: string) => ({ ...real[0], id, fic_id: fic, fic_title: title, guess: 'cut' as const });
+    // The parts of the first story are not next to each other.
+    vi.spyOn(api, 'listReview').mockResolvedValue([part('1', 71, 'First Quay'), part('2', 72, 'Second Quay'), part('3', 71, 'First Quay')]);
+    const accept = vi.spyOn(api, 'acceptGuesses').mockResolvedValue(undefined as never);
+    const user = userEvent.setup();
+    renderReview();
+    const first = await screen.findByRole('list', { name: 'Parts to review in First Quay' });
+    expect(within(first).getAllByRole('listitem')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Accept these 2 guesses' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Accept all 2' }));
+    await waitFor(() => expect(accept).toHaveBeenCalledWith([{ fic_id: 71, id: '1' }, { fic_id: 71, id: '3' }]));
   });
 });

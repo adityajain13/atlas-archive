@@ -33,7 +33,7 @@ describe('empty library', () => {
   it('Review with nothing in it says so and draws no list', async () => {
     wrap(<Review />, '/review');
     expect(await screen.findByText('Nothing to review')).toBeTruthy();
-    expect(screen.queryByRole('list', { name: 'Parts to review' })).toBeNull();
+    expect(screen.queryByRole('list', { name: /^Parts to review/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Accept all/ })).toBeNull();
     const panel = screen.getByText('Nothing to review').closest('div');
     expect(within(panel!).queryByRole('link')).toBeNull();

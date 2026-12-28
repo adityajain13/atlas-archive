@@ -58,7 +58,7 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
       className={`rounded-2xl border bg-surface p-5 focus:outline-none ${focused ? 'border-moss' : 'border-line'}`}
     >
       <p className="text-sm text-muted lg:text-base">
-        <span className="font-semibold text-text">{item.fic_title}</span>, {item.chapter}, {POSITION_LABEL[item.position]}
+        {item.chapter}, {POSITION_LABEL[item.position]}
       </p>
       <p ref={textRef} className={`mt-2 text-base text-text lg:text-lg ${clamped ? 'line-clamp-6' : ''}`}>
         <span data-note>{item.text}</span>
@@ -110,6 +110,17 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
   );
 }
 
+// The parts of one story together, the stories in the order they first come.
+function byStory(list: PassageItem[]): PassageItem[] {
+  const groups = new Map<number, PassageItem[]>();
+  for (const item of list) {
+    const g = groups.get(item.fic_id);
+    if (g) g.push(item);
+    else groups.set(item.fic_id, [item]);
+  }
+  return [...groups.values()].flat();
+}
+
 function isInDialog(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
@@ -123,7 +134,8 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   const [focusIdx, setFocusIdx] = useState(0);
   const [last, setLast] = useState<Last>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [acceptOpen, setAcceptOpen] = useState(false);
+  // Whose guesses are being accepted: every story's, or one's.
+  const [acceptFor, setAcceptFor] = useState<number | 'all' | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const wantFocus = useRef(false);
@@ -134,7 +146,7 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
 
   const load = useCallback(async () => {
     try {
-      const list = await api.listReview(ficId);
+      const list = byStory(await api.listReview(ficId));
       await leavingRef.current;
       setItems(list);
       setError(null);
@@ -264,18 +276,28 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     });
 
   const guessed = (items ?? []).filter((i) => i.guess !== null);
-  const guessCuts = guessed.filter((i) => i.guess === 'cut').length;
-  const guessKeeps = guessed.length - guessCuts;
+  const stories = useMemo(() => {
+    const out: { id: number; title: string; from: number; items: PassageItem[] }[] = [];
+    (items ?? []).forEach((item, i) => {
+      const g = out[out.length - 1];
+      if (g && g.id === item.fic_id) g.items.push(item);
+      else out.push({ id: item.fic_id, title: item.fic_title, from: i, items: [item] });
+    });
+    return out;
+  }, [items]);
+  const accepting = acceptFor === null || acceptFor === 'all' ? guessed : guessed.filter((i) => i.fic_id === acceptFor);
+  const guessCuts = accepting.filter((i) => i.guess === 'cut').length;
+  const guessKeeps = accepting.length - guessCuts;
 
   const acceptAll = async () => {
-    setAcceptOpen(false);
-    if (!items || busyRef.current || guessed.length === 0) return;
+    setAcceptFor(null);
+    if (!items || busyRef.current || accepting.length === 0) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      await api.acceptGuesses(guessed.map((i) => ({ fic_id: i.fic_id, id: i.id })));
-      setLast({ accepted: guessed.length });
+      await api.acceptGuesses(accepting.map((i) => ({ fic_id: i.fic_id, id: i.id })));
+      setLast({ accepted: accepting.length });
       await load();
       setFocusIdx(0);
     } catch (e) {
@@ -321,7 +343,7 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           </p>
         </div>
         {guessed.length > 0 && (
-          <button type="button" disabled={busy} onClick={() => setAcceptOpen(true)} className={btnPrimary}>
+          <button type="button" disabled={busy} onClick={() => setAcceptFor('all')} className={btnPrimary}>
             {guessed.length === 1 ? 'Accept the guess' : `Accept all ${formatNumber(guessed.length)} guesses`}
           </button>
         )}
@@ -356,31 +378,51 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
           )}
         </AllDone>
       ) : (
-        <ol className="mt-6 flex flex-col gap-3" aria-label="Parts to review">
-          {items.map((item, index) => (
-            <ReviewItem
-              key={keyOf(item)}
-              item={item}
-              index={index}
-              focused={index === focusIdx}
-              expanded={expanded.has(keyOf(item))}
-              register={register}
-              onFocusItem={setFocusIdx}
-              onAnswer={(i, d) => void answer(i, d)}
-              onToggleExpand={toggleExpand}
-            />
-          ))}
-        </ol>
+        stories.map((g) => {
+          const mine = g.items.filter((i) => i.guess !== null).length;
+          return (
+            <section key={g.id} aria-labelledby={`notes-fic-${g.id}`} className="mt-8 first:mt-6">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <h2 id={`notes-fic-${g.id}`} className="min-w-0 text-xl font-semibold tracking-tight lg:text-2xl">
+                  {g.title} <span className="count-pop text-sm font-normal tabular-nums tracking-normal text-mossLight" key={g.items.length}>{formatNumber(g.items.length)}</span>
+                </h2>
+                {stories.length > 1 && mine > 1 && (
+                  <button type="button" disabled={busy} onClick={() => setAcceptFor(g.id)} className={btnLinkText}>
+                    Accept these {formatNumber(mine)} guesses
+                  </button>
+                )}
+              </div>
+              <ol className="mt-3 flex flex-col gap-3" aria-label={`Parts to review in ${g.title}`}>
+                {g.items.map((item, i) => {
+                  const index = g.from + i;
+                  return (
+                    <ReviewItem
+                      key={keyOf(item)}
+                      item={item}
+                      index={index}
+                      focused={index === focusIdx}
+                      expanded={expanded.has(keyOf(item))}
+                      register={register}
+                      onFocusItem={setFocusIdx}
+                      onAnswer={(at, d) => void answer(at, d)}
+                      onToggleExpand={toggleExpand}
+                    />
+                  );
+                })}
+              </ol>
+            </section>
+          );
+        })
       )}
 
       <ConfirmDialog
-        open={acceptOpen}
-        title={`Accept ${guessed.length} ${guessed.length === 1 ? 'guess' : 'guesses'}?`}
+        open={acceptFor !== null}
+        title={`Accept ${accepting.length} ${accepting.length === 1 ? 'guess' : 'guesses'}?`}
         message={`This cuts ${plural(guessCuts, 'part', 'parts')} and keeps ${plural(guessKeeps, 'part', 'parts')}. Parts with no guess stay here. You can undo the last answer.`}
-        confirmLabel={guessed.length === 1 ? 'Accept it' : `Accept all ${formatNumber(guessed.length)}`}
+        confirmLabel={accepting.length === 1 ? 'Accept it' : `Accept all ${formatNumber(accepting.length)}`}
         busy={busy}
         onConfirm={() => void acceptAll()}
-        onCancel={() => setAcceptOpen(false)}
+        onCancel={() => setAcceptFor(null)}
       />
     </div>
   );
