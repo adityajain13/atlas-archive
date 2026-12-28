@@ -220,6 +220,16 @@ CREATE TABLE fandom_merges (
 );
 "#;
 
+/// Version 6: books deleted for good. A row keeps what a sync needs to know the book again on
+/// another device, as a removed book, so that it does not come back from there. It also keeps
+/// the old id, which no new book gets.
+const V6_SQL: &str = r#"
+CREATE TABLE deleted (
+    fic_id INTEGER PRIMARY KEY,
+    state TEXT NOT NULL
+);
+"#;
+
 /// Fills what version 2 needs from the rows already here. Runs in the same transaction
 /// as `V2_SQL`, so a failure leaves the library exactly as it was.
 fn migrate_v2_rows(conn: &Connection) -> Result<()> {
@@ -313,6 +323,12 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", 5)?;
         tx.commit()?;
     }
+    if version < 6 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(V6_SQL)?;
+        tx.pragma_update(None, "user_version", 6)?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -351,7 +367,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         let fics: i64 = conn
             .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
             .unwrap();
@@ -443,7 +459,7 @@ mod tests {
             .unwrap();
         conn.pragma_update(None, "user_version", 2).unwrap();
         conn.execute_batch(
-            "DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;
+            "DROP TABLE deleted; DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;
              DROP TABLE text_edits; DROP TABLE fandom_merges;
              ALTER TABLE fics DROP COLUMN typos_unsure; ALTER TABLE fics DROP COLUMN typos_new;
              ALTER TABLE fics DROP COLUMN typo_rules; ALTER TABLE fics DROP COLUMN text_version;",
@@ -454,7 +470,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM answers", [], |r| r.get(0))
             .unwrap();

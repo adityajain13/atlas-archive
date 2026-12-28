@@ -102,3 +102,21 @@ pub async fn edit_remove(
     changed(&app);
     Ok(())
 }
+
+/// Whether American spelling is shown as Canadian.
+#[tauri::command]
+pub async fn spelling(state: State<'_, AppState>) -> Result<bool, String> {
+    let lib = state.lib.clone();
+    blocking(move || lib.canadian_spelling().map_err(|e| e.to_string())).await
+}
+
+/// The books are built again in the background (`start_fix_refresh`).
+#[tauri::command]
+pub async fn spelling_set(state: State<'_, AppState>, canadian: bool) -> Result<(), String> {
+    let lib = state.lib.clone();
+    blocking(move || {
+        lib.set_canadian_spelling(canadian)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}

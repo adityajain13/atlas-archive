@@ -28,6 +28,9 @@ pub struct StoredReport {
     /// How many places each live edit changed, by edit id.
     #[serde(default)]
     pub edit_places: BTreeMap<String, usize>,
+    /// Words changed to Canadian spelling.
+    #[serde(default)]
+    pub respelt: usize,
 }
 
 /// One row of `text_edits`: a change the person made in the reader.

@@ -38,6 +38,7 @@ export function FicPage() {
   const [editing, setEditing] = useState(false);
   const [cutsOpen, setCutsOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [checkBusy, setCheckBusy] = useState(false);
@@ -45,6 +46,8 @@ export function FicPage() {
   const [allChapters, setAllChapters] = useState(false);
   // The typo fixes of this fic (spec-typos.md). Read again whenever the counts change.
   const [fixes, setFixes] = useState<FixItem[] | null>(null);
+  // Its words in Canadian spelling, as one line.
+  const [spelling, setSpelling] = useState<FixItem | null>(null);
   // Where the reader last was, in words the button can show. Only asked for a fic that has been opened.
   const [resume, setResume] = useState<string | null>(null);
 
@@ -64,7 +67,9 @@ export function FicPage() {
 
   const loadFixes = useCallback(async () => {
     try {
-      setFixes((await api.fixesList(id)).filter((f) => f.kind !== 'mine'));
+      const all = await api.fixesList(id);
+      setFixes(all.filter((f) => f.kind !== 'mine' && f.kind !== 'canadian'));
+      setSpelling(all.find((f) => f.kind === 'canadian') ?? null);
     } catch {
       setFixes([]);
     }
@@ -185,6 +190,18 @@ export function FicPage() {
     await run('Removed. You can put it back from All fics.', () => api.removeFic(id));
   };
 
+  const deleteForGood = async () => {
+    setBusy(true);
+    try {
+      await api.deleteFic(id);
+      navigate('/all', { replace: true });
+    } catch (e) {
+      setDeleting(false);
+      setActionError(errorText(e, 'This fic could not be deleted. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
   const putBack = () => run('Put back in the library.', () => api.putBackFic(id));
 
   if (loadError && !detail) {
@@ -261,6 +278,9 @@ export function FicPage() {
               <p className="text-base">This fic is removed from the library.</p>
               <button type="button" disabled={busy} onClick={() => void putBack()} className={btnPrimary}>
                 Put back
+              </button>
+              <button type="button" disabled={busy} onClick={() => setDeleting(true)} className={btnDangerText}>
+                Delete for good
               </button>
             </div>
           ) : (
@@ -348,6 +368,15 @@ export function FicPage() {
             </button>
           </p>
 
+          {spelling && (
+            <p className="text-base text-muted">
+              {spelling.state === 'undone' ? 'Kept in the American spelling.' : `${plural(spelling.places, 'word', 'words')} to Canadian spelling.`}{' '}
+              <button type="button" disabled={busy} className={btnLinkText} onClick={() => void answerFix(spelling, spelling.state === 'undone')}>
+                {spelling.state === 'undone' ? 'Use Canadian' : 'Undo'}
+              </button>
+            </p>
+          )}
+
           {fixes && fixes.length > 0 && (
             <section aria-labelledby="fic-typos" className="flex flex-col gap-1">
               <h3 id="fic-typos" className="text-sm font-medium uppercase tracking-wider text-muted">
@@ -430,6 +459,16 @@ export function FicPage() {
         busy={busy}
         onConfirm={() => void remove()}
         onCancel={() => setRemoving(false)}
+      />
+      <ConfirmDialog
+        open={deleting}
+        title="Delete this fic for good?"
+        message="Its files, your answers, your edits and your place in it are deleted from this device. This cannot be undone."
+        confirmLabel="Delete for good"
+        danger
+        busy={busy}
+        onConfirm={() => void deleteForGood()}
+        onCancel={() => setDeleting(false)}
       />
     </article>
   );

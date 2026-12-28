@@ -692,3 +692,57 @@ fn chapters_added_on_one_side_reach_the_other_and_both_show_new_chapters() {
         .unwrap();
     assert_eq!(on_b.new_chapters, 0);
 }
+
+/// A book deleted for good leaves nothing on this device, does not come back from the other
+/// one, is asked about there, and can be added again by hand.
+#[test]
+fn a_book_deleted_for_good_stays_away_until_it_is_added_again() {
+    let (da, db) = (TempDir::new("del-a"), TempDir::new("del-b"));
+    let a = Library::open(da.path()).unwrap();
+    let b = Library::open(db.path()).unwrap();
+    let body = |t: &str| {
+        book(
+            t,
+            "Ila Brandt",
+            &format!("urn:invented:{t}"),
+            vec![chapter(
+                "One",
+                "<p>The boats were all in by noon.</p>".into(),
+            )],
+        )
+    };
+    let path = write(da.path(), "gone.epub", &body("Gone Boats"));
+    let id = fic_id(&import_one(&a, &path));
+    let sync = || {
+        let (sa, sb) = (a.export_state().unwrap(), b.export_state().unwrap());
+        a.apply(&sb, &mut |sha| b.original_bytes(sha)).unwrap();
+        b.apply(&sa, &mut |sha| a.original_bytes(sha)).unwrap();
+    };
+    sync();
+    assert_eq!(b.list_fics().unwrap().len(), 1);
+
+    assert!(a.delete_fic(id).is_err(), "it must be removed first");
+    a.remove_fic(id).unwrap();
+    a.delete_fic(id).unwrap();
+    assert!(a.list_fics().unwrap().is_empty());
+    for dir in ["originals", "clean", "covers"] {
+        let left = std::fs::read_dir(da.path().join(dir)).unwrap().count();
+        assert_eq!(left, 0, "nothing is left in {dir}");
+    }
+
+    sync();
+    sync();
+    assert!(a.list_fics().unwrap().is_empty(), "it does not come back");
+    assert_eq!(b.list_fics().unwrap().len(), 1, "the other copy is safe");
+    assert_eq!(b.removal_asks().unwrap().len(), 1, "the other side asks");
+
+    // A new book never gets the old id.
+    let other = write(da.path(), "other.epub", &body("Other Boats"));
+    assert_ne!(fic_id(&import_one(&a, &other)), id);
+    // Added again, it is a normal book on both sides.
+    import_one(&a, &path);
+    sync();
+    assert_eq!(a.list_fics().unwrap().len(), 2);
+    assert_eq!(b.list_fics().unwrap().len(), 2);
+    assert!(b.removal_asks().unwrap().is_empty());
+}

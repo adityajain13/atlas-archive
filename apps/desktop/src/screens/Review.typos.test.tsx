@@ -103,3 +103,20 @@ describe('Review: Typos tab', () => {
     expect(tab('Notes').getAttribute('aria-selected')).toBe('true');
   });
 });
+
+describe('Canadian spelling', () => {
+  it('is one line per fic, which can be undone, kept or turned off for all', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/review?tab=typos';
+    renderTypos();
+    const words = () => screen.queryAllByText(/to Canadian spelling$/).length;
+    await waitFor(() => expect(words()).toBe(3));
+    const row = screen.getByText('214 words to Canadian spelling').closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(words()).toBe(2));
+    await user.click(screen.getByRole('button', { name: 'Keep the spelling in all of them' }));
+    await waitFor(() => expect(words()).toBe(0));
+    await user.click(screen.getByRole('switch', { name: 'Canadian spelling' }));
+    await waitFor(async () => expect(await api.spelling()).toBe(false));
+  });
+});

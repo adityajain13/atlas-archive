@@ -118,6 +118,15 @@ async fn remove_fic(app: AppHandle, state: State<'_, AppState>, id: i64) -> Resu
     Ok(())
 }
 
+/// Deletes a removed fic for good.
+#[tauri::command]
+async fn delete_fic(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let lib = state.lib.clone();
+    blocking(move || lib.delete_fic(id).map_err(err)).await?;
+    changed(&app);
+    Ok(())
+}
+
 #[tauri::command]
 async fn put_back_fic(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let lib = state.lib.clone();
@@ -471,6 +480,8 @@ async fn make_copy(app: AppHandle, state: State<'_, AppState>, id: i64) -> Resul
 
 /// Makes old books' typo fixes again under the current rules, a little after start so the
 /// window is up first. The page is told at most every 5 seconds while it runs, and at the end.
+/// Then it looks now and then whether books wait again: the choice about Canadian spelling
+/// can change here or come with a sync.
 fn start_fix_refresh(app: AppHandle, lib: Arc<Library>) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(15));
@@ -483,10 +494,15 @@ fn start_fix_refresh(app: AppHandle, lib: Arc<Library>) {
                 last.set(Some(std::time::Instant::now()));
             }
         };
-        if let Err(e) = lib.refresh_fixes(&cancel, &tell) {
-            eprintln!("Typo fixes could not be refreshed: {e}");
+        loop {
+            if lib.fixes_wait().unwrap_or(false) {
+                if let Err(e) = lib.refresh_fixes(&cancel, &tell) {
+                    eprintln!("Typo fixes could not be refreshed: {e}");
+                }
+                changed(&app);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
         }
-        changed(&app);
     });
 }
 
@@ -645,6 +661,7 @@ pub fn run() {
             set_reading_status,
             remove_fic,
             put_back_fic,
+            delete_fic,
             list_review,
             list_cuts,
             answer,
@@ -716,6 +733,8 @@ pub fn run() {
             typos::edit_save,
             typos::edit_everywhere,
             typos::edit_remove,
+            typos::spelling,
+            typos::spelling_set,
             #[cfg(desktop)]
             kobo::kobo_state,
             #[cfg(desktop)]

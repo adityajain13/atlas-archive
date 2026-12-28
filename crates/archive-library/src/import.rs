@@ -323,15 +323,18 @@ impl Library {
         if let Some((fic_id, old_title, old_chapters)) = existing {
             put_back(&self.conn(), fic_id).map_err(|e| e.to_string())?;
             let from_pdf = pdf_sourced(&self.conn(), fic_id).map_err(|e| e.to_string())?;
-            if origin == Origin::Epub && from_pdf {
-                // The book was made from a PDF; a normal copy is better, so it is taken.
+            if from_pdf {
+                // The book was made from a PDF; a normal copy is better, so it is taken. Another
+                // PDF copy is taken too: the app may read the same PDF better than it once did.
                 let cut = build::note_cut_count(&prepared.report) as usize;
                 let review = prepared.report.count(Outcome::Review);
                 self.take_original_locked(fic_id, bytes)
                     .map_err(|e| e.to_string())?;
-                self.conn()
-                    .execute("DELETE FROM pdf_sources WHERE fic_id = ?1", params![fic_id])
-                    .map_err(|e| e.to_string())?;
+                if origin == Origin::Epub {
+                    self.conn()
+                        .execute("DELETE FROM pdf_sources WHERE fic_id = ?1", params![fic_id])
+                        .map_err(|e| e.to_string())?;
+                }
                 return Ok(ImportOutcome::Added {
                     fic_id,
                     title: old_title,
@@ -430,7 +433,7 @@ impl Library {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO fics (site, site_number, seed, title, author, added_at, reading_status, uid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
+                "INSERT INTO fics (id, site, site_number, seed, title, author, added_at, reading_status, uid) VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM (SELECT id FROM fics UNION SELECT fic_id FROM deleted)), ?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
                 params![
                     identity.site.as_str(),
                     identity.number,
@@ -449,6 +452,7 @@ impl Library {
             tx.commit()?;
             id
         };
+        self.forget_deleted(&identity, &prepared.title, &prepared.author, sha)?;
         let cut = build::note_cut_count(&prepared.report) as usize;
         let review = prepared.report.count(Outcome::Review);
         if let Err(e) = self.rebuild_locked(fic_id, Some(prepared)) {

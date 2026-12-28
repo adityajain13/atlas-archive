@@ -83,7 +83,8 @@ impl Library {
                 "notes": notes,
             }));
         }
-        let typos = self.fixes_list(None)?;
+        let mut typos = self.fixes_list(None)?;
+        typos.retain(|t| t.kind != "canadian");
         answered += typos.iter().filter(|t| t.answered).count();
         let all = json!({
             "format": 1,

@@ -3,7 +3,7 @@
 
 use archive_core::epub::Epub;
 use archive_core::fixture::{build_epub, BookSpec, ChapterSpec};
-use archive_core::typos::{count_everywhere, run, Edit, Fix, FixKind, FixState, Ran};
+use archive_core::typos::{count_everywhere, run, run_spelt, Edit, Fix, FixKind, FixState, Ran};
 use archive_core::{Answers, Decision};
 use std::collections::BTreeMap;
 
@@ -648,4 +648,85 @@ fn a_name_on_the_misspelling_list_is_left_alone() {
     let ran = go(&once);
     let old: Vec<&str> = ran.fixes.iter().map(|f| f.old.as_str()).collect();
     assert_eq!(old, ["Suprise"], "a short capital word could be a name");
+}
+
+fn canadian(body: &str, edits: &[Edit]) -> (String, Ran) {
+    let ran = run_spelt(&one(body), &Answers::default(), edits, Some("en"), true).expect("runs");
+    (body_of(&ran.epub), ran)
+}
+
+#[test]
+fn american_spelling_becomes_canadian() {
+    let (text, ran) = canadian(
+        "<p>The <em>color</em> of the harbor was gray. \u{201c}Colorful theater,\u{201d} said Mara, a gray-haired traveler. Color drained from it. WHAT COLOR? The neighbor\u{2019}s armor.</p>",
+        &[],
+    );
+    assert!(
+        text.contains("The <em>colour</em> of the harbour was grey. \u{201c}Colourful theatre,\u{201d} said Mara, a grey-haired traveller. Colour drained from it. WHAT COLOUR? The neighbour\u{2019}s armour.</p>"),
+        "{text}"
+    );
+    assert_eq!(ran.respelt, 11);
+    // Off, nothing changes.
+    assert_eq!(go(&one("<p>The color was gray.</p>")).respelt, 0);
+}
+
+#[test]
+fn names_addresses_and_lookalikes_keep_their_spelling() {
+    let body = "<p>They met Professor Gray at Pearl Harbor. Gray smiled. The sky was gray. See www.color.com and color@home.ca. Rigor mortis. The rigor mortis set in. The gas meter ticked ten meters from a ten-meter wall, 5 meters high. She did check the story and the license.</p>";
+    let (text, _) = canadian(body, &[]);
+    assert!(
+        text.contains("Professor Gray at Pearl Harbor. Gray smiled. The sky was grey. See www.color.com and color@home.ca. Rigor mortis. The rigor mortis set in. The gas meter ticked ten metres from a ten-metre wall, 5 metres high. She did check the story and the license."),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_fixed_typo_comes_out_canadian() {
+    let (text, ran) = canadian("<p>Her behavoir was a surprise to them all.</p>", &[]);
+    assert!(text.contains("Her behaviour was"), "{text}");
+    assert_eq!(ran.fixes[0].new, "behaviour");
+}
+
+#[test]
+fn edits_hold_whichever_spelling_they_were_made_in() {
+    let edit = |old: &str, new: &str| Edit {
+        id: "e".into(),
+        everywhere: false,
+        chapter: 0,
+        nth: 0,
+        old: old.into(),
+        new: new.into(),
+    };
+    let body = "<p>The gray sky hung low over he harbor.</p>";
+    let before = edit(
+        "The gray sky hung low over he harbor.",
+        "The gray sky hung low over the harbor.",
+    );
+    let after = edit(
+        "The grey sky hung low over he harbour.",
+        "The grey sky hung low over the harbour.",
+    );
+    for e in [&before, &after] {
+        let (text, ran) = canadian(body, std::slice::from_ref(e));
+        assert_eq!(ran.edits, [1]);
+        assert!(
+            text.contains("The grey sky hung low over the harbour."),
+            "{text}"
+        );
+        let off = run(
+            &one(body),
+            &Answers::default(),
+            std::slice::from_ref(e),
+            Some("en"),
+        )
+        .unwrap();
+        assert_eq!(off.edits, [1]);
+        assert!(body_of(&off.epub).contains("The gray sky hung low over the harbor."));
+    }
+    // What the person typed stays.
+    let back = edit(
+        "The grey sky hung low over he harbour.",
+        "The gray sky hung low over he harbour.",
+    );
+    assert!(canadian(body, &[back]).0.contains("The gray sky hung low"));
 }

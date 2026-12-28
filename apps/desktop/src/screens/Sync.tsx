@@ -4,6 +4,7 @@ import type { FoundPc, RemovalAsk, SyncPeer, SyncState } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { KoboCard } from '../components/KoboCard';
 import { Loading } from '../components/Loading';
+import { Switch } from '../components/Switch';
 import { Notice } from '../components/Notice';
 import { btnDangerText, btnLinkText, btnPrimary, btnSecondary, fieldCls } from '../components/ui';
 import { errorText } from '../lib/errors';
@@ -17,8 +18,6 @@ import { useSync } from '../state/SyncContext';
 const CARD = 'rounded-2xl border border-line bg-surface p-5';
 const H2 = 'text-lg font-semibold tracking-tight lg:text-xl';
 const LABEL = 'text-sm text-muted lg:text-base';
-const SWITCH_ON = 'bg-moss';
-const SWITCH_OFF = 'bg-field';
 
 // The screen: asks first, then the role's own part. The PC shows a code; the phone finds a PC and types it.
 export function Sync() {
@@ -296,16 +295,7 @@ function PcSync({ state, onError }: { state: SyncState; onError: (m: string | nu
           <span id="pc-windows-label" className="text-base text-text">
             Start with Windows and wait in the tray
           </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={state.start_with_windows}
-            aria-labelledby="pc-windows-label"
-            onClick={() => void toggleWindows()}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-fieldEdge ${state.start_with_windows ? SWITCH_ON : SWITCH_OFF}`}
-          >
-            <span className={`inline-block h-5 w-5 rounded-full bg-ink transition-transform ${state.start_with_windows ? 'translate-x-5' : 'translate-x-0.5'}`} />
-          </button>
+          <Switch on={state.start_with_windows} labelledBy="pc-windows-label" onChange={() => void toggleWindows()} />
         </div>
         <p className="mt-3 text-sm text-muted lg:text-base">Closing the window keeps it waiting by the clock. Quit from there to stop it.</p>
       </section>

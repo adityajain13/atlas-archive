@@ -12,6 +12,7 @@ import { allSaved, isSaving, keepRows, readList, save, takeBack } from '../lib/s
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
 import { PickBar, PickBox, pickedCls } from '../components/PickBar';
+import { Switch } from '../components/Switch';
 import { Notice } from '../components/Notice';
 import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import { errorText } from '../lib/errors';
@@ -768,6 +769,56 @@ function EditText({ old, next }: { old: string; next: string }) {
   );
 }
 
+// The words put into Canadian spelling: one line per fic, and one Undo for all of its words.
+function Respelt({
+  items,
+  one,
+  onAnswer,
+}: {
+  items: FixItem[];
+  one: boolean;
+  onAnswer: (refs: FixRef[], apply: boolean, text: string, from?: HTMLElement) => void;
+}) {
+  const [shown, setShown] = useState(TYPO_PAGE);
+  const ref = (i: FixItem) => ({ fic_id: i.fic_id, key: i.key });
+  const rows = (
+    <ul className={`flex flex-col gap-3 ${one ? 'mt-6' : 'mt-3'}`}>
+      {items.slice(0, shown).map((i) => (
+        <li key={i.fic_id} data-flip className="long-row flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+          <p className="min-w-0 text-base text-text">
+            {!one && <span className="block break-words font-medium">{i.fic_title}</span>}
+            <span className={one ? '' : 'text-sm text-muted'}>{plural(i.places, 'word', 'words')} to Canadian spelling</span>
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className={btnGuess} onClick={(e) => onAnswer([ref(i)], true, 'Kept.', e.currentTarget)}>
+              Keep it
+            </button>
+            <button type="button" className={btnSecondary} onClick={(e) => onAnswer([ref(i)], false, 'Back to the American spelling.', e.currentTarget)}>
+              Undo
+            </button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+  if (one) return rows;
+  return (
+    <>
+      <Fold label="Canadian spelling, by fic" count={items.length} className="mt-3">
+        {rows}
+        {items.length > shown && (
+          <button type="button" onClick={() => setShown((n) => n + TYPO_PAGE)} className={`${btnLinkText} mt-3`}>
+            Show more
+          </button>
+        )}
+      </Fold>
+      <button type="button" data-flip className={`${btnLinkText} mt-3`} onClick={() => onAnswer(items.map(ref), true, 'Marked as fine.')}>
+        Keep the spelling in all of them
+      </button>
+    </>
+  );
+}
+
 // The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
 function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number | undefined; onLeft: OnLeft }) {
   const [items, setItems] = useState<FixItem[] | null>(null);
@@ -787,10 +838,25 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     }
   }, [ficId]);
 
+  const [canadian, setCanadian] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (ficId === undefined) api.spelling().then(setCanadian, () => {});
+  }, [ficId]);
+  const toggleSpelling = async () => {
+    const on = !canadian;
+    setCanadian(on);
+    try {
+      await api.spellingSet(on);
+    } catch (e) {
+      setCanadian(!on);
+      setError(errorText(e, 'The spelling could not be changed. Try again.'));
+    }
+  };
+
   const { typosCount } = useLibrary();
   useReload(load, typosCount);
 
-  const left = items?.filter((i) => i.kind !== 'mine' && i.state === 'unsure' && !i.answered).length;
+  const left = items?.filter((i) => i.kind !== 'mine' && i.kind !== 'canadian' && i.state === 'unsure' && !i.answered).length;
   useEffect(() => {
     if (left !== undefined) onLeft('typos', left);
   }, [left, onLeft]);
@@ -862,6 +928,7 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
   const groups = useMemo(() => {
     const byFic = new Map<number, { title: string; unsure: FixItem[]; fixed: FixItem[]; edits: FixItem[] }>();
     for (const item of items ?? []) {
+      if (item.kind === 'canadian') continue;
       let g = byFic.get(item.fic_id);
       if (!g) {
         g = { title: item.fic_title, unsure: [], fixed: [], edits: [] };
@@ -876,6 +943,8 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     }
     return [...byFic.entries()].map(([id, g]) => ({ id, ...g })).filter((g) => g.unsure.length + g.fixed.length + g.edits.length > 0);
   }, [items]);
+
+  const respelt = useMemo(() => (items ?? []).filter((i) => i.kind === 'canadian' && i.state === 'fixed' && !i.answered), [items]);
 
   const { picked, pick, clear } = usePicks(() => groups.flatMap((g) => g.unsure.slice(0, limitOf(`${g.id}:unsure`)).map(fixKey)));
   const chosen = useMemo(() => groups.flatMap((g) => g.unsure).filter((i) => picked.has(fixKey(i))), [groups, picked]);
@@ -918,8 +987,21 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
       )}
       {error && <Notice className="mt-4">{error}</Notice>}
 
+      {canadian !== null && ficId === undefined && (
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-4">
+          <div>
+            <p id="canadian-label" className="text-base text-text">
+              Canadian spelling
+            </p>
+            <p className="text-sm text-muted">Shows color as colour and gray as grey. Names keep their spelling.</p>
+          </div>
+          <Switch on={canadian} labelledBy="canadian-label" onChange={() => void toggleSpelling()} />
+        </div>
+      )}
+      {respelt.length > 0 && <Respelt items={respelt} one={ficId !== undefined} onAnswer={answerFixes} />}
+
       {groups.length === 0 ? (
-        <AllDone title="No typos to look at." />
+        respelt.length === 0 && <AllDone title="No typos to look at." />
       ) : (
         groups.map((g) => {
           const unsureKey = `${g.id}:unsure`;

@@ -29,6 +29,8 @@ pub(crate) struct Snapshot {
     pub typo_answers: Answers,
     /// The reader's own changes, removed ones included, in the order they are applied.
     pub text_edits: Vec<store::EditRow>,
+    /// American spelling is shown as Canadian.
+    pub canadian: bool,
     pub options: Options,
     pub edits: HashSet<String>,
     pub fandom_names: Vec<String>,
@@ -59,6 +61,7 @@ pub(crate) fn snapshot(conn: &rusqlite::Connection, id: i64) -> Result<Snapshot>
         answers,
         typo_answers,
         text_edits: store::edits_of(conn, id)?,
+        canadian: typos::spelling_of(conn)?.0,
         options,
         edits: store::edited_fields(conn, id)?,
         fandom_names,
@@ -207,6 +210,7 @@ impl Library {
             &snap.typo_answers,
             &snap.text_edits,
             prepared.language.as_deref(),
+            snap.canadian,
             &mut prepared.report,
         );
 
@@ -238,6 +242,7 @@ impl Library {
                 .map(|b| b.chapters.into_iter().map(|c| c.path).collect())
                 .unwrap_or_default(),
             edit_places: typo.edit_places.clone(),
+            respelt: typo.respelt,
         };
         let json = serde_json::to_string(&stored)?;
 

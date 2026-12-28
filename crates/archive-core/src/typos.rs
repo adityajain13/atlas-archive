@@ -18,7 +18,7 @@ use std::io::Read;
 use std::sync::OnceLock;
 
 /// Raised when the rules change, so that libraries run them again.
-pub const RULES: i64 = 2;
+pub const RULES: i64 = 3;
 
 /// The kind of a typo fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +90,8 @@ pub struct Ran {
     /// Same order as the input edits: how many places each one changed.
     /// Zero means its text is not in the book now.
     pub edits: Vec<usize>,
+    /// How many words were changed from American to Canadian spelling.
+    pub respelt: usize,
     pub problems: Vec<String>,
 }
 
@@ -104,6 +106,18 @@ pub fn run(
     edits: &[Edit],
     language: Option<&str>,
 ) -> Result<Ran, Error> {
+    run_spelt(epub, answers, edits, language, false)
+}
+
+/// [`run`], and with `canadian` set the American spellings become Canadian ones. That comes
+/// after the fixes and before the edits, so what a person typed stays as it was typed.
+pub fn run_spelt(
+    epub: &[u8],
+    answers: &Answers,
+    edits: &[Edit],
+    language: Option<&str>,
+    canadian: bool,
+) -> Result<Ran, Error> {
     let book = Epub::open(epub)?;
     let mut problems = Vec::new();
     let typos_on =
@@ -116,8 +130,10 @@ pub fn run(
     let mut cur = originals.clone();
 
     let mut fixes = Vec::new();
+    let mut respelt = 0;
+    let canadian = canadian && typos_on;
+    let counts = word_counts(&originals);
     if typos_on {
-        let counts = word_counts(&originals);
         for (ci, src) in originals.iter().enumerate() {
             let Some(src) = src else { continue };
             if details::is_details_page(src) {
@@ -129,7 +145,10 @@ pub fn run(
                 if block.heading || block.divider {
                     continue;
                 }
-                for found in find_fixes(&block.vis, &counts) {
+                for mut found in find_fixes(&block.vis, &counts) {
+                    if canadian {
+                        found.new = respell_line(&found.new, &counts, Spelling::Canadian);
+                    }
                     let vis = &block.vis;
                     let old: String = vis[found.s..found.e].iter().map(|v| v.ch).collect();
                     let before = context_before(vis, found.s);
@@ -175,18 +194,63 @@ pub fn run(
         }
     }
 
+    if canadian {
+        for (ci, slot) in cur.iter_mut().enumerate() {
+            let Some(src) = slot.clone() else { continue };
+            if details::is_details_page(&src) {
+                continue;
+            }
+            let mut splices = Vec::new();
+            let mut n = 0;
+            for block in block_vis(&src) {
+                if block.heading || block.divider || !mostly_known(&block.vis) {
+                    continue;
+                }
+                for (s, e, new) in respellings(&block.vis, &counts, Spelling::Canadian) {
+                    replacement_splices(&block.vis, s, e, &new, &mut splices);
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                continue;
+            }
+            match apply_splices(&src, &mut splices).filter(|new| still_valid(&src, new)) {
+                Some(new) => {
+                    *slot = Some(new);
+                    respelt += n;
+                }
+                None => problems.push(format!(
+                    "chapter {} kept its spelling: the change would break its markup",
+                    ci + 1
+                )),
+            }
+        }
+    }
+
     let mut counts_out = Vec::with_capacity(edits.len());
     for edit in edits {
-        let old = normalize_query(&edit.old);
-        if old.is_empty() {
-            counts_out.push(0);
-            continue;
+        let mut n = apply_edit(&mut cur, edit, &mut problems);
+        if n == 0 {
+            // The line may have been edited while the book had the other spelling.
+            let to = if canadian {
+                Spelling::Canadian
+            } else {
+                Spelling::American
+            };
+            let old = respell_line(&edit.old, &counts, to);
+            if old != edit.old {
+                let new = respell_line(&edit.new, &counts, to);
+                n = apply_edit(
+                    &mut cur,
+                    &Edit {
+                        old,
+                        new,
+                        ..edit.clone()
+                    },
+                    &mut problems,
+                );
+            }
         }
-        let n = if edit.everywhere {
-            apply_everywhere(&mut cur, &old, &edit.new, &mut problems)
-        } else {
-            apply_sentence(&mut cur, edit, &old, &mut problems)
-        };
         counts_out.push(n);
     }
 
@@ -216,8 +280,20 @@ pub fn run(
         epub: epub_out,
         fixes,
         edits: counts_out,
+        respelt,
         problems,
     })
+}
+
+fn apply_edit(cur: &mut [Option<String>], edit: &Edit, problems: &mut Vec<String>) -> usize {
+    let old = normalize_query(&edit.old);
+    if old.is_empty() || edit.old == edit.new {
+        0
+    } else if edit.everywhere {
+        apply_everywhere(cur, &old, &edit.new, problems)
+    } else {
+        apply_sentence(cur, edit, &old, problems)
+    }
 }
 
 /// How many places an everywhere edit would change in the finished clean copy.
@@ -1080,6 +1156,136 @@ fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
         }
     }
     found
+}
+
+// ---------------------------------------------------------------------------
+// American and Canadian spelling.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spelling {
+    Canadian,
+    American,
+}
+
+/// Every pair of the list, both ways. Lines are "american canadian".
+fn spellings(to: Spelling) -> &'static HashMap<&'static str, &'static str> {
+    type Both = [HashMap<&'static str, &'static str>; 2];
+    static PAIRS: OnceLock<Both> = OnceLock::new();
+    let both = PAIRS.get_or_init(|| {
+        let pairs = || {
+            include_str!("../data/canadian.txt")
+                .lines()
+                .filter_map(|l| l.split_once(' '))
+        };
+        [pairs().collect(), pairs().map(|(a, c)| (c, a)).collect()]
+    });
+    &both[usize::from(to == Spelling::American)]
+}
+
+/// Words that say a "meter" after them is a length and not a device.
+const AMOUNTS: &[&str] = &[
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+    "twelve", "fifteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty",
+    "ninety", "hundred", "thousand", "few", "several", "couple", "dozen", "square", "cubic", "per",
+];
+/// Words that say the same about a "meter" before them.
+const LENGTHS: &[&str] = &[
+    "away", "from", "long", "high", "wide", "tall", "apart", "deep", "thick", "above", "below",
+    "behind", "ahead",
+];
+
+/// The words of a block to spell the other way: their place and the new word. A word with a
+/// capital inside a sentence is a name, and so is that word wherever else it has a capital:
+/// Pearl Harbor and Ms. Gray keep theirs. A word inside an address, a link or code is left out.
+fn respellings(
+    vis: &[Vis],
+    counts: &HashMap<String, u32>,
+    to: Spelling,
+) -> Vec<(usize, usize, String)> {
+    let pairs = spellings(to);
+    let runs = letter_runs(vis);
+    let mut out = Vec::new();
+    for (i, r) in runs.iter().enumerate() {
+        let edge =
+            |c: Option<char>, bad: &str| c.is_some_and(|c| c.is_alphanumeric() || bad.contains(c));
+        if edge(prev_char(vis, r.s), "'/@#._") || edge(next_char(vis, r.e), "/@_") {
+            continue;
+        }
+        if vis[r.s..r.e].iter().any(|v| v.skip) {
+            continue;
+        }
+        let word = text_of(vis, *r);
+        let lower = word.to_ascii_lowercase();
+        // The neighbour that one space or hyphen joins to this word.
+        let beside = |a: Option<&Run>, b: Option<&Run>| -> String {
+            match (a, b) {
+                (Some(a), Some(b)) if b.s == a.e + 1 && matches!(vis[a.e].ch, ' ' | '-') => {
+                    text_of(vis, if b.s == r.s { *a } else { *b }).to_ascii_lowercase()
+                }
+                _ => String::new(),
+            }
+        };
+        let before = beside(i.checked_sub(1).map(|p| &runs[p]), Some(r));
+        let after = beside(Some(r), runs.get(i + 1));
+        let new = match lower.as_str() {
+            "meter" | "meters" if to == Spelling::Canadian => {
+                let digit = r.s >= 2
+                    && matches!(vis[r.s - 1].ch, ' ' | '-')
+                    && vis[r.s - 2].ch.is_ascii_digit();
+                if !(digit
+                    || AMOUNTS.contains(&before.as_str())
+                    || LENGTHS.contains(&after.as_str()))
+                {
+                    continue;
+                }
+                if lower == "meter" {
+                    "metre"
+                } else {
+                    "metres"
+                }
+            }
+            // Latin.
+            "rigor" if after == "mortis" => continue,
+            _ => match pairs.get(lower.as_str()) {
+                Some(new) => new,
+                None => continue,
+            },
+        };
+        let first_only = word[1..].chars().all(|c| c.is_ascii_lowercase());
+        let new = if word == lower {
+            new.to_string()
+        } else if counts.contains_key(&capitalise(&lower)) {
+            continue;
+        } else if first_only && sentence_start(vis, r.s) {
+            capitalise(new)
+        } else if word.len() > 2 && word.chars().all(|c| c.is_ascii_uppercase()) {
+            new.to_ascii_uppercase()
+        } else {
+            continue;
+        };
+        out.push((r.s, r.e, new));
+    }
+    out
+}
+
+/// One line of plain text, spelt as [`respellings`] would spell it in the book.
+fn respell_line(line: &str, counts: &HashMap<String, u32>, to: Spelling) -> String {
+    let vis: Vec<Vis> = line
+        .char_indices()
+        .map(|(i, ch)| Vis {
+            ch: if ch == '\u{2019}' { '\'' } else { ch },
+            start: i,
+            end: i + ch.len_utf8(),
+            italic: false,
+            skip: false,
+        })
+        .collect();
+    let mut splices: Vec<Splice> = respellings(&vis, counts, to)
+        .into_iter()
+        .map(|(s, e, new)| (vis[s].start, vis[e - 1].end, new))
+        .collect();
+    apply_splices(line, &mut splices).unwrap_or_else(|| line.to_string())
 }
 
 /// The longest code looked for after an ampersand, its semicolon left out.

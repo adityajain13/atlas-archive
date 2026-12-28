@@ -245,7 +245,8 @@ export interface SearchResult {
 }
 // Typos (spec-typos.md). A fix is a change the app made or wants to make to the clean copy; "mine" is an edit the
 // person made in the reader. For "mine", key is the edit's id.
-export type FixKind = 'doubled' | 'misspelt' | 'stuck' | 'spacing' | 'spelling' | 'mine';
+// 'mine' is an edit by hand. 'canadian' stands for all of a fic's words put into Canadian spelling (`places` of them).
+export type FixKind = 'doubled' | 'misspelt' | 'stuck' | 'spacing' | 'spelling' | 'mine' | 'canadian';
 export type FixState = 'fixed' | 'undone' | 'unsure';
 export interface FixItem {
   key: string;

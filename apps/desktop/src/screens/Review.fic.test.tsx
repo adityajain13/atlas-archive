@@ -58,3 +58,17 @@ it('an edit made by hand can be kept, and then it leaves the list', async () => 
   await waitFor(() => expect(screen.queryByRole('heading', { name: 'Your edits' })).toBeNull());
   expect((await api.fixesList(fic.id)).filter((f) => f.kind === 'mine').every((f) => f.answered)).toBe(true);
 });
+
+it('a removed fic can be deleted for good, after a question', async () => {
+  const user = userEvent.setup();
+  const fic = (await api.listFics())[0];
+  await api.removeFic(fic.id);
+  window.location.hash = `#/fic/${fic.id}`;
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Delete for good' }));
+  const box = await screen.findByRole('alertdialog');
+  expect((await api.listFics()).some((f) => f.id === fic.id)).toBe(true);
+  await user.click(within(box).getByRole('button', { name: 'Delete for good' }));
+  await waitFor(() => expect(window.location.hash).toMatch(/^#\/all/));
+  expect((await api.listFics()).some((f) => f.id === fic.id)).toBe(false);
+});

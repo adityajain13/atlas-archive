@@ -146,6 +146,16 @@ pub struct LibraryState {
     /// Fandoms shown as one. Older versions do not send them.
     #[serde(default)]
     pub merges: Vec<MergeState>,
+    /// The choice about Canadian spelling. Older versions do not send it.
+    #[serde(default)]
+    pub spelling: Option<SpellingState>,
+}
+
+/// Whether American spelling is shown as Canadian, and when that was chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpellingState {
+    pub canadian: bool,
+    pub at: i64,
 }
 
 /// One fandom merged into another, or taken out again when `into` is empty.
@@ -279,6 +289,16 @@ fn match_all(entries: &[(i64, FicState)], remote: &[FicState]) -> Vec<Option<usi
         }
     }
     out
+}
+
+fn deleted_states(conn: &Connection) -> Result<Vec<(i64, FicState)>> {
+    let mut stmt = conn.prepare("SELECT fic_id, state FROM deleted ORDER BY fic_id")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|(id, json)| Ok((-id, serde_json::from_str(&json)?)))
+        .collect()
 }
 
 /// The part of a book's state that a merge can change. Matching keys and the
@@ -536,6 +556,8 @@ impl Library {
         })
     }
 
+    /// Every book with its id, and the ones deleted for good as removed books. Those have
+    /// their old id below zero, as there is no row for it.
     fn export_entries(&self) -> Result<Vec<(i64, FicState)>> {
         let conn = self.conn();
         let rows = store::all_fics(&conn)?;
@@ -543,6 +565,7 @@ impl Library {
         for row in &rows {
             out.push((row.id, self.state_of_row(&conn, row)?));
         }
+        out.extend(deleted_states(&conn)?);
         Ok(out)
     }
 
@@ -550,6 +573,73 @@ impl Library {
         let conn = self.conn();
         let row = store::fic(&conn, id)?.ok_or(Error::NoFic(id))?;
         self.state_of_row(&conn, &row)
+    }
+
+    /// Deletes a removed book for good: its files, answers, edits, reading spot and bookmarks.
+    /// Only what a sync needs to know it again is kept.
+    pub fn delete_fic(&self, id: i64) -> Result<()> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state_of(id)?;
+        if !state.removed {
+            return Err(Error::Invalid(
+                "Remove the fic from the library first.".into(),
+            ));
+        }
+        state.answers.clear();
+        state.edits.clear();
+        state.bookmarks.clear();
+        state.spot = None;
+        state.summary.value.clear();
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT OR REPLACE INTO deleted (fic_id, state) VALUES (?1, ?2)",
+                params![id, serde_json::to_string(&state)?],
+            )?;
+            tx.execute("DELETE FROM fics WHERE id = ?1", params![id])?;
+            tx.commit()?;
+        }
+        // Files last: with the row gone nothing reads them, so one that stays does no harm.
+        self.bump_build(id);
+        *self.reader.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        for sha in &state.shas {
+            let _ = files::remove_if_there(&self.layout.original(sha));
+        }
+        let _ = files::remove_if_there(&self.layout.clean(id));
+        let mine = format!("{id}-");
+        for entry in fs::read_dir(self.layout.covers_dir())?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&mine) {
+                let _ = files::remove_if_there(&entry.path());
+            }
+        }
+        Ok(())
+    }
+
+    /// A book that was deleted for good is added again: other devices may send it too.
+    pub(crate) fn forget_deleted(
+        &self,
+        identity: &crate::source::Identity,
+        title: &str,
+        author: &str,
+        sha: &str,
+    ) -> Result<()> {
+        let conn = self.conn();
+        let named = title != NO_TITLE && author != NO_AUTHOR;
+        for (id, s) in deleted_states(&conn)? {
+            let same = (identity.site.as_str() != "other"
+                && identity.number.is_some()
+                && s.site == identity.site.as_str()
+                && s.number == identity.number)
+                || s.shas.iter().any(|x| x == sha)
+                || (named
+                    && s.title.value.to_lowercase() == title.to_lowercase()
+                    && s.author.value.to_lowercase() == author.to_lowercase());
+            if same {
+                conn.execute("DELETE FROM deleted WHERE fic_id = ?1", params![-id])?;
+            }
+        }
+        Ok(())
     }
 
     /// This library's state, as the other side needs it.
@@ -582,6 +672,10 @@ impl Library {
                     at: m.at,
                 })
                 .collect(),
+            spelling: {
+                let (canadian, at) = crate::typos::spelling_of(&conn)?;
+                Some(SpellingState { canadian, at })
+            },
         })
     }
 
@@ -696,6 +790,9 @@ impl Library {
         if let Err(e) = self.take_merges(remote, &mut report) {
             report.errors.push(e.to_string());
         }
+        if let Err(e) = self.take_spelling(remote) {
+            report.errors.push(e.to_string());
+        }
         for f in &remote.fandoms {
             if let Err(e) = self.merge_fandom(f, &mut report) {
                 report.errors.push(e.to_string());
@@ -716,6 +813,23 @@ impl Library {
         // The report travels to the other device, so it stays short.
         report.errors.truncate(20);
         Ok(report)
+    }
+
+    /// Takes the other side's newer choice about Canadian spelling. The books are only marked:
+    /// building them all again would hold up the sync.
+    fn take_spelling(&self, remote: &LibraryState) -> Result<()> {
+        let Some(theirs) = remote.spelling else {
+            return Ok(());
+        };
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let (on, at) = crate::typos::spelling_of(&tx)?;
+        if (theirs.at, theirs.canadian) > (at, on) {
+            crate::typos::put_spelling(&tx, theirs.canadian, theirs.at)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Takes the other side's newer fandom merges, and redraws the books that change name.
@@ -864,6 +978,10 @@ impl Library {
             }
             return Ok(());
         };
+        if id < 0 {
+            // Deleted for good here. The other device keeps or removes its own copy.
+            return Ok(());
+        }
         let local = self.state_of(id)?;
         if rf.removed {
             if local.removed {
@@ -919,7 +1037,7 @@ impl Library {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO fics (site, site_number, seed, title, author, added_at, reading_status, uid) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
+            "INSERT INTO fics (id, site, site_number, seed, title, author, added_at, reading_status, uid) VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM (SELECT id FROM fics UNION SELECT fic_id FROM deleted)), ?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
             params![
                 identity.site.as_str(),
                 identity.number,

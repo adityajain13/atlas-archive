@@ -410,6 +410,14 @@ export function createMockBackend(): Backend {
     after: ` ${f.after}`,
     places: 1,
   }));
+  // Words in Canadian spelling, one line per fic.
+  let canadian = true;
+  fixes.push(
+    ...[214, 38, 9].map((places, i) => ({
+      key: 't:ca', fic_id: i + 1, fic_title: store[i]?.summary.title ?? '', chapter: '', kind: 'canadian' as const, state: 'fixed' as const,
+      sure: true, answered: false, old: '', new: '', before: '', after: '', places,
+    })),
+  );
   // The person's edits, in order. The reader serves the text with them applied.
   let edits: MockEdit[] = [];
   let nextEdit = 1;
@@ -644,6 +652,11 @@ export function createMockBackend(): Backend {
       byId(id).detail.removed = true;
       emitLibrary();
     },
+    async deleteFic(id) {
+      byId(id);
+      store.splice(store.findIndex((s) => s.summary.id === id), 1);
+      emitLibrary();
+    },
     async putBackFic(id) {
       byId(id).summary.removed = false;
       byId(id).detail.removed = false;
@@ -670,7 +683,7 @@ export function createMockBackend(): Backend {
       emitLibrary();
     },
     async fixesList(ficId) {
-      const typos = fixes.filter((f) => ficId === undefined || f.fic_id === ficId);
+      const typos = fixes.filter((f) => (ficId === undefined || f.fic_id === ficId) && (canadian || f.kind !== 'canadian'));
       const mine = edits.filter((e) => ficId === undefined || e.fic_id === ficId);
       return [...typos, ...mine.map(({ everywhere: _everywhere, ...e }) => e)].map((f) => ({ ...f }));
     },
@@ -720,6 +733,13 @@ export function createMockBackend(): Backend {
       edits.push({ ...mockEdit(ficId, true, old, next, places) });
       emitLibrary();
       return places;
+    },
+    async spelling() {
+      return canadian;
+    },
+    async spellingSet(on) {
+      canadian = on;
+      emitLibrary();
     },
     async editRemove(ficId, id) {
       edits = edits.filter((e) => !(e.fic_id === ficId && e.key === id));

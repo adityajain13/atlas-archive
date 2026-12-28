@@ -305,3 +305,65 @@ fn a_kept_reader_edit_leaves_the_list_on_both_sides_and_an_undo_brings_it_back()
     sync_once(&a, &b);
     assert!(!mine(&b).answered);
 }
+
+#[test]
+fn canadian_spelling_can_be_undone_for_one_book_or_turned_off_for_all_and_syncs() {
+    let (da, a) = library("ca-a");
+    let (_db, b) = library("ca-b");
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let gray = book(
+        "Gray Harbor",
+        "Ila Brandt",
+        "urn:invented:gray",
+        vec![chapter(
+            "One",
+            "<p>The color of the water was gray and the boats were all in.</p>".into(),
+        )],
+    );
+    import_one(&a, &write(da.path(), "gray.epub", &gray));
+    let id = only_id(&a);
+    let first = |lib: &Library| lib.reader_chapter(only_id(lib), 0).unwrap();
+    let line = |lib: &Library| {
+        lib.fixes_list(None)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.kind == "canadian")
+    };
+    assert!(first(&a).contains("colour of the water was grey"));
+    let row = line(&a).expect("one line for the book");
+    assert_eq!(
+        (row.places, row.answered, row.state.as_str()),
+        (2, false, "fixed")
+    );
+
+    // Undone for this book, and the other device agrees.
+    let item = [FixRef {
+        fic_id: id,
+        key: row.key.clone(),
+    }];
+    a.fixes_answer(&item, false).unwrap();
+    assert!(first(&a).contains("color of the water was gray"));
+    assert_eq!(line(&a).unwrap().state, "undone");
+    sync_once(&a, &b);
+    assert!(first(&b).contains("color of the water was gray"));
+    a.undo_last_answer().unwrap();
+    assert!(first(&a).contains("colour of the water was grey"));
+
+    // Marked as fine: no text changes, and it is answered.
+    a.fixes_answer(&item, true).unwrap();
+    assert!(line(&a).unwrap().answered);
+    sync_once(&a, &b);
+    assert!(first(&b).contains("colour of the water was grey"));
+
+    // Off for every book, on both devices.
+    b.set_canadian_spelling(false).unwrap();
+    assert!(b.fixes_wait().unwrap());
+    sync_once(&a, &b);
+    assert!(!a.canadian_spelling().unwrap());
+    for lib in [&a, &b] {
+        lib.refresh_fixes(&cancel, &|_, _| {}).unwrap();
+        assert!(!lib.fixes_wait().unwrap());
+        assert!(first(lib).contains("color of the water was gray"));
+        assert!(line(lib).is_none());
+    }
+}

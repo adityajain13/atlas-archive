@@ -15,8 +15,8 @@ use crate::Library;
 use archive_core::epub::Epub;
 use archive_core::report::Report;
 use archive_core::typos::{self as ctypo, Edit as CoreEdit, Fix, FixKind, FixState};
-use archive_core::Answers;
-use rusqlite::{params, OptionalExtension};
+use archive_core::{Answers, Decision};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +26,8 @@ pub(crate) const PREFIX: &str = "t:";
 /// Keys of answers about the reader's own edits: this, then the id of the edit. An edit that
 /// is kept is no longer listed as something to look at.
 const EDIT_PREFIX: &str = "t:e:";
+/// The answer about a book's Canadian spelling as a whole: kept as it is, or put back.
+pub(crate) const SPELLING_KEY: &str = "t:ca";
 /// The typo rules version, as the core has it. Books built with an older one are built again.
 pub(crate) const RULES: i64 = ctypo::RULES;
 
@@ -46,6 +48,8 @@ pub(crate) struct Applied {
     pub text_version: String,
     pub typos_unsure: i64,
     pub typos_new: i64,
+    /// Words changed to Canadian spelling.
+    pub respelt: usize,
 }
 
 /// Runs the typo pass for one book. A failure keeps the book without fixes and records
@@ -55,6 +59,7 @@ pub(crate) fn apply(
     answers: &Answers,
     edits: &[EditRow],
     language: Option<&str>,
+    canadian: bool,
     report: &mut Report,
 ) -> Applied {
     let live: Vec<&EditRow> = edits.iter().filter(|e| !e.removed).collect();
@@ -69,7 +74,8 @@ pub(crate) fn apply(
             new: e.new.clone(),
         })
         .collect();
-    match ctypo::run(clean, answers, &core_edits, language) {
+    let canadian = canadian && answers.0.get(SPELLING_KEY) != Some(&Decision::Keep);
+    match ctypo::run_spelt(clean, answers, &core_edits, language, canadian) {
         Ok(ran) => {
             report.problems.extend(ran.problems.iter().cloned());
             let edit_places: BTreeMap<String, usize> = core_edits
@@ -92,7 +98,7 @@ pub(crate) fn apply(
                 .iter()
                 .filter(|f| f.state == FixState::Fixed && f.sure && !f.answered)
                 .count() as i64;
-            let text_version = version_of(&ran.fixes, &core_edits, &ran.edits);
+            let text_version = version_of(&ran.fixes, &core_edits, &ran.edits, ran.respelt);
             Applied {
                 epub: ran.epub,
                 fixes: ran.fixes,
@@ -101,6 +107,7 @@ pub(crate) fn apply(
                 text_version,
                 typos_unsure,
                 typos_new,
+                respelt: ran.respelt,
             }
         }
         Err(e) => {
@@ -115,6 +122,7 @@ pub(crate) fn apply(
                 text_version: String::new(),
                 typos_unsure: 0,
                 typos_new: 0,
+                respelt: 0,
             }
         }
     }
@@ -142,8 +150,11 @@ fn chapter_labels(epub: &[u8], report: &Report) -> Vec<String> {
 
 /// First 12 hex digits over what the text is made of: each applied fix's key and new text,
 /// and each edit that changed a place. Empty when nothing is applied.
-fn version_of(fixes: &[Fix], edits: &[CoreEdit], places: &[usize]) -> String {
+fn version_of(fixes: &[Fix], edits: &[CoreEdit], places: &[usize], respelt: usize) -> String {
     let mut text = String::new();
+    if respelt > 0 {
+        text = format!("canadian {RULES} {respelt}\n");
+    }
     for f in fixes.iter().filter(|f| f.state == FixState::Fixed) {
         text.push_str(&f.key);
         text.push('\n');
@@ -163,6 +174,26 @@ fn version_of(fixes: &[Fix], edits: &[CoreEdit], places: &[usize]) -> String {
     } else {
         sha256_hex(text.as_bytes())[..12].to_string()
     }
+}
+
+/// Whether Canadian spelling is on, and when a person last chose.
+pub(crate) fn spelling_of(conn: &Connection) -> Result<(bool, i64)> {
+    let on = stamp::get_meta(conn, "canadian")?.is_none_or(|v| v != "0");
+    let at = stamp::get_meta(conn, "canadian_at")?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    Ok((on, at))
+}
+
+/// Saves the choice, and marks every book to be built again when it is another one.
+pub(crate) fn put_spelling(conn: &Connection, on: bool, at: i64) -> Result<()> {
+    let changes = spelling_of(conn)?.0 != on;
+    stamp::set_meta(conn, "canadian", if on { "1" } else { "0" })?;
+    stamp::set_meta(conn, "canadian_at", &at.to_string())?;
+    if changes {
+        conn.execute("UPDATE fics SET typo_rules = 0", [])?;
+    }
+    Ok(())
 }
 
 fn kind_name(k: FixKind) -> &'static str {
@@ -373,6 +404,7 @@ impl Library {
             Some(id) => vec![store::fic(&conn, id)?.ok_or(Error::NoFic(id))?],
             None => store::all_fics(&conn)?,
         };
+        let canadian = spelling_of(&conn)?.0;
         let mut out = Vec::new();
         for row in rows.iter().filter(|r| !r.removed) {
             let Some(stored) = store::report(&conn, row.id)? else {
@@ -399,6 +431,25 @@ impl Library {
                 });
             }
             let answers = store::answers(&conn, row.id)?;
+            let spelling = answers.0.get(SPELLING_KEY).copied();
+            let undone = spelling == Some(Decision::Keep);
+            if stored.respelt > 0 || (undone && canadian) {
+                out.push(FixItem {
+                    key: SPELLING_KEY.to_string(),
+                    fic_id: row.id,
+                    fic_title: row.title.clone(),
+                    chapter: String::new(),
+                    kind: "canadian".to_string(),
+                    state: if undone { "undone" } else { "fixed" }.to_string(),
+                    sure: true,
+                    answered: spelling.is_some(),
+                    old: String::new(),
+                    new: String::new(),
+                    before: String::new(),
+                    after: String::new(),
+                    places: stored.respelt as i64,
+                });
+            }
             for e in store::edits_of(&conn, row.id)?
                 .iter()
                 .filter(|e| !e.removed)
@@ -438,6 +489,16 @@ impl Library {
         {
             let conn = self.conn();
             for item in items {
+                if item.key == SPELLING_KEY {
+                    store::fic(&conn, item.fic_id)?.ok_or(Error::NoFic(item.fic_id))?;
+                    let was = store::answers(&conn, item.fic_id)?;
+                    let undone = was.0.get(SPELLING_KEY) == Some(&Decision::Keep);
+                    rows.push((item.fic_id, item.key.clone()));
+                    if undone == apply && !fics.contains(&item.fic_id) {
+                        fics.push(item.fic_id);
+                    }
+                    continue;
+                }
                 let is_edit = apply
                     && store::edits_of(&conn, item.fic_id)?
                         .iter()
@@ -707,6 +768,33 @@ impl Library {
             tx.commit()?;
         }
         self.rebuild_locked(fic_id, None)
+    }
+
+    /// Whether American spelling is shown as Canadian. On until a person turns it off.
+    pub fn canadian_spelling(&self) -> Result<bool> {
+        Ok(spelling_of(&self.conn())?.0)
+    }
+
+    /// Turns Canadian spelling on or off, here and at the next sync on the other devices.
+    /// The books follow with the next [`Library::refresh_fixes`].
+    pub fn set_canadian_spelling(&self, on: bool) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        if spelling_of(&tx)?.0 != on {
+            let at = stamp::next(&tx)?;
+            put_spelling(&tx, on, at)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether a book waits for [`Library::refresh_fixes`].
+    pub fn fixes_wait(&self) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS(SELECT 1 FROM fics WHERE removed = 0 AND typo_rules < ?1)",
+            params![RULES],
+            |r| r.get(0),
+        )?)
     }
 
     /// Typo fixes for old books, made again under the current rules. The most recently read

@@ -46,6 +46,8 @@ export interface Backend {
   setReadingStatus(ids: number[], status: ReadingStatus): Promise<void>;
   removeFic(id: number): Promise<void>;
   putBackFic(id: number): Promise<void>;
+  // Deletes a removed fic for good, with its files, answers and reading spot.
+  deleteFic(id: number): Promise<void>;
   listReview(ficId?: number): Promise<PassageItem[]>;
   // Typos (spec-typos.md). Sure fixes are applied at once; unsure ones wait for an answer. apply: true puts the fix in
   // the clean copy, false leaves the author's text.
@@ -58,6 +60,9 @@ export interface Backend {
   // Changes a word or a few words in the whole book. Resolves with the number of places changed.
   editEverywhere(ficId: number, old: string, next: string): Promise<number>;
   editRemove(ficId: number, id: string): Promise<void>;
+  // Whether American spelling is shown as Canadian. A change reaches the fics in the background.
+  spelling(): Promise<boolean>;
+  spellingSet(canadian: boolean): Promise<void>;
   listCuts(ficId: number): Promise<PassageItem[]>;
   answer(items: ItemRef[], decision: Decision): Promise<void>;
   // Several answers at once, each undone on its own.
