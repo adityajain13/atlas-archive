@@ -92,7 +92,7 @@ export function Dialog({ open, onClose, title, children, full = false, alert = f
 
   return createPortal(
     <div className="fixed inset-0 z-50 lg:flex lg:items-center lg:justify-center lg:p-10" data-testid={testId}>
-      <div className="absolute inset-0 bg-ink/70" onClick={dismissable ? () => onClose() : undefined} aria-hidden="true" />
+      <div className="backdrop-enter absolute inset-0 bg-ink/70" onClick={dismissable ? () => onClose() : undefined} aria-hidden="true" />
       <div
         ref={panel}
         role={alert ? 'alertdialog' : 'dialog'}

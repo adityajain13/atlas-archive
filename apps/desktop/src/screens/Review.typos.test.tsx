@@ -41,8 +41,8 @@ describe('Review: Typos tab', () => {
     renderTypos();
     await screen.findByText('Change to “gray”?');
     expect(screen.getByText('Change to “lantern to”?')).toBeTruthy();
-    // The old word is marked in the line it sits in.
-    const mark = screen.getAllByText('grey').find((el) => el.tagName === 'MARK');
+    // The old word is scratched out in the line it sits in.
+    const mark = screen.getAllByText('grey').find((el) => el.tagName === 'DEL');
     expect(mark).toBeTruthy();
   });
 

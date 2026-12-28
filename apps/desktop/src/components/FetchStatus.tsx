@@ -1,5 +1,6 @@
 import { useFetch } from '../state/FetchContext';
 import { useImport } from '../state/ImportContext';
+import { Globe } from './Globe';
 import { formatNumber } from '../lib/format';
 
 // Shows the pasted-link fetch in the header while it runs. "Needs you" is moss, the one colour that asks for attention.
@@ -26,7 +27,8 @@ export function FetchStatus() {
   }
   const at = Math.min(summary.finished + 1, rows.length);
   return (
-    <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+    <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+      <Globe />
       Getting {formatNumber(at)} of {formatNumber(rows.length)}
     </button>
   );

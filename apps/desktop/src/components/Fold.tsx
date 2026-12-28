@@ -4,7 +4,7 @@ import { formatNumber } from '../lib/format';
 // A row over the full width that opens what is under it. The arrow turns when it is open.
 export function Fold({ label, count, className = '', children }: { label: string; count: number; className?: string; children: ReactNode }) {
   return (
-    <details className={`group ${className}`}>
+    <details className={`fold group ${className}`}>
       <summary className="flex min-h-12 w-full cursor-pointer list-none items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-2 text-base text-text hover:bg-line [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">{label}</span>
         <span className="text-sm tabular-nums text-mossLight">{formatNumber(count)}</span>

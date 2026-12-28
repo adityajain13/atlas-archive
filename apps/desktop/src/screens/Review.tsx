@@ -4,6 +4,9 @@ import { api } from '../api';
 import type { Decision, FixItem, FixRef, PassageItem } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Loading } from '../components/Loading';
+import { AllDone } from '../components/AllDone';
+import { Scratch } from '../components/Scratch';
+import { slideAway } from '../lib/motion';
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
 import { Notice } from '../components/Notice';
@@ -58,7 +61,7 @@ function ReviewItem({ item, index, focused, expanded, register, onFocusItem, onA
         <span className="font-semibold text-text">{item.fic_title}</span>, {item.chapter}, {POSITION_LABEL[item.position]}
       </p>
       <p ref={textRef} className={`mt-2 text-base text-text lg:text-lg ${clamped ? 'line-clamp-6' : ''}`}>
-        {item.text}
+        <span data-note>{item.text}</span>
       </p>
       {(overflows || showFull) && item.text.length > 360 && (
         <button type="button" onClick={() => setShowFull((v) => !v)} className={`${btnLinkText} mt-1`}>
@@ -125,10 +128,14 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   const busyRef = useRef(false);
   const wantFocus = useRef(false);
   const refs = useRef<(HTMLLIElement | null)[]>([]);
+  // A row on its way out. The app says that the library changed as soon as the answer is saved, and a list read then
+  // waits for the row, or it would vanish halfway.
+  const leavingRef = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback(async () => {
     try {
       const list = await api.listReview(ficId);
+      await leavingRef.current;
       setItems(list);
       setError(null);
       return list;
@@ -166,8 +173,15 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
     busyRef.current = true;
     setBusy(true);
     setError(null);
+    // The answer is saved while the note leaves, so the motion costs no time of its own. A cut note is struck through.
+    const row = refs.current[index] ?? null;
+    const note = row?.querySelector('[data-note]');
+    if (decision === 'cut') note?.classList.add('cut-through');
+    const leaving = slideAway(row, decision === 'cut' ? 'left' : 'right', decision === 'cut' ? 110 : 0);
+    leavingRef.current = leaving.done;
     try {
       await api.answer([{ fic_id: item.fic_id, id: item.id }], decision);
+      await leaving.done;
       const next = items.filter((x) => keyOf(x) !== keyOf(item));
       setItems(next);
       setLast({ item, decision });
@@ -175,6 +189,8 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       focusTo(index, next.length);
       if (next.length === 0) wantFocus.current = false;
     } catch (e) {
+      note?.classList.remove('cut-through');
+      leaving.putBack();
       setError(errorText(e, 'That answer could not be saved. Try again.'));
     } finally {
       busyRef.current = false;
@@ -332,14 +348,13 @@ function NotesReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       {error && items && <Notice className="mt-4">{error}</Notice>}
 
       {count === 0 ? (
-        <div className="mt-8 rounded-2xl border border-line bg-surface p-8 text-center">
-          <p className="text-xl font-semibold tracking-tight">Nothing to review</p>
+        <AllDone title="Nothing to review">
           {ficId !== undefined && (
             <Link to="/review" className={`${btnSecondary} mt-4`}>
               Show all parts
             </Link>
           )}
-        </div>
+        </AllDone>
       ) : (
         <ol className="mt-6 flex flex-col gap-3" aria-label="Parts to review">
           {items.map((item, index) => (
@@ -398,6 +413,15 @@ export function Review() {
     }
   };
 
+  // The line under the chosen tab, which slides to the next one. The counts change the widths, so it is measured after
+  // every render.
+  const tabs = useRef<HTMLDivElement>(null);
+  const [line, setLine] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (el && (line?.left !== el.offsetLeft || line.width !== el.offsetWidth)) setLine({ left: el.offsetLeft, width: el.offsetWidth });
+  });
+
   const pick = (next: ReviewTab) => {
     setParams((prev) => {
       const out = new URLSearchParams(prev);
@@ -420,7 +444,7 @@ export function Review() {
           {exported}
         </p>
       )}
-      <div role="tablist" aria-label="What to review" className="mt-4 flex gap-1 border-b border-line">
+      <div ref={tabs} role="tablist" aria-label="What to review" className="relative mt-4 flex gap-1 border-b border-line">
         <ReviewTabButton id="notes" selected={tab === 'notes'} count={reviewCount} onPick={pick}>
           Notes
         </ReviewTabButton>
@@ -432,6 +456,7 @@ export function Review() {
             Fandom
           </ReviewTabButton>
         )}
+        {line && <span aria-hidden="true" className="absolute -bottom-px h-0.5 bg-moss transition-[left,width] duration-200 ease-out" style={line} />}
       </div>
       <div role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${tab}`}>
         {tab === 'notes' && <NotesReview ficId={ficId} ficTitle={ficTitle} />}
@@ -464,12 +489,12 @@ function ReviewTabButton({
       aria-controls="review-panel"
       tabIndex={selected ? 0 : -1}
       onClick={() => onPick(id)}
-      className={`-mb-px inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-base sm:gap-2 sm:px-4 ${
-        selected ? 'border-moss text-text' : 'border-transparent text-muted hover:text-text'
+      className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-base sm:gap-2 sm:px-4 ${
+        selected ? 'text-text' : 'text-muted hover:text-text'
       }`}
     >
       {children}
-      {count > 0 && <span className="tabular-nums text-sm text-mossLight">{formatNumber(count)}</span>}
+      {count > 0 && <span key={count} className="count-pop tabular-nums text-sm text-mossLight">{formatNumber(count)}</span>}
     </button>
   );
 }
@@ -483,10 +508,14 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<{ text: string } | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
+  // A row on its way out. The app says that the library changed as soon as the answer is saved, and a list read then
+  // waits for the row, or it would vanish halfway.
+  const leavingRef = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback(async () => {
     try {
       const list = await api.fixesList(ficId);
+      await leavingRef.current;
       setItems(list);
       setError(null);
       return list;
@@ -504,13 +533,18 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
   // Rows that are answered leave the list at once. If the backend refuses, the list is read again, which puts them back.
   // The list is read again after each change, so the screen shows what the backend holds. A failure is shown after that
   // read, which would otherwise clear it.
-  const answerFixes = async (refs: FixRef[], apply: boolean, text: string) => {
+  const answerFixes = async (refs: FixRef[], apply: boolean, text: string, from?: HTMLElement) => {
     const gone = new Set(refs.map((r) => `${r.fic_id}:${r.key}`));
-    setItems((prev) => prev && prev.filter((i) => !gone.has(`${i.fic_id}:${i.key}`)));
     setError(null);
     let failure: string | null = null;
+    // The row slides off while the answer is saved. `from` is the button that was pressed in it.
+    const saving = api.fixesAnswer(refs, apply);
+    saving.catch(() => {});
+    leavingRef.current = slideAway(from?.closest('li') ?? null, apply ? 'right' : 'left').done;
+    await leavingRef.current;
+    setItems((prev) => prev && prev.filter((i) => !gone.has(`${i.fic_id}:${i.key}`)));
     try {
-      await api.fixesAnswer(refs, apply);
+      await saving;
       setLast({ text });
     } catch (e) {
       failure = errorText(e, 'That answer could not be saved. Try again.');
@@ -599,9 +633,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
       {error && <Notice className="mt-4">{error}</Notice>}
 
       {groups.length === 0 ? (
-        <div className="mt-8 rounded-2xl border border-line bg-surface p-8 text-center">
-          <p className="text-xl font-semibold tracking-tight">No typos to look at.</p>
-        </div>
+        <AllDone title="No typos to look at." />
       ) : (
         groups.map((g) => {
           const unsureKey = `${g.id}:unsure`;
@@ -621,22 +653,22 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                       <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
                           {item.before}
-                          <mark className="rounded bg-mossDeep text-mossLight">{item.old}</mark>
+                          <Scratch old={item.old} next={item.new} />
                           {item.after}
                         </p>
-                        <p className="mt-2 text-sm text-muted">Change to “{item.new}”?</p>
+                        <p className="sr-only">Change to “{item.new}”?</p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
                             className={btnGuess}
-                            onClick={() => void answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Changed.')}
+                            onClick={(e) => void answerFixes([{ fic_id: item.fic_id, key: item.key }], true, 'Changed.', e.currentTarget)}
                           >
                             Change
                           </button>
                           <button
                             type="button"
                             className={btnSecondary}
-                            onClick={() => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Left as it was.')}
+                            onClick={(e) => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Left as it was.', e.currentTarget)}
                           >
                             Leave it
                           </button>
@@ -657,19 +689,16 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.fixed.slice(0, limitOf(fixedKey)).map((item) => (
                       <li key={item.key} className="rounded-2xl border border-line bg-surface p-4">
-                        <p className="text-sm text-muted">
-                          “{item.old}” to “{item.new}”
-                        </p>
-                        <p className="mt-2 text-base text-text">
+                        <p className="text-base text-text">
                           {item.before}
-                          <mark className="rounded bg-mossDeep text-mossLight">{item.new}</mark>
+                          <Scratch old={item.old} next={item.new} />
                           {item.after}
                         </p>
                         <div className="mt-3">
                           <button
                             type="button"
                             className={btnSecondary}
-                            onClick={() => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Put back.')}
+                            onClick={(e) => void answerFixes([{ fic_id: item.fic_id, key: item.key }], false, 'Put back.', e.currentTarget)}
                           >
                             Undo
                           </button>
@@ -707,7 +736,7 @@ function TyposReview({ ficId, ficTitle }: { ficId: number | undefined; ficTitle:
                     {g.edits.slice(0, limitOf(editKey)).map((item) => (
                       <li key={item.key} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
-                          “{item.old}” to “{item.new}”
+                          <Scratch old={item.old} next={item.new} />
                           {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
                         </p>
                         <button type="button" className={btnSecondary} onClick={() => void removeEdit(item)}>

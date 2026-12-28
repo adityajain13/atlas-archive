@@ -1,5 +1,5 @@
-import { useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Cover } from '../components/Cover';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
@@ -7,6 +7,7 @@ import { SyncLink } from '../components/SyncLink';
 import { btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import type { FicSummary, ReadingStatus } from '../api/types';
 import { formatNumber, plural } from '../lib/format';
+import { openWithCover } from '../lib/motion';
 import { isAndroid } from '../lib/platform';
 import { useColumns } from '../lib/useColumns';
 import { useRestoreScroll } from '../lib/useRestoreScroll';
@@ -30,6 +31,10 @@ function byLastRead(a: FicSummary, b: FicSummary): number {
   return a.last_read_at < b.last_read_at ? 1 : -1;
 }
 
+// The covers seen since the app started. One that is not here lands on the shelf: all of them at the first look, and
+// later only a fic that is new.
+const landed = new Set<number>();
+
 // The first two rows of covers. Each shelf has room for as many as fit in two rows.
 function Shelf({ title, status, list }: { title: string; status: ReadingStatus; list: FicSummary[] }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -37,6 +42,19 @@ function Shelf({ title, status, list }: { title: string; status: ReadingStatus; 
   const limit = cols * 2;
   const shown = list.slice(0, limit);
   const headingId = `shelf-${status}`;
+  const navigate = useNavigate();
+
+  // Which covers land is settled at a cover's first render, so that a later render does not stop it halfway.
+  const landing = useRef(new Map<number, boolean>());
+  for (const f of shown) if (!landing.current.has(f.id)) landing.current.set(f.id, !landed.has(f.id));
+  useEffect(() => {
+    for (const f of shown) landed.add(f.id);
+  });
+
+  const open = (e: MouseEvent<HTMLAnchorElement>, id: number) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (openWithCover(e.currentTarget.querySelector<HTMLElement>('img, [role="img"]'), () => navigate(`/fic/${id}`))) e.preventDefault();
+  };
 
   return (
     <section aria-labelledby={headingId} className="mt-10 first:mt-0">
@@ -50,11 +68,14 @@ function Shelf({ title, status, list }: { title: string; status: ReadingStatus; 
         className="mt-4 grid"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: `${GAP}px` }}
       >
-        {shown.map((fic) => (
+        {shown.map((fic, i) => (
           <Link
             key={fic.id}
             to={`/fic/${fic.id}`}
-            className="relative block rounded-lg focus-visible:outline-offset-4"
+            onClick={(e) => open(e, fic.id)}
+            // The place on the shelf sets when the cover lands.
+            style={{ '--i': Math.min(i, 14) } as CSSProperties}
+            className={`cover-lift relative block rounded-lg focus-visible:outline-offset-4 ${landing.current.get(fic.id) ? 'cover-land' : ''}`}
           >
             <Cover fic={fic} />
             {(fic.new_chapters > 0 || fic.review_count > 0) && (

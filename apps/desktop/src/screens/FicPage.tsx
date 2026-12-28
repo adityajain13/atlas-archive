@@ -7,6 +7,7 @@ import { Cover } from '../components/Cover';
 import { Dialog } from '../components/Dialog';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
+import { Scratch } from '../components/Scratch';
 import { Picker } from '../components/Picker';
 import { PillInput, withTyped } from '../components/PillInput';
 import { joinPairings, splitPairings, tidyPairing } from '../lib/pairings';
@@ -214,7 +215,7 @@ export function FicPage() {
       </button>
 
       <div className="grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-12">
-        <div className="mx-auto w-full max-w-[240px] lg:mx-0">
+        <div data-hero-cover className="mx-auto w-full max-w-[240px] rounded-lg lg:mx-0">
           <Cover fic={detail} eager />
         </div>
 
@@ -365,7 +366,7 @@ export function FicPage() {
                   {fixes.map((f) => (
                     <li key={f.key} className="flex flex-wrap items-center justify-between gap-3 text-base">
                       <span>
-                        “{f.old}” to “{f.new}”{' '}
+                        <Scratch old={f.old} next={f.new} />{' '}
                         <span className="text-sm text-muted">{f.state === 'undone' ? 'Left as it was' : 'Fixed'}</span>
                       </span>
                       <button

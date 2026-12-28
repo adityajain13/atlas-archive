@@ -7,6 +7,8 @@ import { scrollMemory } from '../lib/scrollMemory';
 import { AddFicsSheet } from './AddFicsSheet';
 import { DropOverlay } from './DropOverlay';
 import { btnSecondary } from './ui';
+import { isFlying } from '../lib/motion';
+import { Globe } from './Globe';
 import { isAndroid } from '../lib/platform';
 import { WindowControls, showsWindowControls } from './WindowControls';
 import { KoboStatus } from './KoboCard';
@@ -42,7 +44,8 @@ function ImportStatus() {
   if (sheetOpen) return null;
   if (running && progress) {
     return (
-      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+      <button type="button" onClick={openSheet} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
+        <Globe />
         Adding {progress.done.toLocaleString('en-US')} of {progress.total.toLocaleString('en-US')}
       </button>
     );
@@ -62,10 +65,17 @@ function ImportStatus() {
   return null;
 }
 
+// One page coming in. A page that opens with its cover flying in has that as its animation.
+function Page({ children }: { children: ReactNode }) {
+  const [cls] = useState(() => (isFlying() ? undefined : 'page-enter'));
+  return <div className={cls}>{children}</div>;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   useScrollMemory();
   const { reviewCount, typosCount, noFandomCount } = useLibrary();
   const { openSheet } = useImport();
+  const { pathname } = useLocation();
 
   const desktop = showsWindowControls();
   // The window's own state drives the edge line: it is drawn only when the window is not maximised.
@@ -121,7 +131,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
 
       <main id="main" className="mx-auto w-full max-w-[1440px] px-6 pb-28 pt-6 lg:px-10 lg:pb-16 lg:pt-10">
-        {children}
+        <Page key={pathname}>{children}</Page>
       </main>
 
       <nav aria-label="Main" className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink lg:hidden">

@@ -16,7 +16,7 @@ export const noticeCls = 'rounded-lg border border-warn px-3 py-2 text-sm lg:tex
 // The three button looks used app-wide. Each carries its own size: 44px tall (the tap minimum), padding, radius and
 // type. A caller adds only layout (width, flex, margin).
 const btn =
-  'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-medium lg:text-base disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-medium lg:text-base transition-[color,background-color,transform] duration-100 active:scale-[0.97] disabled:transform-none disabled:cursor-not-allowed disabled:opacity-40';
 /** Primary: the one filled action in a view or a dialog. */
 export const btnPrimary = `${btn} bg-moss text-ink hover:bg-mossLight`;
 /** Secondary: a second action, drawn as an outline. */
@@ -29,8 +29,8 @@ export const btnDangerText = 'inline-flex min-h-11 items-center rounded-lg px-2 
 export const btnLinkText = 'inline-flex min-h-11 items-center rounded-lg px-0 text-sm lg:text-base text-mossLight hover:underline disabled:opacity-40';
 /** A filter chip: round, edged, filled moss deep when on. */
 export const chipCls =
-  'inline-flex min-h-11 items-center rounded-full border border-fieldEdge px-4 text-sm lg:text-base text-text hover:bg-line aria-pressed:border-moss aria-pressed:bg-mossDeep aria-pressed:text-mossLight';
+  'inline-flex min-h-11 items-center rounded-full border border-fieldEdge px-4 text-sm lg:text-base text-text transition-[color,background-color,transform] duration-100 active:scale-[0.97] hover:bg-line aria-pressed:border-moss aria-pressed:bg-mossDeep aria-pressed:text-mossLight';
 
 /** The guessed answer in a review: the same size as a secondary button, filled moss deep with a moss edge. */
 export const btnGuess =
-  'inline-flex min-h-11 items-center justify-center rounded-lg border border-mossEdge bg-mossDeep px-4 text-sm font-medium text-mossLight lg:text-base';
+  'inline-flex min-h-11 items-center justify-center rounded-lg border border-mossEdge bg-mossDeep px-4 text-sm font-medium text-mossLight transition-[color,background-color,transform] duration-100 active:scale-[0.97] lg:text-base';

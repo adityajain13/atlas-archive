@@ -4,6 +4,7 @@ import { api } from '../api';
 import { errorText } from '../lib/errors';
 import { plural } from '../lib/format';
 import { useLibrary } from '../state/LibraryContext';
+import { AllDone } from './AllDone';
 import { Notice } from './Notice';
 import { PillInput, withTyped } from './PillInput';
 import { btnLinkText, btnPrimary } from './ui';
@@ -44,7 +45,7 @@ export function NoFandomReview({ ficId }: { ficId: number | undefined }) {
     }
   };
 
-  if (rows.length === 0) return <p className="mt-8 text-base text-muted">Every fic has a fandom.</p>;
+  if (rows.length === 0) return <AllDone title="Every fic has a fandom." />;
 
   return (
     <div className="mt-6 flex flex-col gap-6">

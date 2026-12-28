@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { Globe } from './Globe';
 import { btnLinkText } from './ui';
 import { useSync } from '../state/SyncContext';
 import { relativeAgo, syncNeedsLook } from '../lib/sync';
@@ -32,7 +33,8 @@ export function SyncLink() {
     cls = `${btnLinkText} text-muted`;
   }
   return (
-    <Link to="/sync" className={cls}>
+    <Link to="/sync" className={`${cls} gap-2`}>
+      {state.activity.kind === 'syncing' && text === 'Syncing' && <Globe />}
       {text}
     </Link>
   );

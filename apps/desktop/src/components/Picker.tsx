@@ -168,7 +168,7 @@ export function Picker<T extends string>({ id, label, value, choices, onChange, 
             style={place}
             // The focus stays on the button.
             onMouseDown={(e) => e.preventDefault()}
-            className="fixed z-[60] overflow-y-auto rounded-lg border border-fieldEdge bg-surface p-1 text-base text-text shadow-xl shadow-ink"
+            className="picker-enter fixed z-[60] overflow-y-auto rounded-lg border border-fieldEdge bg-surface p-1 text-base text-text shadow-xl shadow-ink"
           >
             {choices.map((c, i) => (
               <li
