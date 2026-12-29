@@ -143,6 +143,9 @@ export function createMockCurrent(deps: CurrentDeps) {
       emitWanted();
       return { ...updated };
     },
+    async foundElsewhere(_ficId: number, url: string) {
+      if (!/fanfiction\.net\/s\/\d+|archiveofourown\.org\/works\/\d+/.test(url)) throw new Error('That is not an AO3 or FF.net fic link.');
+    },
     async wantedUsePdf(key: string): Promise<number> {
       const w = wanted.find((x) => x.key === key);
       if (!w || !w.has_pdf) throw new Error('There is no PDF for this entry.');

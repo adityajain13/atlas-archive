@@ -105,6 +105,22 @@ describe('Add fics: paste links, on the mock', () => {
     expect(await within(row).findByText('Not added. This fic came back with no story text. Try again later.', undefined, { timeout: 8000 })).toBeTruthy();
     expect(within(row).getByRole('button', { name: 'Try again' })).toBeTruthy();
   }, 15000);
+
+  it('a fic that is gone can be looked for on the other site, and the link found there takes its place', async () => {
+    const user = userEvent.setup();
+    const { api } = await import('../api');
+    const opened = vi.spyOn(api, 'openUrl').mockResolvedValue();
+    const dialog = await openSheet(user);
+    await user.type(within(dialog).getByLabelText('Paste links'), 'https://www.fanfiction.net/s/202/1/Ledger-Moths');
+    await user.click(within(dialog).getByRole('button', { name: 'Get fics' }));
+    const row = await within(dialog).findByTestId('fetch-row-ffnet-202');
+    await user.click(await within(row).findByRole('button', { name: 'Look on AO3' }, { timeout: 8000 }));
+    expect(opened.mock.calls[0][0]).toContain('archiveofourown.org/works/search');
+    await user.type(within(row).getByLabelText('Found it? Paste its link'), 'https://archiveofourown.org/works/103');
+    await user.click(within(row).getByRole('button', { name: 'Get it' }));
+    expect(await within(dialog).findByTestId('fetch-row-ao3-103')).toBeTruthy();
+    await waitFor(() => expect(within(dialog).queryByTestId('fetch-row-ffnet-202')).toBeNull());
+  }, 20000);
 });
 
 describe('Add fics: PDFs with no link, on the mock', () => {

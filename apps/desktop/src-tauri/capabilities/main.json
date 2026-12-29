@@ -84,6 +84,7 @@
     "allow-wanted-link",
     "allow-wanted-use-pdf",
     "allow-wanted-remove",
+    "allow-found-elsewhere",
     "allow-wanted-retry",
     "allow-open-url",
     "allow-fixes-list",

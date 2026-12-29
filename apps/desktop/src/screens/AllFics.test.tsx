@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { api } from '../api';
 import { ImportProvider } from '../state/ImportContext';
 import { LibraryProvider } from '../state/LibraryContext';
 import { AllFics } from './AllFics';
@@ -97,6 +98,27 @@ describe('All fics: filters in the URL, sorting, search, selection', () => {
     // The address helper is an output element, which has the status role too; find the notice by its words.
     await waitFor(() => expect(screen.getByText(/marked read\.$/)).toBeTruthy());
     expect(screen.queryByRole('region', { name: 'Selected fics' })).toBeNull();
+  });
+
+  it('selected fics are edited together, and only what is filled in changes', async () => {
+    const user = userEvent.setup();
+    renderAt('/all?site=ao3');
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(1));
+    const boxes = screen.getAllByRole('checkbox', { name: /^Select (?!all )/ });
+    await user.click(boxes[0]);
+    await user.click(boxes[1]);
+    const update = vi.spyOn(api, 'updateFic');
+    await user.click(within(screen.getByRole('region', { name: 'Selected fics' })).getByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Edit 2 fics' });
+    expect(within(sheet).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    await user.type(within(sheet).getByLabelText('Pairings'), 'Quill/Ember');
+    await user.click(within(sheet).getByRole('button', { name: 'Change 2 fics' }));
+    await screen.findByText('2 fics changed.');
+    expect(update).toHaveBeenCalledTimes(2);
+    for (const [, patch] of update.mock.calls) {
+      expect(Object.keys(patch)).toEqual(['pairing']);
+      expect(patch.pairing).toMatch(/Quill \/ Ember$/);
+    }
   });
 
   it('the Removed chip shows only removed fics', async () => {

@@ -142,6 +142,8 @@ export interface Backend {
   wantedDone(key: string): Promise<void>;
   wantedFailed(key: string, reason: string, gone: boolean): Promise<{ usedPdf: number | null }>;
   wantedLink(key: string, url: string): Promise<Wanted>;
+  // The person found a fic on the other site: the copy from this link belongs to the fic they have.
+  foundElsewhere(ficId: number, url: string): Promise<void>;
   wantedUsePdf(key: string): Promise<number>;
   wantedRemove(key: string): Promise<void>;
   wantedRetry(): Promise<void>;

@@ -12,7 +12,8 @@ export type RowState =
   | { status: 'added'; fic_id: number; title: string; cut: number; review: number }
   | { status: 'already'; fic_id: number; title: string; removed: boolean }
   | { status: 'newer'; token: string; fic_id: number; title: string; old_chapters: number; new_chapters: number }
-  | { status: 'failed'; reason: string }
+  // gone: the site does not have it any more. pdfFic: the fic that was made from the person's PDF instead.
+  | { status: 'failed'; reason: string; gone?: boolean; pdfFic?: number }
   | { status: 'cancelled' };
 
 export interface FetchRow {

@@ -210,3 +210,85 @@ fn removing_an_entry_removes_its_pdf_copy() {
     assert!(left.is_empty());
     assert!(pdf.exists(), "the PDF the person picked is never touched");
 }
+
+#[test]
+fn a_book_its_site_lost_goes_on_from_the_other_site() {
+    let dir = TempDir::new("wanted-elsewhere");
+    let lib = Library::open(dir.path()).unwrap();
+    let make = |author: &str, source: &str, n: usize| {
+        book(
+            "Invented Ferry",
+            author,
+            source,
+            (0..n)
+                .map(|i| chapter(&format!("Part {i}"), story(4 + i, "ferry")))
+                .collect(),
+        )
+    };
+    let ff = "https://www.fanfiction.net/s/7001/1/Invented-Ferry";
+    let ao3 = "https://archiveofourown.org/works/88001";
+    let first = put(&dir, "a.epub", &make("Mara Vale", ff, 2));
+    let ImportOutcome::Added { fic_id, .. } = import_one(&lib, &first) else {
+        panic!("added");
+    };
+    lib.check_missing(fic_id).unwrap();
+    assert!(lib.found_elsewhere(fic_id, ff).is_err());
+    lib.found_elsewhere(fic_id, ao3).unwrap();
+    // Another name on the other site is no matter: the person said it is this book.
+    let second = put(&dir, "b.epub", &make("maravale_writes", ao3, 3));
+    let ImportOutcome::NewerCopy {
+        fic_id: same,
+        token,
+        ..
+    } = import_one(&lib, &second)
+    else {
+        panic!("offered as a copy of the same book");
+    };
+    assert_eq!(same, fic_id);
+    lib.use_newer_copy(&token).unwrap();
+    let fic = lib.get_fic(fic_id).unwrap();
+    assert_eq!((fic.fic.chapters, fic.fic.gone), (3, false));
+    assert_eq!(fic.source_url.as_deref(), Some(ao3));
+    let known = lib.known_fic(Site::Ao3, "88001").unwrap().unwrap();
+    assert_eq!(known.fic_id, fic_id);
+    assert!(lib.known_fic(Site::Ffnet, "7001").unwrap().is_none());
+    assert_eq!(lib.list_fics().unwrap().len(), 1);
+}
+
+#[test]
+fn the_same_title_and_author_is_the_lost_book_and_not_a_living_one() {
+    let dir = TempDir::new("wanted-same");
+    let lib = Library::open(dir.path()).unwrap();
+    let make = |source: &str| {
+        book(
+            "Invented Mole",
+            "Oren Tice",
+            source,
+            vec![chapter("One", story(5, "mole"))],
+        )
+    };
+    let a = put(
+        &dir,
+        "a.epub",
+        &make("https://www.fanfiction.net/s/7002/1/"),
+    );
+    import_one(&lib, &a);
+    // Still on its site: a story of the same name elsewhere is added by itself.
+    let b = put(
+        &dir,
+        "b.epub",
+        &make("https://archiveofourown.org/works/88002"),
+    );
+    assert!(matches!(import_one(&lib, &b), ImportOutcome::Added { .. }));
+    let id = lib.known_fic(Site::Ffnet, "7002").unwrap().unwrap().fic_id;
+    lib.check_missing(id).unwrap();
+    let c = put(
+        &dir,
+        "c.epub",
+        &make("https://archiveofourown.org/works/88003"),
+    );
+    assert!(matches!(
+        import_one(&lib, &c),
+        ImportOutcome::NewerCopy { fic_id, .. } if fic_id == id
+    ));
+}

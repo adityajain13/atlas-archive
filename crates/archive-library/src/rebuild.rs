@@ -11,7 +11,7 @@ use crate::cover::{self, CoverInput};
 use crate::error::{Error, Result};
 use crate::files::{remove_if_there, write_atomic, Layout};
 use crate::store::{self, FicRow, StoredReport};
-use crate::types::FicStatus;
+use crate::types::{FicStatus, Site};
 use crate::typos::{self, Applied};
 use crate::Library;
 use archive_core::report::Outcome;
@@ -319,6 +319,24 @@ impl Library {
                     typo.text_version,
                 ],
             )?;
+            // A copy from another site was taken: the book lives there now, and is looked for there.
+            let found = &prepared.identity;
+            if let Some(number) = found.number.as_deref().filter(|n| {
+                found.site != Site::Other
+                    && (found.site != snap.row.site || Some(*n) != snap.row.site_number.as_deref())
+            }) {
+                let moved = tx.execute(
+                    "UPDATE fics SET site = ?2, site_number = ?3 WHERE id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM fics WHERE site = ?2 AND site_number = ?3 AND id <> ?1)",
+                    params![id, found.site.as_str(), number],
+                )?;
+                if moved > 0 {
+                    tx.execute(
+                        "UPDATE checks SET gone = 0, tries = 0, checked_at = ?2 WHERE fic_id = ?1",
+                        params![id, crate::stamp::now_ms()],
+                    )?;
+                }
+            }
             tx.execute(
                 "INSERT OR REPLACE INTO reports (fic_id, json) VALUES (?1, ?2)",
                 params![id, json],

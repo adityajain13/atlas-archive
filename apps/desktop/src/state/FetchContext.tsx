@@ -43,6 +43,8 @@ interface FetchState {
   // Looks for the next wanted fic when nothing is running, and sets the failed ones waiting again.
   refreshWanted: () => void;
   retryWanted: () => void;
+  // The link of a gone fic on the other site. ficId: the fic the copy belongs to. goneKey: the entry it replaces.
+  getElsewhere: (url: string, from: { ficId?: number; goneKey?: string }) => Promise<void>;
   // Takes a row out of the list when it is not being fetched now (the wanted list's Remove).
   forget: (key: string) => void;
   // Makes fics from these PDFs of the wanted list, one after another. It goes on when the sheet closes.
@@ -311,12 +313,15 @@ export function FetchProvider({ children }: { children: ReactNode }) {
           ]);
           return;
         }
-        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: end.reason } }));
+        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: end.reason, gone } }));
         // A fic gone from the site turns its PDF into the fic; the wanted list is told either way.
         await api
           .wantedFailed(key, end.reason, gone)
           .then((r) => {
-            if (r.usedPdf !== null) setPdfsUsed((n) => n + 1);
+            const made = r.usedPdf;
+            if (made === null) return;
+            setPdfsUsed((n) => n + 1);
+            patch(key, (x) => (x.state.status === 'failed' ? { ...x, state: { ...x.state, pdfFic: made } } : x));
           })
           .catch(() => {});
       } else {
@@ -517,6 +522,19 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     [write],
   );
 
+  const getElsewhere = useCallback(
+    async (url: string, from: { ficId?: number; goneKey?: string }) => {
+      const [link] = await api.parseLinks(url);
+      if (!link) throw new Error(NO_LINK);
+      if (from.ficId !== undefined) await api.foundElsewhere(from.ficId, url);
+      const { added } = await addLinks(url);
+      // A link that was tried before has its row already.
+      if (added === 0) retry(link.key);
+      if (from.goneKey !== undefined && from.goneKey !== link.key) forget(from.goneKey);
+    },
+    [addLinks, retry, forget],
+  );
+
   const usePdfs = useCallback((keys: string[]) => {
     const idle = pdfLeft.current.length === 0;
     const fresh = keys.filter((k) => !pdfLeft.current.includes(k));
@@ -671,8 +689,9 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       usePdfs,
       pdfUse,
       usePdfNow,
+      getElsewhere,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse, usePdfNow],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse, usePdfNow, getElsewhere],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

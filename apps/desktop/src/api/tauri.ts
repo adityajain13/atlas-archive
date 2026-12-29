@@ -146,6 +146,7 @@ export function createBackend(): Backend {
       const r = await invoke<{ used_pdf: number | null }>('wanted_failed', { key, reason, gone });
       return { usedPdf: r.used_pdf };
     },
+    foundElsewhere: (ficId, url) => invoke('found_elsewhere', { ficId, url }),
     wantedLink: (key, url) => invoke<Wanted>('wanted_link', { key, url }),
     wantedUsePdf: (key) => invoke<number>('wanted_use_pdf', { key }),
     wantedRemove: (key) => invoke('wanted_remove', { key }),

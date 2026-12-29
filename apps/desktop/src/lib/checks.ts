@@ -13,9 +13,9 @@ export function checkReasonOf(end: Extract<FicEnd, { end: 'failed' }>): CheckRea
 }
 
 // What the person reads under the Check button. Plain words; no counts they did not ask for beyond the chapters.
-export function checkWords(result: CheckResult | 'failed', added: number, reason?: CheckReason): string {
+export function checkWords(result: CheckResult | 'failed', added: number, reason?: CheckReason, site = 'the site'): string {
   if (result === 'failed') {
-    if (reason === 'missing') return 'This fic is not on FF.net any more. Your copy is safe.';
+    if (reason === 'missing') return `This fic is not on ${site} any more. Your copy is safe.`;
     return 'The site did not let the check finish. It will be tried again later.';
   }
   switch (result) {

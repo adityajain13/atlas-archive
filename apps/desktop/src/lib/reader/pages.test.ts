@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnAtX, columnCount, pageLayout, translateFor, turnPage, viewCount, viewOfColumn } from './pages';
+import { columnAtX, columnCount, pageLayout, pcMeasure, translateFor, turnPage, viewCount, viewOfColumn } from './pages';
 
 describe('page layout', () => {
   it('one page per view on a phone, with the side padding as the gap', () => {
@@ -62,5 +62,19 @@ describe('turning pages', () => {
     const next = turnPage(last, 1, 4, 3);
     expect(next).toEqual({ chapter: 1, view: 0 });
     expect(turnPage(next!, -1, 4, 3)).toEqual({ chapter: 0, view: -1 });
+  });
+});
+
+describe('the width of the text in a PC window', () => {
+  it('uses a large screen, keeps a small one readable, and never runs over the edge', () => {
+    for (const w of [900, 1280, 1920, 2560]) {
+      const [narrow, normal, wide] = [pcMeasure('narrow', w), pcMeasure('normal', w), pcMeasure('wide', w)];
+      expect(narrow).toBeGreaterThan(normal);
+      expect(normal).toBeGreaterThan(wide);
+      expect(narrow).toBeLessThanOrEqual(w - 96);
+      expect(pcMeasure('narrow', w, true)).toBeLessThanOrEqual(w - 96);
+    }
+    expect(pcMeasure('narrow', 2560)).toBe(2048);
+    expect(pcMeasure('wide', 900)).toBe(512);
   });
 });

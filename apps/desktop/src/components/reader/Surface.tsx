@@ -5,7 +5,7 @@ import { startsWithTitle } from '../../lib/reader/title';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type WheelEvent as RWheelEvent } from 'react';
 import { api } from '../../api';
 import type { ReaderChapter, Spot } from '../../api/types';
-import { columnCount, pageLayout, PC_MEASURE_REM, PHONE_PADDING, SPREAD_GAP, translateFor, turnPage, viewCount, viewOfColumn, type PageLayout } from '../../lib/reader/pages';
+import { columnCount, pageLayout, pcMeasure, PHONE_PADDING, SPREAD_GAP, translateFor, turnPage, viewCount, viewOfColumn, type PageLayout } from '../../lib/reader/pages';
 import { type Place } from '../../lib/reader/saver';
 import { blocksIn, blocksInBox, boxRect, findBlock, firstBlockAtY, rangeInBlock, spotFor, type Box } from '../../lib/reader/spot';
 import { LINE_SPACING, type ReaderSettings } from '../../lib/reader/settings';
@@ -256,8 +256,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       return { pad, contentW: w, offsetLeft: 0, colH, layout: pageLayout(w, pad, false) };
     }
     const spread = spreadOn;
-    const measure = PC_MEASURE_REM[settings.margins] * 16;
-    const contentW = Math.floor(spread ? Math.min(2 * measure + SPREAD_GAP, box.w - 96) : Math.min(measure, box.w - 96));
+    const contentW = pcMeasure(settings.margins, box.w, spread);
     return { pad: 0, contentW, offsetLeft: Math.max(0, Math.floor((box.w - contentW) / 2)), colH, layout: pageLayout(Math.max(1, contentW), 0, spread) };
   }, [box.w, box.h, wide, spreadOn, settings.margins, safeTop]);
   const geoRef = useRef(geo);
@@ -804,7 +803,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   };
 
   const side = wide ? 0 : PHONE_PADDING[settings.margins];
-  const measure = wide ? PC_MEASURE_REM[settings.margins] * 16 : undefined;
+  const measure = wide ? pcMeasure(settings.margins, box.w) : undefined;
   const shownView = pageAt.view < 0 ? Math.max(0, views - 1) : pageAt.view;
   const translate = pages ? translateFor(shownView, geo.layout) + drag : 0;
   const rootStyle: CSSProperties = {

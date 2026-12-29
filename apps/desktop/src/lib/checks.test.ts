@@ -99,7 +99,7 @@ describe('checks: the words and the gap', () => {
     expect(checkWords('added', 2)).toBe('2 new chapters added.');
     expect(checkWords('asks', 0)).toBe('Chapters you already have were changed. Your copy is kept until you choose.');
     expect(checkWords('cannot', 0)).toBe('The chapters on the site do not line up with your copy, so nothing was added.');
-    expect(checkWords('failed', 0, 'missing')).toBe('This fic is not on FF.net any more. Your copy is safe.');
+    expect(checkWords('failed', 0, 'missing', 'FF.net')).toBe('This fic is not on FF.net any more. Your copy is safe.');
   });
 
   it('waits between 20 and 40 seconds after a check', () => {

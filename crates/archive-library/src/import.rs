@@ -316,14 +316,23 @@ impl Library {
         let prepared = build::prepare(bytes, &Options::default(), &Answers::default())
             .map_err(|_| NOT_A_BOOK.to_string())?;
         let identity = prepared.identity.clone();
-        let existing = self
+        let mut existing = self
             .find_same_book(&identity, &prepared)
             .map_err(|e| e.to_string())?;
+        // The same story from the other site, for a book that its own site lost.
+        let mut elsewhere = false;
+        if existing.is_none() && origin == Origin::Epub {
+            existing = self
+                .find_moved_book(&identity, &prepared)
+                .map_err(|e| e.to_string())?;
+            elsewhere = existing.is_some();
+        }
 
         if let Some((fic_id, old_title, old_chapters)) = existing {
             put_back(&self.conn(), fic_id).map_err(|e| e.to_string())?;
             let from_pdf = pdf_sourced(&self.conn(), fic_id).map_err(|e| e.to_string())?;
-            if from_pdf {
+            // From another site it can be a shorter version, and then the person chooses.
+            if from_pdf && !(elsewhere && prepared.chapters < old_chapters) {
                 // The book was made from a PDF; a normal copy is better, so it is taken. Another
                 // PDF copy is taken too: the app may read the same PDF better than it once did.
                 let cut = build::note_cut_count(&prepared.report) as usize;
@@ -360,6 +369,70 @@ impl Library {
             self.mark_pdf_source(*fic_id).map_err(|e| e.to_string())?;
         }
         Ok(outcome)
+    }
+
+    /// The book that this copy from another site belongs to: the one the person said it is, or
+    /// one with the same title and author that is gone from its site or was made from a PDF.
+    fn find_moved_book(
+        &self,
+        identity: &Identity,
+        prepared: &Prepared,
+    ) -> Result<Option<(i64, String, i64)>> {
+        let Some(number) = identity
+            .number
+            .as_deref()
+            .filter(|_| identity.site != Site::Other)
+        else {
+            return Ok(None);
+        };
+        let conn = self.conn();
+        let key = format!("{}-{number}", identity.site.as_str());
+        let told = conn
+            .query_row(
+                "SELECT f.id, f.title, f.chapters FROM moves m JOIN fics f ON f.id = m.fic_id
+                 WHERE m.key = ?1 AND f.removed = 0",
+                params![key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        conn.execute("DELETE FROM moves WHERE key = ?1", params![key])?;
+        if told.is_some() {
+            return Ok(told);
+        }
+        if prepared.title == build::NO_TITLE || prepared.author == build::NO_AUTHOR {
+            return Ok(None);
+        }
+        Ok(conn
+            .query_row(
+                "SELECT f.id, f.title, f.chapters FROM fics f LEFT JOIN checks c ON c.fic_id = f.id
+                 WHERE f.removed = 0 AND f.site <> ?3
+                   AND lower(f.title) = lower(?1) AND lower(f.author) = lower(?2)
+                   AND (c.gone = 1 OR EXISTS (SELECT 1 FROM pdf_sources p WHERE p.fic_id = f.id))
+                 ORDER BY f.id LIMIT 1",
+                params![prepared.title, prepared.author, identity.site.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
+    /// The person found a book on another site. The next copy that comes from that link belongs
+    /// to this book.
+    pub fn found_elsewhere(&self, fic_id: i64, url: &str) -> Result<()> {
+        let link = archive_fetch::links::parse_link(url).map_err(|m| Error::Invalid(m.into()))?;
+        if let Some(known) = self.known_fic(Site::parse(link.site.as_str()), &link.number)? {
+            return Err(Error::Invalid(if known.fic_id == fic_id {
+                "That is the link this fic already has.".into()
+            } else {
+                format!("That link is already in your library, as {}.", known.title)
+            }));
+        }
+        let conn = self.conn();
+        crate::store::fic(&conn, fic_id)?.ok_or(Error::NoFic(fic_id))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO moves (key, fic_id) VALUES (?1, ?2)",
+            params![link.key(), fic_id],
+        )?;
+        Ok(())
     }
 
     /// A book with the same site and number, or with no number and the same title
@@ -494,6 +567,8 @@ impl Library {
             // A person chose this copy, so it is the newest choice for the book.
             let at = stamp::next(&tx)?;
             stamp::set(&tx, fic_id, "original", at)?;
+            // Only a copy that is not a PDF is ever offered.
+            tx.execute("DELETE FROM pdf_sources WHERE fic_id = ?1", params![fic_id])?;
             tx.execute(
                 "DELETE FROM pending_copies WHERE token = ?1",
                 params![token],

@@ -18,6 +18,9 @@ import { formatNumber, plural, sentences } from '../lib/format';
 import { checkWords as checkWordsFor } from '../lib/checks';
 import { FIC_STATUS_LABEL, POSITION_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { useFetch } from '../state/FetchContext';
+import { useImport } from '../state/ImportContext';
+import { Elsewhere } from '../components/Elsewhere';
+import { sitesToTry } from '../lib/elsewhere';
 import { useLibrary } from '../state/LibraryContext';
 
 // Long chapter lists start at this many rows, on every size.
@@ -30,7 +33,8 @@ export function FicPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { fics } = useLibrary();
-  const { getSummary, checkNow } = useFetch();
+  const { getSummary, checkNow, getElsewhere } = useFetch();
+  const { openSheet } = useImport();
   const [detail, setDetail] = useState<FicDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -146,12 +150,13 @@ export function FicPage() {
 
   // Checks now, ignoring the times. The words say what the check found; new chapters reload the page.
   const checkFic = async () => {
+    const sourceName = detail ? SITE_LABEL[detail.site] : 'the site';
     setCheckBusy(true);
     setCheckWords(null);
     setActionError(null);
     try {
       const r = await checkNow(id);
-      if ('failed' in r) setCheckWords(checkWordsFor('failed', 0, r.failed));
+      if ('failed' in r) setCheckWords(checkWordsFor('failed', 0, r.failed, sourceName));
       else if ('cancelled' in r) setCheckWords('The check was stopped. Try again.');
       else if ('paused' in r) setCheckWords('The check is paused while other fics are added. It will finish after them.');
       else {
@@ -251,8 +256,25 @@ export function FicPage() {
             </button>
           )}
 
-          {detail.gone && !detail.removed && <p className="-mt-3 text-sm text-muted lg:text-base">This fic is not on FF.net any more. Your copy is safe.</p>}
-          {detail.from_pdf && <p className="-mt-3 text-sm text-muted lg:text-base">Made from your PDF, because it is not on FF.net any more.</p>}
+          {!detail.removed && (detail.gone || detail.from_pdf) && (
+            <div className="-mt-3 flex flex-col items-start gap-3">
+              <p className="text-sm text-muted lg:text-base">
+                {detail.from_pdf
+                  ? detail.site === 'other'
+                    ? 'Made from your PDF.'
+                    : `Made from your PDF, because it is not on ${sourceLabel} any more.`
+                  : `This fic is not on ${sourceLabel} any more. Your copy is safe.`}
+              </p>
+              <Elsewhere
+                title={detail.title}
+                sites={sitesToTry(detail.site)}
+                onFound={async (url) => {
+                  await getElsewhere(url, { ficId: id });
+                  openSheet();
+                }}
+              />
+            </div>
+          )}
           {!detail.removed && (detail.site === 'ao3' || detail.site === 'ffnet') && detail.source_url && (
             <div className="-mt-3 flex flex-col items-start gap-2">
               <button type="button" disabled={checkBusy} onClick={() => void checkFic()} className={`${btnLinkText} w-fit`}>

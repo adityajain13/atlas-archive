@@ -3,11 +3,13 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { FicSummary, ReadingStatus } from '../api/types';
 import { Check } from '../components/Check';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { EditMany } from '../components/EditMany';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { splitPairings } from '../lib/pairings';
 import { Picker } from '../components/Picker';
-import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
+import { btnDangerText, btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
 import { errorText } from '../lib/errors';
 import { registerBack } from '../lib/backStack';
 import { FIC_STATUS_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
@@ -80,6 +82,8 @@ export function AllFics() {
     if (!filtersOpen || desktop) return;
     return registerBack(() => setFiltersOpen(false));
   }, [filtersOpen, desktop]);
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
   useRestoreScroll(fics !== null);
 
@@ -159,6 +163,28 @@ export function AllFics() {
     } finally {
       setBusy(false);
     }
+  };
+
+  // The selected fics, and whether they are to be put back or removed: the list shows only one kind at a time.
+  const picked = fics?.filter((f) => selected.has(f.id)) ?? [];
+  const allRemoved = picked.length > 0 && picked.every((f) => f.removed);
+  const moveAll = async (work: (id: number) => Promise<void>, ids: number[], done: string) => {
+    setRemoving(false);
+    setBusy(true);
+    setActionError(null);
+    const failed: number[] = [];
+    for (const id of ids) {
+      try {
+        await work(id);
+      } catch {
+        failed.push(id);
+      }
+    }
+    setSelected(new Set(failed));
+    if (failed.length > 0) setActionError(`${plural(failed.length, 'fic', 'fics')} could not be changed. Try again.`);
+    if (ids.length > failed.length) setNotice(`${plural(ids.length - failed.length, 'fic', 'fics')} ${done}`);
+    await reload();
+    setBusy(false);
   };
 
   const clear = () => setParams(new URLSearchParams(), { replace: true });
@@ -303,11 +329,46 @@ export function AllFics() {
               Mark {r.label.toLowerCase()}
             </button>
           ))}
+          <button type="button" disabled={busy} onClick={() => setEditing(true)} className={btnSecondary}>
+            Edit
+          </button>
+          {allRemoved ? (
+            <button type="button" disabled={busy} onClick={() => void moveAll(api.putBackFic, picked.map((f) => f.id), 'put back.')} className={btnSecondary}>
+              Put back
+            </button>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setRemoving(true)} className={btnDangerText}>
+              Remove
+            </button>
+          )}
           <button type="button" onClick={() => setSelected(new Set())} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
             Clear selection
           </button>
         </div>
       )}
+
+      <EditMany
+        open={editing}
+        fics={picked}
+        onClose={() => setEditing(false)}
+        onDone={async (changed, failed) => {
+          setEditing(false);
+          setSelected(new Set(failed));
+          setActionError(failed.length > 0 ? `${plural(failed.length, 'fic', 'fics')} could not be changed. Try again.` : null);
+          setNotice(`${plural(changed, 'fic', 'fics')} changed.`);
+          await reload();
+        }}
+      />
+      <ConfirmDialog
+        open={removing}
+        title={`Remove ${plural(picked.filter((f) => !f.removed).length, 'fic', 'fics')}?`}
+        message="You can put them back from All fics, with the Removed filter."
+        confirmLabel="Remove"
+        danger
+        busy={busy}
+        onConfirm={() => void moveAll(api.removeFic, picked.filter((f) => !f.removed).map((f) => f.id), 'removed.')}
+        onCancel={() => setRemoving(false)}
+      />
 
       <div ref={resultsRef}>
       {rows.length === 0 ? (

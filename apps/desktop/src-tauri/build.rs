@@ -74,6 +74,7 @@ fn main() {
             "wanted_link",
             "wanted_use_pdf",
             "wanted_remove",
+            "found_elsewhere",
             "wanted_retry",
             "open_url",
             "fixes_list",

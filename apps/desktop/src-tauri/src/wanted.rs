@@ -99,6 +99,17 @@ pub async fn wanted_use_pdf(
     Ok(fic_id)
 }
 
+/// The person found a book on the other site. The copy from that link will belong to it.
+#[tauri::command]
+pub async fn found_elsewhere(
+    state: State<'_, AppState>,
+    fic_id: i64,
+    url: String,
+) -> Result<(), String> {
+    let lib = state.lib.clone();
+    blocking(move || lib.found_elsewhere(fic_id, &url).map_err(|e| e.to_string())).await
+}
+
 #[tauri::command]
 pub async fn wanted_remove(
     app: AppHandle,

@@ -1,3 +1,5 @@
+import { Elsewhere } from './Elsewhere';
+import { knownTitle, otherSite, sitesToTry } from '../lib/elsewhere';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fetchPace } from '../api';
@@ -308,7 +310,7 @@ const ACTIVE = new Set<FetchRow['state']['status']>(['working', 'adding', 'needs
 // The wanted list: what is being got now, the fics waiting (with Remove), the failed ones, and PDFs that stood in.
 const WANTED_PAGE = 50;
 function WantedSection() {
-  const { rows, summary, forget, retryWanted, pdfsUsed } = useFetch();
+  const { rows, summary, forget, retryWanted, pdfsUsed, getElsewhere } = useFetch();
   const [list, setList] = useState<Wanted[]>([]);
   const [shown, setShown] = useState(WANTED_PAGE);
   const [error, setError] = useState<string | null>(null);
@@ -328,6 +330,8 @@ function WantedSection() {
   const waiting = list.filter((w) => w.state === 'waiting');
   const failed = list.filter((w) => w.state === 'failed');
   const noLink = list.filter((w) => w.state === 'no_link');
+  // Gone from their site since before the app was last closed. One from now has its own row.
+  const lost = list.filter((w) => w.state === 'gone' && !rows.some((r) => r.key === w.key));
   // Y is everything this session has finished, plus what is running now, plus what the list still holds waiting.
   // A waiting entry whose row is already running is counted once, as running.
   const { done: place, total } = gettingCount(rows, waiting);
@@ -395,6 +399,22 @@ function WantedSection() {
           </div>
         </div>
       )}
+      {lost.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted lg:text-base">{lost.length === 1 ? '1 fic is' : `${formatNumber(lost.length)} fics are`} gone from the site.</p>
+          <ul className="flex flex-col gap-3">
+            {lost.slice(0, 20).map((w) => (
+              <li key={w.key} className="flex flex-col items-start gap-3 rounded-lg border border-line p-4">
+                <span className="break-words font-medium">{knownTitle(w.title, w.url) ?? w.title}</span>
+                <Elsewhere title={knownTitle(w.title, w.url)} sites={sitesToTry(w.site ?? '')} onFound={(url) => getElsewhere(url, { goneKey: w.key })} />
+                <button type="button" onClick={() => forget(w.key)} className={btnLinkText}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {pdfsUsed > 0 && (
         <p className="text-sm text-muted lg:text-base">
           {pdfsUsed === 1 ? '1 is gone from the site. Your PDF was used instead.' : `${formatNumber(pdfsUsed)} are gone from the site. Your PDFs were used instead.`}
@@ -407,7 +427,7 @@ function WantedSection() {
 
 // One fic from a pasted link: its title or address, what it is doing in words, and the actions that fit that state.
 function FetchRowItem({ row }: { row: FetchRow }) {
-  const { cancel, retry, checkForNewer, decideNewer, showSite, doCheck, usePdfNow } = useFetch();
+  const { cancel, retry, checkForNewer, decideNewer, showSite, doCheck, usePdfNow, getElsewhere } = useFetch();
   const { closeSheet } = useImport();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -428,17 +448,23 @@ function FetchRowItem({ row }: { row: FetchRow }) {
   // The site did not give the fic, but the person added a PDF of it.
   const stuck = s.status === 'needs_you' || s.status === 'failed' || s.status === 'cancelled' || (s.status === 'waiting' && s.why !== undefined);
   const [hasPdf, setHasPdf] = useState(false);
+  const [title, setTitle] = useState<string | null>(null);
   useEffect(() => {
     if (!stuck) return;
     let live = true;
     api
       .wantedList()
-      .then((list) => live && setHasPdf(list.some((w) => w.key === row.key && w.has_pdf)))
+      .then((list) => {
+        if (!live) return;
+        const entry = list.find((w) => w.key === row.key);
+        setHasPdf(entry?.has_pdf ?? false);
+        setTitle((t) => t ?? knownTitle(entry?.title ?? null, entry?.url ?? row.url));
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [stuck, row.key]);
+  }, [stuck, row.key, row.url]);
   const pdfButton = stuck && hasPdf && (
     <button type="button" onClick={() => void usePdfNow(row.key)} className={btnSecondary}>
       Use my PDF
@@ -485,6 +511,12 @@ function FetchRowItem({ row }: { row: FetchRow }) {
             Try again
           </button>
           {pdfButton}
+        </div>
+      )}
+      {s.status === 'failed' && s.gone && (
+        <div className="mt-3">
+          {s.pdfFic !== undefined && <p className="mb-3 text-sm text-muted lg:text-base">Your PDF was used instead.</p>}
+          <Elsewhere title={title} sites={[otherSite(row.site)]} onFound={(url) => getElsewhere(url, { ficId: s.pdfFic, goneKey: row.key })} />
         </div>
       )}
       {s.status === 'already' && (

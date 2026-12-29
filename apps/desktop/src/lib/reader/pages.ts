@@ -2,7 +2,17 @@
 // side by side. Scroll width tells how many columns a chapter has, so the page count follows the real layout.
 
 export const PHONE_PADDING = { narrow: 14, normal: 22, wide: 32 } as const;
-export const PC_MEASURE_REM = { narrow: 44, normal: 38, wide: 32 } as const;
+const PC_LEAST_REM = { narrow: 44, normal: 38, wide: 32 } as const;
+const PC_SHARE = { narrow: 0.8, normal: 0.52, wide: 0.36 } as const;
+const PC_EDGE = 96;
+
+// How wide the text is in a PC window: a share of the window, so that a large screen is used, and never so narrow that
+// a small window loses its text. A spread has two of these side by side.
+export function pcMeasure(margins: keyof typeof PC_SHARE, window: number, spread = false): number {
+  const least = PC_LEAST_REM[margins] * 16;
+  const want = spread ? Math.max(2 * least + SPREAD_GAP, window * Math.min(0.94, PC_SHARE[margins] * 1.4)) : Math.max(least, window * PC_SHARE[margins]);
+  return Math.max(1, Math.floor(Math.min(want, window - PC_EDGE)));
+}
 export const SPREAD_GAP = 64;
 
 export interface PageLayout {

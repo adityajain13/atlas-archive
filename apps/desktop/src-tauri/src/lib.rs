@@ -731,6 +731,7 @@ pub fn run() {
             wanted::wanted_link,
             wanted::wanted_use_pdf,
             wanted::wanted_remove,
+            wanted::found_elsewhere,
             wanted::wanted_retry,
             wanted::open_url,
             typos::fixes_list,

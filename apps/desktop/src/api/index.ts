@@ -124,6 +124,7 @@ export const api: Backend & {
   wantedNext: async (skip, resting) => (await load()).wantedNext(skip, resting),
   wantedDone: async (key) => (await load()).wantedDone(key),
   wantedFailed: async (key, reason, gone) => (await load()).wantedFailed(key, reason, gone),
+  foundElsewhere: async (ficId, url) => (await load()).foundElsewhere(ficId, url),
   wantedLink: async (key, url) => (await load()).wantedLink(key, url),
   wantedUsePdf: async (key) => (await load()).wantedUsePdf(key),
   wantedRemove: async (key) => (await load()).wantedRemove(key),
