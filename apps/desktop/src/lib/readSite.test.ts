@@ -81,6 +81,9 @@ describe("read_site.js", () => {
     expect(run()).toMatchObject({ kind: "blocked", html: null });
     setPage("Invented", "<p>Story not found</p>");
     expect(run()).toMatchObject({ kind: "missing", html: null });
+    // As FF.net draws it: two lines with no space between, on a page that is otherwise whole.
+    setPage("FanFiction", '<div>Betas</div><div class="panel_warning"><span>Story Not Found</span><hr><span>Story is unavailable for reading. (A)</span></div><iframe src="https://challenges.cloudflare.com/x"></iframe>');
+    expect(run()).toMatchObject({ kind: "missing", html: null });
   });
 
   it("reports loading while the document is still loading or the page is empty", () => {

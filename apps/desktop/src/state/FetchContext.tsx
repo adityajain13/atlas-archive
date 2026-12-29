@@ -48,6 +48,8 @@ interface FetchState {
   // Makes fics from these PDFs of the wanted list, one after another. It goes on when the sheet closes.
   usePdfs: (keys: string[]) => void;
   pdfUse: PdfUse;
+  // Stops asking the site for this fic and makes it from the PDF the person added.
+  usePdfNow: (key: string) => Promise<void>;
 }
 
 // How the PDFs being made into fics are doing: the keys still to do, the number made this session, and what went
@@ -307,7 +309,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
           })
           .catch(() => {});
       } else {
-        patch(key, (r) => (r.state.status === 'cancelled' ? r : { ...r, state: { status: 'cancelled' } }));
+        patch(key, (r) => (r.state.status === 'cancelled' || r.state.status === 'adding' ? r : { ...r, state: { status: 'cancelled' } }));
         // Out of the way of the next one, and still in the list to try again.
         await api.wantedFailed(key, 'Cancelled.', false).catch(() => {});
       }
@@ -533,6 +535,23 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
+  const usePdfNow = useCallback(
+    async (key: string) => {
+      // 'adding' first: the stopped fetch then leaves the row alone.
+      patch(key, (r) => ({ ...r, state: { status: 'adding' } }));
+      if (current.current?.key === key) current.current.abort.abort();
+      try {
+        const id = await api.wantedUsePdf(key);
+        const f = await api.getFic(id).catch(() => null);
+        if (f) patch(key, (r) => ({ ...r, state: { status: 'added', fic_id: id, title: f.title, cut: f.cut_count, review: f.review_count } }));
+        else write(rowsRef.current.filter((r) => r.key !== key));
+      } catch (e) {
+        patch(key, (r) => ({ ...r, state: { status: 'failed', reason: errorText(e, 'The PDF could not be used. Try again.') } }));
+      }
+    },
+    [patch, write],
+  );
+
   // Times for the checks: 20 seconds after start, when the Rust half ticks (every 10 minutes and after a sync), when
   // a sync changes, and every 10 minutes while the window is in view.
   useEffect(() => {
@@ -639,8 +658,9 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       forget,
       usePdfs,
       pdfUse,
+      usePdfNow,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse, usePdfNow],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

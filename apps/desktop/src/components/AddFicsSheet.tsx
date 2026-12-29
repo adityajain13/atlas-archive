@@ -407,7 +407,7 @@ function WantedSection() {
 
 // One fic from a pasted link: its title or address, what it is doing in words, and the actions that fit that state.
 function FetchRowItem({ row }: { row: FetchRow }) {
-  const { cancel, retry, checkForNewer, decideNewer, showSite, doCheck } = useFetch();
+  const { cancel, retry, checkForNewer, decideNewer, showSite, doCheck, usePdfNow } = useFetch();
   const { closeSheet } = useImport();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -425,6 +425,25 @@ function FetchRowItem({ row }: { row: FetchRow }) {
     }
   };
   const buttons = 'mt-3 flex flex-wrap gap-2';
+  // The site did not give the fic, but the person added a PDF of it.
+  const stuck = s.status === 'needs_you' || s.status === 'failed' || s.status === 'cancelled' || (s.status === 'waiting' && s.why !== undefined);
+  const [hasPdf, setHasPdf] = useState(false);
+  useEffect(() => {
+    if (!stuck) return;
+    let live = true;
+    api
+      .wantedList()
+      .then((list) => live && setHasPdf(list.some((w) => w.key === row.key && w.has_pdf)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [stuck, row.key]);
+  const pdfButton = stuck && hasPdf && (
+    <button type="button" onClick={() => void usePdfNow(row.key)} className={btnSecondary}>
+      Use my PDF
+    </button>
+  );
 
   return (
     <li className="rounded-lg border border-line p-4" data-testid={`fetch-row-${row.key}`}>
@@ -443,6 +462,7 @@ function FetchRowItem({ row }: { row: FetchRow }) {
               Do the check
             </button>
           )}
+          {pdfButton}
           <button type="button" onClick={() => cancel(row.key)} className={btnSecondary}>
             Cancel
           </button>
@@ -453,6 +473,7 @@ function FetchRowItem({ row }: { row: FetchRow }) {
           <button type="button" onClick={showSite} className={btnSecondary}>
             Open the page
           </button>
+          {pdfButton}
           <button type="button" onClick={() => cancel(row.key)} className={btnSecondary}>
             Cancel
           </button>
@@ -463,6 +484,7 @@ function FetchRowItem({ row }: { row: FetchRow }) {
           <button type="button" onClick={() => retry(row.key)} className={btnSecondary}>
             Try again
           </button>
+          {pdfButton}
         </div>
       )}
       {s.status === 'already' && (

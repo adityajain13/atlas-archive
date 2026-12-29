@@ -61,6 +61,12 @@ function () {
       }
     }
 
+    // FF.net's own words for a story it no longer has. Text of two lines can stand together with no space, so
+    // nothing is asked of what comes before or after.
+    if (/story not found|story is unavailable for reading/i.test(bodyText)) {
+      return out("missing", null);
+    }
+
     if (doc.readyState !== "complete") {
       return out("loading", null);
     }
@@ -80,7 +86,7 @@ function () {
     if (/only available to registered users/i.test(pageText)) {
       return out("login", null);
     }
-    if (/\bstory not found\b|\bpage not found\b|error 404/i.test(pageText)) {
+    if (/page not found|error 404/i.test(pageText)) {
       return out("missing", null);
     }
     if (bodyText.trim().length === 0) {

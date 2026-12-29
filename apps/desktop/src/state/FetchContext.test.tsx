@@ -17,6 +17,8 @@ vi.mock('../api', () => {
       wantedFailed: vi.fn(async () => ({ usedPdf: null })),
       wantedRemove: vi.fn(async () => {}),
       wantedRetry: vi.fn(async () => {}),
+      wantedUsePdf: vi.fn(async () => 7),
+      getFic: vi.fn(async () => ({ title: 'Invented PDF', cut_count: 2, review_count: 1 })),
       onWantedChanged: vi.fn(noop),
       onChecksTick: vi.fn(noop),
       onSyncChanged: vi.fn(noop),
@@ -40,13 +42,14 @@ vi.mock('../api', () => {
 });
 
 function Probe() {
-  const { rows, doCheck } = useFetch();
+  const { rows, doCheck, usePdfNow } = useFetch();
   return (
     <ul>
       {rows.map((r) => (
         <li key={r.key}>
           {r.key} {r.state.status}
           <button aria-label={`check ${r.key}`} onClick={() => doCheck(r.key)} />
+          <button aria-label={`pdf ${r.key}`} onClick={() => void usePdfNow(r.key)} />
         </li>
       ))}
     </ul>
@@ -140,4 +143,26 @@ describe('a batch left alone overnight', () => {
       vi.useRealTimers();
     }
   });
+});
+
+it('stops asking the site and makes the fic from the PDF when the person says so', async () => {
+  vi.mocked(api.wantedNext).mockReset();
+  vi.mocked(api.wantedNext).mockResolvedValue(null);
+  vi.mocked(api.wantedNext).mockResolvedValueOnce({
+    key: 'ffnet-955', url: 'https://www.fanfiction.net/s/955/1/', site: 'ffnet', title: 'Invented', from: 'pdf', state: 'waiting', reason: null, has_pdf: true,
+  });
+  vi.mocked(api.fetchBegin).mockResolvedValueOnce({ key: 'ffnet-955', title: null, done: 0, total: null, next_url: 'https://www.fanfiction.net/s/955/1/', wait_ms: 60_000, finished: null } as never);
+  render(
+    <FetchProvider>
+      <Probe />
+    </FetchProvider>,
+  );
+  await screen.findByText(/ffnet-955 working/);
+  fireEvent.click(screen.getByRole('button', { name: 'pdf ffnet-955' }));
+  await screen.findByText(/ffnet-955 added/);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  expect(screen.getByText(/ffnet-955 added/)).toBeTruthy();
+  expect(api.wantedUsePdf).toHaveBeenCalledWith('ffnet-955');
 });
