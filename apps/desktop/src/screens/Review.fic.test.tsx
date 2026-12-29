@@ -32,6 +32,18 @@ it('the review of a fic has its own parts alone, and goes back to the fic when t
   await waitFor(() => expect(within(document.body).queryByRole('link', { name: /^Review \d+ part/ })).toBeNull());
 }, 15000);
 
+it('a fic opened to look at its fixes stays on them, though it has a note to review', async () => {
+  const fic = (await api.listFics()).find((f) => f.review_count > 0 && f.typos_unsure > 0);
+  if (!fic) throw new Error('the sample library has no fic with both');
+  const unsure = (await api.fixesList(fic.id)).filter((f) => f.state === 'unsure' && !f.answered);
+  await api.fixesAnswer(unsure.map((f) => ({ fic_id: f.fic_id, key: f.key })), false);
+  window.location.hash = `#/review?tab=typos&fic=${fic.id}`;
+  render(<App />);
+  await screen.findByRole('tab', { name: /Typos/ });
+  await new Promise((r) => setTimeout(r, 1900));
+  expect(screen.getByRole('tab', { name: /Typos/ }).getAttribute('aria-selected')).toBe('true');
+}, 10000);
+
 it('an Undo after the last one keeps the review open', async () => {
   const user = userEvent.setup();
   const fic = (await api.listFics()).find((f) => f.review_count === 1 && f.typos_unsure === 0);

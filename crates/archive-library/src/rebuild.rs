@@ -141,8 +141,15 @@ impl Library {
         } else {
             prepared.updated.clone()
         };
-        let fandom_names: Vec<String> = if edits.contains("fandoms") {
-            snap.fandom_names.clone()
+        // A section of a site was taken for a fandom before.
+        let kept: Vec<String> = snap
+            .fandom_names
+            .iter()
+            .filter(|n| !crate::source::is_section(n))
+            .cloned()
+            .collect();
+        let fandom_names: Vec<String> = if edits.contains("fandoms") && !kept.is_empty() {
+            kept
         } else if prepared.fandom_names.is_empty() {
             vec![store::NO_FANDOM.to_string()]
         } else {

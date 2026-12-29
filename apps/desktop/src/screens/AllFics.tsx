@@ -342,9 +342,8 @@ export function AllFics() {
               <col className="w-[13%]" />
               <col className="w-[14%]" />
               <col className="w-[14%]" />
-              <col className="w-[100px]" />
-              <col className="w-[100px]" />
-              <col className="w-[100px]" />
+              <col className="w-[110px]" />
+              <col className="w-[130px]" />
             </colgroup>
             <thead>
               <tr className="border-b border-line text-sm text-muted">
@@ -373,7 +372,7 @@ export function AllFics() {
                 </tr>
               )}
               {shown.map((fic, i) => (
-                <tr key={fic.id} aria-rowindex={first + i + 2} onClick={(e) => openRow(e, fic.id)} className="h-[52px] cursor-pointer border-b border-line last:border-b-0 hover:bg-line/40">
+                <tr key={fic.id} aria-rowindex={first + i + 2} onClick={(e) => openRow(e, fic.id)} className="h-[52px] cursor-pointer border-b border-line last:border-b-0 [&:hover>td]:bg-lineSoft">
                   <td className="sticky left-0 z-10 bg-surface px-1">
                     <Check label={`Select ${fic.title}`} checked={selected.has(fic.id)} onChange={() => toggle(fic.id)} />
                   </td>

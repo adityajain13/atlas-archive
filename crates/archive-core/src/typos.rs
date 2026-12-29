@@ -18,7 +18,7 @@ use std::io::Read;
 use std::sync::OnceLock;
 
 /// Raised when the rules change, so that libraries run them again.
-pub const RULES: i64 = 3;
+pub const RULES: i64 = 4;
 
 /// The kind of a typo fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

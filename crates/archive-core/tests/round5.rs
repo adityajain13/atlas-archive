@@ -151,3 +151,19 @@ fn a_point_of_view_line_is_never_cut_unasked() {
     let cleaned = run(&book(vec![("Chapter 1".into(), body)]));
     assert!(all_text(&cleaned.epub).contains("Pell's POV"));
 }
+
+#[test]
+fn a_story_about_someone_who_writes_is_not_asked_about() {
+    let body: String = (0..20)
+        .map(|i| format!("<p>Oren lit lamp {i} and Mara wrote the number under the last one.</p>"))
+        .collect();
+    let first: String = (0..20)
+        .map(|i| format!("<p>I wrote page {i} by the lamp, and put the pen away.</p>"))
+        .collect();
+    let cleaned = run(&book(vec![
+        ("Chapter 1".into(), body),
+        ("Chapter 2".into(), first),
+    ]));
+    assert!(texts(&cleaned.report, Outcome::Review).is_empty());
+    assert!(texts(&cleaned.report, Outcome::Cut).is_empty());
+}

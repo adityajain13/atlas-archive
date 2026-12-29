@@ -1128,6 +1128,8 @@ fn omake_segment(doc: &Doc, claimed: &mut [bool]) -> Option<Segment> {
 const GOES_WITH: f64 = 0.8;
 /// From this chance such a block at the edge of a chapter is worth a question.
 const WORTH_ASKING: f64 = 0.6;
+/// A line this short, next to a note, needs no "I" or "you" to be more of it.
+const SHORT_LINE: usize = 10;
 /// The most blocks between two pieces of a note that are taken for more of it.
 const GAP: usize = 3;
 
@@ -1148,8 +1150,10 @@ pub fn edge_notes(doc: &Doc, ctx: &ChapterCtx, items: &[Item]) -> Vec<Item> {
     let heads: Vec<usize> = (0..n).collect();
     let tails: Vec<usize> = (0..n).rev().collect();
     let mut taken = vec![false; n];
+    let total: usize = doc.blocks.iter().map(|b| b.words).sum();
     let mut out = Vec::new();
     for order in [heads, tails] {
+        let mut beside_note = false;
         // Blocks that belong to a note, and those passed since that may.
         let mut found: Vec<usize> = Vec::new();
         let mut maybe: Vec<usize> = Vec::new();
@@ -1169,6 +1173,7 @@ pub fn edge_notes(doc: &Doc, ctx: &ChapterCtx, items: &[Item]) -> Vec<Item> {
                     )
                     && !b.is_divider;
                 if note {
+                    beside_note = true;
                     found.append(&mut maybe);
                 }
                 continue;
@@ -1180,7 +1185,12 @@ pub fn edge_notes(doc: &Doc, ctx: &ChapterCtx, items: &[Item]) -> Vec<Item> {
                 continue;
             }
             let l = crate::second::look(&b.text, false, i * 2 > n);
-            if l.kinds > 0 && l.chance >= WORTH_ASKING && (!l.told || l.label) {
+            // "Mara wrote the number down" has a word that authors use. That alone is not a note.
+            let author =
+                l.kinds > 1 || l.label || l.speaks || (beside_note && l.words <= SHORT_LINE);
+            let note = l.kinds > 0 && l.chance >= WORTH_ASKING && (!l.told || l.label);
+            if note && author {
+                beside_note = true;
                 found.append(&mut maybe);
                 found.push(i);
             } else if !l.told && maybe.len() < GAP {
@@ -1188,6 +1198,14 @@ pub fn edge_notes(doc: &Doc, ctx: &ChapterCtx, items: &[Item]) -> Vec<Item> {
             } else {
                 break;
             }
+        }
+        // Half a chapter of it is a story told by someone who writes.
+        let words: usize = found.iter().map(|&i| doc.blocks[i].words).sum();
+        let named = found
+            .iter()
+            .any(|&i| crate::second::look(&doc.blocks[i].text, false, false).label);
+        if words * 2 > total && !named {
+            continue;
         }
         found.sort_unstable();
         for run in runs_of(&found) {

@@ -8,6 +8,8 @@ export default {
         ink: '#0f1110',
         surface: '#171a18',
         line: '#262a27',
+        // A row under the pointer. Solid, since cells that stay put hide what is behind them.
+        lineSoft: '#1f2321',
         // Inputs and the inside of selects: a lighter fill with a clearer edge.
         field: '#222624',
         fieldEdge: '#3d443f',

@@ -66,20 +66,26 @@ const GENRES: &[&str] = &[
 
 /// Category names that a breadcrumb can show. They are not fandoms.
 const SECTIONS: &[&str] = &[
-    "book", "anime", "movie", "tv", "game", "comic", "play", "musical",
+    "book", "anime", "movie", "tv", "game", "comic", "cartoon", "play", "musical", "misc",
 ];
 const NOT_FANDOMS: &[&str] = &[
     "books",
     "movies",
     "tv",
+    "tv shows",
     "comics",
     "video games",
     "anime",
     "manga",
+    "anime/manga",
     "cartoons",
     "plays",
+    "plays/musicals",
     "games",
     "musicals",
+    "misc",
+    "misc.",
+    "web shows",
 ];
 
 /// True for a grey-line segment that lists genres, such as "Adventure/Drama".
@@ -778,6 +784,16 @@ mod tests {
             "<div id=\"pre_story_links\"><a href=\"/book/Lamp-Song/\">Lamp Song</a></div>",
         );
         assert_eq!(fandoms(&plain), vec!["Lamp Song"]);
+        for (path, section) in [
+            ("anime", "Anime/Manga"),
+            ("cartoon", "Cartoons"),
+            ("tv", "TV Shows"),
+        ] {
+            let page = Html::parse_document(&format!(
+                "<div id=\"pre_story_links\"><a href=\"/{path}/\">{section}</a> &gt; <a href=\"/{path}/Lamp-Song/\">Lamp Song</a></div>"
+            ));
+            assert_eq!(fandoms(&page), vec!["Lamp Song"], "{section}");
+        }
     }
 }
 

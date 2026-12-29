@@ -637,26 +637,26 @@ export function Review() {
   }, []);
   const swipe = useSwipeTabs(tabs, tab, pick, under);
 
-  // A fic's parts are done: on to its next list, or back to the fic. Only when something was answered here, so that a
-  // fic opened to look at its fixes stays open. An Undo in the meantime brings a part back, and stops it.
-  const parts = all.notes + all.typos;
-  const hadParts = useRef(false);
-  useEffect(() => {
-    hadParts.current = false;
-  }, [ficId]);
-  useEffect(() => {
-    if (parts > 0) hadParts.current = true;
-  }, [parts]);
+  // A fic's parts are done: on to its next list, or back to the fic. Only when the list ran out while it was looked at, so
+  // that one opened to look at its fixes stays open. An Undo in the meantime brings a part back, and stops it.
   const back = useCallback(() => {
     if (cameFromFic) navigate(-1);
     else navigate(`/fic/${ficId}`, { replace: true });
   }, [cameFromFic, ficId, navigate]);
   const tabDone = tab !== 'fandoms' && all[tab] === 0;
+  const hadParts = useRef<ReviewTab | null>(null);
+  useEffect(() => {
+    if (tab !== 'fandoms' && all[tab] > 0) hadParts.current = tab;
+    else if (hadParts.current !== tab) hadParts.current = null;
+  }, [tab, all]);
+  useEffect(() => {
+    hadParts.current = null;
+  }, [ficId]);
   const nextTab: ReviewTab | null = all.notes > 0 ? 'notes' : all.typos > 0 ? 'typos' : null;
   const go = useRef(swipe.go);
   go.current = swipe.go;
   useEffect(() => {
-    if (ficId === undefined || !tabDone || !hadParts.current) return;
+    if (ficId === undefined || !tabDone || hadParts.current !== tab) return;
     let live = true;
     const t = setTimeout(
       () => {
@@ -670,7 +670,7 @@ export function Review() {
       live = false;
       clearTimeout(t);
     };
-  }, [ficId, tabDone, nextTab, back]);
+  }, [ficId, tab, tabDone, nextTab, back]);
 
   return (
     <div>

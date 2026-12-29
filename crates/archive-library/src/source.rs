@@ -115,15 +115,33 @@ const NOT_FANDOMS: &[&str] = &[
     "books",
     "movies",
     "tv",
+    "tv shows",
     "comics",
     "video games",
     "anime",
     "manga",
+    "anime/manga",
     "cartoons",
     "plays",
+    "plays/musicals",
     "games",
     "musicals",
+    "misc",
+    "misc.",
+    "web shows",
 ];
+
+/// Whether a name is a section of a site ("Anime/Manga", "TV Shows"), which holds many fandoms.
+pub fn is_section(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    let name = name.strip_suffix(" crossovers").unwrap_or(&name);
+    let plain: String = name
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(" / ", "/");
+    NOT_FANDOMS.contains(&plain.as_str())
+}
 
 /// Names of the fandoms. Suffixes that a site adds are dropped; a crossover
 /// "A + B Crossover" gives two fandoms. An empty result means "No fandom yet".
@@ -151,7 +169,7 @@ pub fn fandom_names(raw: &[String]) -> Vec<String> {
             name = trail.replace(&name, "").trim().to_string();
             name = paren.replace(&name, "").trim().to_string();
         }
-        if name.is_empty() || NOT_FANDOMS.contains(&name.to_lowercase().as_str()) {
+        if name.is_empty() || is_section(&name) {
             continue;
         }
         let parts: Vec<String> = match name.strip_suffix(" Crossover") {
@@ -403,6 +421,19 @@ mod tests {
             ]
         );
         assert!(fandom_names(&["Movies".into()]).is_empty());
+        for section in [
+            "Anime/Manga",
+            "TV Shows",
+            "Plays / Musicals",
+            "Misc",
+            "Cartoons",
+        ] {
+            assert_eq!(
+                fandom_names(&[section.into(), "Lamp Song".into()]),
+                vec!["Lamp Song"],
+                "{section}"
+            );
+        }
     }
 
     #[test]

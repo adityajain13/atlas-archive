@@ -241,7 +241,7 @@ fn read_ffnet_line(src: &str, d: &mut Details) {
 fn ffnet_fandoms(src: &str) -> Option<Vec<String>> {
     static CRUMB: OnceLock<Regex> = OnceLock::new();
     let crumb = CRUMB.get_or_init(|| {
-        Regex::new(r#"(?s)<a[^>]*href="[^"]*/book/[^"/]+/?"[^>]*>(.*?)</a>"#)
+        Regex::new(r#"(?s)<a[^>]*href="[^"]*/(?:book|anime|movie|tv|game|comic|cartoon|play|misc)/[^"/]+/?"[^>]*>(.*?)</a>"#)
             .expect("valid pattern")
     });
     let names: Vec<String> = crumb

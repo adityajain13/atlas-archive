@@ -120,6 +120,8 @@ pub(crate) struct Look {
     pub chance: f64,
     /// Distinct ways it speaks as an author.
     pub kinds: usize,
+    /// It says "I" or "you".
+    pub speaks: bool,
     /// Someone speaks, or it tells about someone.
     pub told: bool,
     /// It says what it is ("A/N", "Disclaimer").
@@ -173,6 +175,7 @@ pub(crate) fn look(text: &str, repeated: bool, at_end: bool) -> Look {
     Look {
         chance: 1.0 / (1.0 + (-z).exp()),
         kinds,
+        speaks: p.me.is_match(&text) || p.you.is_match(&text),
         told: [&p.said, &p.third, &p.quote]
             .iter()
             .any(|re| re.is_match(&text)),

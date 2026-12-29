@@ -266,18 +266,21 @@ fn ffnet_fic_is_fetched_page_by_page_and_imported() {
         d.characters
     );
 
-    // FF.net notes sit inside the text, so the cleaner's own rules decide them. The closing
-    // author note is cut as usual; the story around it is kept word for word.
+    // FF.net notes sit inside the text, so the cleaner's own rules decide them. Both author
+    // notes are cut as usual; the story around them is kept word for word.
+    let opening_note = "A/N: Invented author note at the top of the chapter.";
     let closing_note = "A/N: Invented closing note, which stays in the story.";
     let clean = clean_copy_text(&lib, id);
     for page in ["ffnet_ch1.html", "ffnet_ch2.html"] {
         let p = ffnet::parse(&fixture(page)).unwrap();
-        let story = norm(&p.story_text).replace(closing_note, "");
+        let story = norm(&p.story_text)
+            .replace(opening_note, "")
+            .replace(closing_note, "");
         assert!(clean.contains(story.trim()), "story lost from {page}");
     }
-    assert!(clean.contains("Invented author note at the top of the chapter"));
+    assert!(!clean.contains(opening_note));
     assert!(!clean.contains(closing_note));
-    assert!(d.cut_count >= 1, "the closing note is cut as usual");
+    assert!(d.cut_count >= 1, "the notes are cut as usual");
 }
 
 #[test]
