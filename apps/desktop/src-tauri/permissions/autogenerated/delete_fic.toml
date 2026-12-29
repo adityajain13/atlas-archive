@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-fic"
+description = "Enables the delete_fic command without any pre-configured scope."
+commands.allow = ["delete_fic"]
+
+[[permission]]
+identifier = "deny-delete-fic"
+description = "Denies the delete_fic command without any pre-configured scope."
+commands.deny = ["delete_fic"]

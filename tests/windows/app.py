@@ -197,6 +197,26 @@ def main():
         check("the answers can be saved to a file", any(t["answered"] for t in told["typos"]) and len(told["fics"]) > 0)
         subprocess.run(["subst", "K:", "/D"])
 
+        # Canadian spelling, with its switch
+        page.evaluate("location.hash = '#/review?tab=typos'")
+        switch = page.get_by_role("switch", name="Canadian spelling")
+        switch.click()
+        check("Canadian spelling turns off", bool(until(lambda: ask("spelling") is False, 10)))
+        switch.click()
+        check("and on again", bool(until(lambda: ask("spelling") is True, 10)))
+        time.sleep(1)
+        shot("spelling")
+
+        # Deleting a fic for good
+        page.evaluate(f"location.hash = '#/fic/{ao3}'")
+        page.get_by_role("button", name="Remove", exact=True).click()
+        page.get_by_role("alertdialog").get_by_role("button", name="Remove").click()
+        check("a fic is removed", bool(until(lambda: sql("SELECT removed FROM fics WHERE id = ?", ao3) == [(1,)], 15)), sql("SELECT removed FROM fics WHERE id = ?", ao3))
+        page.evaluate(f"location.hash = '#/fic/{ao3}'")
+        page.get_by_role("button", name="Delete for good").click()
+        page.get_by_role("alertdialog").get_by_role("button", name="Delete for good").click()
+        check("and deleted for good, with its files", bool(until(lambda: not sql("SELECT id FROM fics WHERE id = ?", ao3) and not os.path.exists(clean), 15)), text()[:400])
+
         page.evaluate("location.hash = '#/all'")
         time.sleep(1.5)
         shot("allfics")

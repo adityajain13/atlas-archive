@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spelling"
+description = "Enables the spelling command without any pre-configured scope."
+commands.allow = ["spelling"]
+
+[[permission]]
+identifier = "deny-spelling"
+description = "Denies the spelling command without any pre-configured scope."
+commands.deny = ["spelling"]

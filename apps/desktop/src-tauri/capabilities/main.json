@@ -17,6 +17,7 @@
     "allow-set-reading-status",
     "allow-remove-fic",
     "allow-put-back-fic",
+    "allow-delete-fic",
     "allow-list-review",
     "allow-list-cuts",
     "allow-answer",
@@ -91,6 +92,8 @@
     "allow-edit-save",
     "allow-edit-everywhere",
     "allow-edit-remove",
+    "allow-spelling",
+    "allow-spelling-set",
     "allow-kobo-state",
     "allow-kobo-sync",
     "allow-kobo-cancel"

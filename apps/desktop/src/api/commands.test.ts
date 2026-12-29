@@ -46,3 +46,15 @@ it('every call from the page names a real command and gives it the arguments it 
   expect(calls).toBeGreaterThan(50);
   expect(wrong).toEqual([]);
 });
+
+// Tauri refuses a command that is not on both of these lists, and only when it is used in the real app.
+it('every command that Rust offers is one the page may use', () => {
+  const read = (file: string) => readFileSync(join(RUST, '..', file), 'utf8');
+  const handler = read('src/lib.rs').match(/generate_handler!\[([\s\S]*?)\n\s*\]\)/)?.[1] ?? '';
+  const offered = [...handler.matchAll(/^\s*(?:\w+::)*(\w+),?$/gm)].map((m) => m[1]);
+  const build = read('build.rs');
+  const allowed: string[] = JSON.parse(read('capabilities/main.json')).permissions;
+  expect(offered.length).toBeGreaterThan(80);
+  expect(offered.filter((c) => !build.includes(`"${c}"`))).toEqual([]);
+  expect(offered.filter((c) => !allowed.includes(`allow-${c.replace(/_/g, '-')}`))).toEqual([]);
+});

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-spelling-set"
+description = "Enables the spelling_set command without any pre-configured scope."
+commands.allow = ["spelling_set"]
+
+[[permission]]
+identifier = "deny-spelling-set"
+description = "Denies the spelling_set command without any pre-configured scope."
+commands.deny = ["spelling_set"]
