@@ -694,7 +694,7 @@ export function Review() {
         </p>
       )}
       {/* The tabs stay in sight while the list is scrolled, so that a swipe shows where it goes. */}
-      <div ref={stripRef} className="sticky top-[61px] z-20 -mx-6 mt-4 bg-ink px-6 lg:-mx-10 lg:px-10">
+      <div ref={stripRef} className="sticky top-[calc(61px+var(--strip,0px))] z-20 -mx-6 mt-4 bg-ink px-6 lg:-mx-10 lg:px-10">
         <div ref={swipe.strip} role="tablist" aria-label="What to review" className="relative flex gap-1 border-b border-line">
           {tabs.map((t) => (
             <ReviewTabButton key={t} id={t} selected={tab === t} count={all[t]} onPick={swipe.go}>

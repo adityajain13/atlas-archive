@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-archive"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "archive-fetch",
  "archive-kobo",

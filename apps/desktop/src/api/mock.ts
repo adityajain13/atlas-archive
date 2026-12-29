@@ -391,6 +391,16 @@ export function createMockBackend(): Backend {
   let fandoms: Fandom[] = FANDOMS.map((f) => ({ ...f }));
   const review = emptyLibrary() ? [] : reviewItems(store);
   const listeners = new Set<() => void>();
+  const rechecks = new Set<(p: { done: number; total: number }) => void>();
+  // Plays a recheck of the sample library, a fic at a time.
+  const recheck = () => {
+    const total = 42;
+    const step = (done: number) => {
+      for (const cb of rechecks) cb(done > total ? { done: 0, total: 0 } : { done, total });
+      if (done <= total) setTimeout(() => step(done + 1), 120);
+    };
+    step(0);
+  };
   const importListeners = new Set<(p: ImportProgress) => void>();
   // Each answer or batch of answers is one step; a step is the list of functions that put its parts back.
   const undo: (() => void)[][] = [];
@@ -740,6 +750,7 @@ export function createMockBackend(): Backend {
     async spellingSet(on) {
       canadian = on;
       emitLibrary();
+      recheck();
     },
     async fixEdit(ficId, key, line, text) {
       const f = fixes.find((x) => x.fic_id === ficId && x.key === key);
@@ -947,6 +958,12 @@ export function createMockBackend(): Backend {
       listeners.add(cb);
       return () => {
         listeners.delete(cb);
+      };
+    },
+    async onRecheck(cb) {
+      rechecks.add(cb);
+      return () => {
+        rechecks.delete(cb);
       };
     },
     async pickFiles() {

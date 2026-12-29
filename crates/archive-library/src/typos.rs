@@ -935,6 +935,7 @@ impl Library {
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
         let total = ids.len();
+        progress(0, total);
         for (n, id) in ids.into_iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 break;

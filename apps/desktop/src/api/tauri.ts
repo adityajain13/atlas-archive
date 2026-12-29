@@ -95,6 +95,7 @@ export function createBackend(): Backend {
     libraryInfo: () => invoke('library_info'),
     onImportProgress: async (cb) => listen<ImportProgress>('import-progress', (e) => cb(e.payload)),
     onLibraryChanged: async (cb) => listen('library-changed', () => cb()),
+    onRecheck: async (cb) => listen<{ done: number; total: number }>('recheck-progress', (e) => cb(e.payload)),
     pickFiles: () => invoke('pick_import_paths', { folder: false }),
     pickFolder: () => invoke('pick_import_paths', { folder: true }),
     async onFileDrop(cb) {

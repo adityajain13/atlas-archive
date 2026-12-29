@@ -219,10 +219,18 @@ def main():
         # Canadian spelling, with its switch
         page.evaluate("location.hash = '#/review?tab=typos'")
         switch = page.get_by_role("switch", name="Canadian spelling")
+        page.evaluate("""() => {
+            window.sawRecheck = false;
+            new MutationObserver(() => {
+                if (document.querySelector('[role=progressbar][aria-label="Rechecking your fics"]')) window.sawRecheck = true;
+            }).observe(document.body, { childList: true, subtree: true });
+        }""")
         switch.click()
         check("Canadian spelling turns off", bool(until(lambda: ask("spelling") is False, 10)))
         switch.click()
         check("and on again", bool(until(lambda: ask("spelling") is True, 10)))
+        if sql("SELECT COUNT(*) FROM fics WHERE removed = 0")[0][0] > 1:
+            check("a recheck is shown while it runs", bool(until(lambda: page.evaluate("window.sawRecheck"), 30)))
         time.sleep(1)
         shot("spelling")
 

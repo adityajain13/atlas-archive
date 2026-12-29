@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import { useImport } from '../state/ImportContext';
 import { FetchStatus } from './FetchStatus';
+import { RecheckStatus } from './RecheckStatus';
 import { useLibrary } from '../state/LibraryContext';
 import { scrollMemory } from '../lib/scrollMemory';
 import { AddFicsSheet } from './AddFicsSheet';
@@ -128,6 +129,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
           {desktop && <WindowControls onMaximised={setMaximised} />}
         </div>
+        <RecheckStatus />
       </header>
 
       <main id="main" className="mx-auto w-full max-w-[1440px] px-6 pb-28 pt-6 lg:px-10 lg:pb-16 lg:pt-10">

@@ -74,6 +74,7 @@ export const api: Backend & {
   libraryInfo: async () => (await load()).libraryInfo(),
   onImportProgress: async (cb) => (await load()).onImportProgress(cb),
   onLibraryChanged: async (cb) => (await load()).onLibraryChanged(cb),
+  onRecheck: async (cb) => (await load()).onRecheck(cb),
   pickFiles: async () => (await load()).pickFiles(),
   pickFolder: async () => (await load()).pickFolder(),
   onFileDrop: async (cb) => (await load()).onFileDrop(cb),

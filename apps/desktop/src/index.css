@@ -266,6 +266,21 @@
 .backdrop-enter {
   animation: fade-in 180ms ease-out;
 }
+@keyframes recheck-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.recheck-in {
+  animation: recheck-in 220ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .recheck-in {
+    animation: none;
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

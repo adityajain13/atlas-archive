@@ -36,6 +36,11 @@ import type {
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
 
+export interface Recheck {
+  done: number;
+  total: number;
+}
+
 // The commands the UI uses. The Tauri backend and the in-browser mock both implement this.
 // Argument keys are camelCase on the JS side (Tauri maps them to the Rust parameter names); item objects keep the
 // contract's snake_case fields.
@@ -92,6 +97,8 @@ export interface Backend {
   libraryInfo(): Promise<LibraryInfo>;
   onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void>;
   onLibraryChanged(cb: () => void): Promise<() => void>;
+  // The fics being checked again in the background, after an update or a change of spelling. `total` is 0 when it ends.
+  onRecheck(cb: (p: Recheck) => void): Promise<() => void>;
   // The reader (spec-reader.md). Spots and bookmarks are saved without a library change, except when the reading
   // status changes.
   readerOpen(id: number): Promise<ReaderBook>;

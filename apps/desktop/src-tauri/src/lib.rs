@@ -487,7 +487,12 @@ fn start_fix_refresh(app: AppHandle, lib: Arc<Library>) {
         std::thread::sleep(std::time::Duration::from_secs(15));
         let cancel = AtomicBool::new(false);
         let last = std::cell::Cell::new(None::<std::time::Instant>);
-        let tell = |_done: usize, _total: usize| {
+        // How far the recheck is. `total` is 0 when none runs.
+        let show = |done: usize, total: usize| {
+            let _ = app.emit("recheck-progress", json!({ "done": done, "total": total }));
+        };
+        let tell = |done: usize, total: usize| {
+            show(done, total);
             let due = last.get().is_none_or(|t| t.elapsed().as_secs() >= 5);
             if due {
                 changed(&app);
@@ -499,6 +504,7 @@ fn start_fix_refresh(app: AppHandle, lib: Arc<Library>) {
                 if let Err(e) = lib.refresh_fixes(&cancel, &tell) {
                     eprintln!("Typo fixes could not be refreshed: {e}");
                 }
+                show(0, 0);
                 changed(&app);
             }
             std::thread::sleep(std::time::Duration::from_secs(3));
