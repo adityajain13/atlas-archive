@@ -92,9 +92,60 @@ pub async fn site_open(app: AppHandle, url: String) -> Result<(), String> {
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, event| !matches!(event, DownloadEvent::Requested { .. }))
         .build()
-        .map(|_| start_ticks(app.clone()))
+        .map(|window| {
+            close_on_ctrl_w(&window);
+            start_ticks(app.clone());
+        })
         .map_err(|e| format!("The site window could not be opened: {e}"))
 }
+
+/// Ctrl+W closes the site window, as in a browser. The key is taken from the web view itself, so
+/// it works wherever the focus is and nothing is added to the site's page.
+#[cfg(windows)]
+fn close_on_ctrl_w(window: &tauri::WebviewWindow) {
+    use webview2_com::AcceleratorKeyPressedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
+    };
+
+    const W: u32 = 0x57;
+    let held = |key: u16| {
+        // SAFETY: reads the state of one key; it has no other requirement.
+        unsafe { GetKeyState(i32::from(key)) < 0 }
+    };
+    let target = window.clone();
+    let _ = window.with_webview(move |view| {
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
+            let mut key = 0u32;
+            // SAFETY: both are plain out values that live until the calls return.
+            unsafe {
+                args.KeyEventKind(&mut kind)?;
+                args.VirtualKey(&mut key)?;
+            }
+            let plain_ctrl = held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT);
+            if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && key == W && plain_ctrl {
+                // SAFETY: `args` is the live event this handler was called with.
+                unsafe { args.SetHandled(true)? };
+                let _ = target.close();
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        // SAFETY: called on the web view's own thread, with a handler it keeps a count on.
+        let _ = unsafe {
+            view.controller()
+                .add_AcceleratorKeyPressed(&handler, &mut token)
+        };
+    });
+}
+
+#[cfg(all(desktop, not(windows)))]
+fn close_on_ctrl_w(_window: &tauri::WebviewWindow) {}
 
 /// Tells the page that a second has passed, for as long as the site window is there. A minimised
 /// window's own timers slow down to one a minute.

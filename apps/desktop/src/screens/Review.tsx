@@ -769,6 +769,59 @@ function EditText({ old, next }: { old: string; next: string }) {
   );
 }
 
+// The line a fix is in, as the story says it now and as the app would have it. A line break ends it.
+function linesOf(item: FixItem): { now: string; suggested: string } {
+  const before = item.before.slice(item.before.lastIndexOf('\n') + 1);
+  const cut = item.after.indexOf('\n');
+  const after = cut < 0 ? item.after : item.after.slice(0, cut);
+  const line = (word: string) => `${before}${word}${after}`.trim();
+  return { now: line(item.state === 'fixed' ? item.new : item.old), suggested: line(item.new) };
+}
+
+// The line of a fix, to be put in the person's own words. It starts from the app's version. Enter saves, Escape leaves.
+function OwnWords({ start, now, onSave, onCancel }: { start: string; now: string; onSave: (text: string, from: HTMLElement) => void; onCancel: () => void }) {
+  const [text, setText] = useState(start);
+  const area = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [text]);
+  useEffect(() => area.current?.focus(), []);
+  const line = text.replace(/\s+/g, ' ').trim();
+  const ready = line !== '' && line !== now;
+  return (
+    <>
+      <textarea
+        ref={area}
+        aria-label="The line in your words"
+        rows={1}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (ready) onSave(line, e.currentTarget);
+          } else if (e.key === 'Escape') {
+            e.stopPropagation();
+            onCancel();
+          }
+        }}
+        className="block w-full resize-none overflow-hidden rounded-lg border border-fieldEdge bg-field px-3 py-2 text-base text-text focus:border-moss focus:outline-none"
+      />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={btnGuess} disabled={!ready} onClick={(e) => onSave(line, e.currentTarget)}>
+          Save
+        </button>
+        <button type="button" className={btnSecondary} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </>
+  );
+}
+
 // The words put into Canadian spelling: one line per fic, and one Undo for all of its words.
 function Respelt({
   items,
@@ -819,11 +872,20 @@ function Respelt({
   );
 }
 
+// What the line above the list says after an answer. `also` is what Undo has to take back besides the answer.
+interface Said {
+  text: string;
+  also?: () => Promise<void>;
+}
+
 // The Typos list (spec-typos.md): unsure fixes to answer, fixes the app made by itself, and the person's own edits.
 function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number | undefined; onLeft: OnLeft }) {
   const [items, setItems] = useState<FixItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [last, setLast] = useState<{ text: string } | null>(null);
+  const [last, setLast] = useState<Said | null>(null);
+  // The row whose line is open to be put in the person's own words, and what was typed if a save did not work.
+  const [open, setOpen] = useState<string | null>(null);
+  const drafts = useRef(new Map<string, string>());
   const [limits, setLimits] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
@@ -877,7 +939,7 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     problem: string,
     from: HTMLElement | undefined,
     side: 'left' | 'right',
-    said: { text: string } | null,
+    said: Said | null,
     others: HTMLElement[] = [],
   ) => {
     if (refs.some((x) => isSaving(fixKey(x)))) return;
@@ -912,6 +974,7 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     try {
       if (!takeBack()) {
         await allSaved();
+        await last?.also?.();
         await api.undoLastAnswer();
       }
     } catch (e) {
@@ -924,6 +987,41 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
   // The Undo line is for the answer before this one, which is no longer the last: it goes.
   const removeEdit = (item: FixItem, from: HTMLElement) =>
     takeOff([item], () => api.editRemove(item.fic_id, item.key), 'That edit could not be removed. Try again.', from, 'left', null);
+
+  const saveOwn = (item: FixItem, text: string, from: HTMLElement) => {
+    const { now } = linesOf(item);
+    let edit: string | null = null;
+    drafts.current.set(fixKey(item), text);
+    setOpen(null);
+    takeOff(
+      [item],
+      async () => {
+        edit = await api.fixEdit(item.fic_id, item.key, now, text);
+        drafts.current.delete(fixKey(item));
+      },
+      'That line could not be changed. Try again.',
+      from,
+      'right',
+      { text: 'Changed to your words.', also: async () => void (edit !== null && (await api.editRemove(item.fic_id, edit))) },
+    );
+  };
+  // The line of a row, open to be edited.
+  const ownWords = (item: FixItem) => {
+    const { now, suggested } = linesOf(item);
+    return (
+      <OwnWords
+        start={drafts.current.get(fixKey(item)) ?? suggested}
+        now={now}
+        onSave={(text, from) => saveOwn(item, text, from)}
+        onCancel={() => setOpen(null)}
+      />
+    );
+  };
+  const editButton = (item: FixItem) => (
+    <button type="button" className={btnSecondary} onClick={() => setOpen(fixKey(item))}>
+      Edit
+    </button>
+  );
 
   const groups = useMemo(() => {
     const byFic = new Map<number, { title: string; unsure: FixItem[]; fixed: FixItem[]; edits: FixItem[] }>();
@@ -1026,6 +1124,10 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                         className={`long-row relative cursor-pointer rounded-2xl border border-line ${pickedCls(picked.has(fixKey(item)))} p-4`}
                       >
                         <PickBox label={`Select ${item.old}`} picked={picked.has(fixKey(item))} onPick={(run) => pick(fixKey(item), run)} />
+                        {open === fixKey(item) ? (
+                          <div className="pr-10">{ownWords(item)}</div>
+                        ) : (
+                          <>
                         <p className="pr-10 text-base text-text">
                           {item.before}
                           <Scratch old={item.old} next={item.new} />
@@ -1047,7 +1149,10 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                           >
                             Leave it
                           </button>
+                          {editButton(item)}
                         </div>
+                          </>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -1064,6 +1169,10 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                   <ul className="mt-3 flex flex-col gap-3">
                     {g.fixed.slice(0, limitOf(fixedKey)).map((item) => (
                       <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
+                        {open === fixKey(item) ? (
+                          ownWords(item)
+                        ) : (
+                          <>
                         <p className="text-base text-text">
                           {item.before}
                           <Scratch old={item.old} next={item.new} />
@@ -1084,7 +1193,10 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                           >
                             Undo
                           </button>
+                          {editButton(item)}
                         </div>
+                          </>
+                        )}
                       </li>
                     ))}
                   </ul>

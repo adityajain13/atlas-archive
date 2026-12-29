@@ -19,6 +19,7 @@ use crate::{Answers, Decision, Options};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 /// How many blocks from each end of a chapter count as the edge zone.
 /// Never more than `zone_fraction` of the chapter's blocks.
@@ -270,6 +271,7 @@ pub fn classify(doc: &Doc, ctx: &ChapterCtx) -> ChapterPlan {
         });
     }
 
+    segments.extend(omake_segment(doc, &mut claimed));
     segments.extend(chapter_label_segments(doc, ctx, &sigs, &mut claimed));
 
     // Order: explicit labels and repeated runs claim their blocks first, then the
@@ -421,6 +423,10 @@ fn build_items(
     sigs: &[Vec<Signal>],
     trans: &[Option<TransKind>],
 ) -> Vec<Item> {
+    // An omake goes whole, with any word list in it.
+    let none = vec![None; trans.len()];
+    let whole = seg.extra.iter().any(|s| s.family == "omake");
+    let trans = if whole { &none[..] } else { trans };
     let all: Vec<&Signal> = seg
         .extra
         .iter()
@@ -1053,6 +1059,212 @@ fn repeats_heading(text: &str, title: &str, chapter_number: usize) -> bool {
             .strip_prefix(*label)
             .is_some_and(|rest| number_forms(chapter_number).iter().any(|f| f == rest))
     })
+}
+
+/// How far into a chapter an omake must start, in tenths of its words. Before that the
+/// chapter itself is one, and is what the person came to read.
+const OMAKE_AFTER_TENTHS: usize = 3;
+/// A heading of an omake is a short line.
+const OMAKE_HEAD_WORDS: usize = 14;
+
+/// Whether a block opens an omake: "Omake", "Omake 2: The Duck", "Bonus omake!". A line that
+/// talks about omakes ("Omakes will be back next week") does not.
+fn opens_omake(b: &Block) -> bool {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    let re = HEAD.get_or_init(|| {
+        Regex::new(
+            r"(?i)^\W*((bonus|extra|special|mini|short|quick|funny|random|silly|small|little|chapter|non-?canon|not canon|first|second|\d+(st|nd|rd|th)?)\W+){0,3}omakes?\b\W*(?P<rest>.*)$",
+        )
+        .expect("valid pattern")
+    });
+    static TALK: OnceLock<Regex> = OnceLock::new();
+    let talk = TALK.get_or_init(|| {
+        Regex::new(r"(?i)^(will|are|is|was|were|have|has|had|thread|from|by|for|and|or|that|which|can|may|might|in the|on the|below|above)\b|\b(i|you|your|my|next chapter)\b")
+            .expect("valid pattern")
+    });
+    if b.words > OMAKE_HEAD_WORDS {
+        // "Omake: " with the story in the same paragraph.
+        return b.text.to_lowercase().starts_with("omake:");
+    }
+    re.captures(&b.text).is_some_and(|c| {
+        let named = b.text.contains(':') || b.text.contains('\u{2013}') || b.text.contains(" - ");
+        named || !talk.is_match(&c["rest"])
+    })
+}
+
+/// An omake after the chapter goes, from its heading to the end. What stands under a mark of
+/// the site (its own notes box) is judged there.
+fn omake_segment(doc: &Doc, claimed: &mut [bool]) -> Option<Segment> {
+    let n = doc.blocks.len();
+    let total: usize = doc.blocks.iter().map(|b| b.words).sum();
+    let mut before = 0usize;
+    let start = (0..n).find(|&i| {
+        let far = before * 10 >= total * OMAKE_AFTER_TENTHS && before > 0;
+        before += doc.blocks[i].words;
+        far && !claimed[i] && opens_omake(&doc.blocks[i])
+    })?;
+    let blocks: Vec<usize> = (start..n).take_while(|&i| !claimed[i]).collect();
+    let seg = Segment {
+        blocks,
+        span: None,
+        orphan: start.checked_sub(1).filter(|&d| doc.blocks[d].is_divider),
+        extra: vec![Signal {
+            family: "omake",
+            weight: 9,
+            reason: "an omake after the chapter".to_string(),
+            category: Category::Omake,
+            explicit: true,
+        }],
+        mode: Mode {
+            forced: true,
+            ..PLAIN
+        },
+    };
+    mark(claimed, std::slice::from_ref(&seg));
+    Some(seg)
+}
+
+/// From this chance a block next to a cut note, that also speaks as an author, goes with it.
+const GOES_WITH: f64 = 0.8;
+/// From this chance such a block at the edge of a chapter is worth a question.
+const WORTH_ASKING: f64 = 0.6;
+/// The most blocks between two pieces of a note that are taken for more of it.
+const GAP: usize = 3;
+
+/// The rest of a note the rules only saw a part of. A note of ten paragraphs has some that say
+/// nothing an author alone would say, and the rules stop there. This walks in from both ends of
+/// the chapter, over what is already decided, for as long as the text speaks as an author.
+pub fn edge_notes(doc: &Doc, ctx: &ChapterCtx, items: &[Item]) -> Vec<Item> {
+    let n = doc.blocks.len();
+    // Per block: the item that holds it.
+    let held: Vec<Option<&Item>> = doc
+        .blocks
+        .iter()
+        .map(|b| items.iter().find(|i| b.start >= i.start && b.end <= i.end))
+        .collect();
+    if site::marks(doc, ctx.layout).is_none() {
+        return Vec::new();
+    }
+    let heads: Vec<usize> = (0..n).collect();
+    let tails: Vec<usize> = (0..n).rev().collect();
+    let mut taken = vec![false; n];
+    let mut out = Vec::new();
+    for order in [heads, tails] {
+        // Blocks that belong to a note, and those passed since that may.
+        let mut found: Vec<usize> = Vec::new();
+        let mut maybe: Vec<usize> = Vec::new();
+        for i in order {
+            let b = &doc.blocks[i];
+            if taken[i] {
+                break;
+            }
+            if let Some(item) = held[i] {
+                if item.outcome == Outcome::Keep {
+                    break;
+                }
+                let note = item.outcome == Outcome::Cut
+                    && !matches!(
+                        item.category,
+                        Category::ChapterLabel | Category::Recap | Category::Omake
+                    )
+                    && !b.is_divider;
+                if note {
+                    found.append(&mut maybe);
+                }
+                continue;
+            }
+            if opens_omake(b) {
+                break;
+            }
+            if b.is_heading || !content(doc, i) || is_chapter_name(&b.text, ctx) {
+                continue;
+            }
+            let l = crate::second::look(&b.text, false, i * 2 > n);
+            if l.kinds > 0 && l.chance >= WORTH_ASKING && (!l.told || l.label) {
+                found.append(&mut maybe);
+                found.push(i);
+            } else if !l.told && maybe.len() < GAP {
+                maybe.push(i);
+            } else {
+                break;
+            }
+        }
+        found.sort_unstable();
+        for run in runs_of(&found) {
+            for &i in &run {
+                taken[i] = true;
+            }
+            out.push(edge_item(doc, ctx, &run, &held));
+        }
+    }
+    out
+}
+
+/// Splits sorted indexes into runs without a gap.
+fn runs_of(idx: &[usize]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for &i in idx {
+        match out.last_mut() {
+            Some(run) if run.last() == Some(&(i.wrapping_sub(1))) => run.push(i),
+            _ => out.push(vec![i]),
+        }
+    }
+    out
+}
+
+fn edge_item(doc: &Doc, ctx: &ChapterCtx, run: &[usize], held: &[Option<&Item>]) -> Item {
+    let is_note = |at: Option<usize>| {
+        at.and_then(|i| held.get(i).copied().flatten())
+            .is_some_and(|i| {
+                i.outcome == Outcome::Cut
+                    && matches!(
+                        i.category,
+                        Category::AuthorNote
+                            | Category::Disclaimer
+                            | Category::ReviewRequest
+                            | Category::ReaderReplies
+                    )
+            })
+    };
+    let beside = is_note(run[0].checked_sub(1)) || is_note(run.last().map(|l| l + 1));
+    let sure = beside
+        && run.iter().all(|&i| {
+            let l = crate::second::look(&doc.blocks[i].text, false, false);
+            (l.kinds > 1 || l.label) && l.chance >= GOES_WITH && !l.told
+        });
+    let (outcome, guess, reason) = if sure {
+        (Outcome::Cut, None, "goes on from the note next to it")
+    } else {
+        (
+            Outcome::Review,
+            Some(Outcome::Cut),
+            "reads like more of a note at the edge of the chapter",
+        )
+    };
+    make_item(
+        doc,
+        ctx,
+        run,
+        None,
+        outcome,
+        guess,
+        Category::AuthorNote,
+        STRONG,
+        vec![reason.to_string()],
+    )
+}
+
+/// "Chapter Nine: The Harbour", or the chapter's own title.
+fn is_chapter_name(text: &str, ctx: &ChapterCtx) -> bool {
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let re = NAME.get_or_init(|| {
+        Regex::new(r"(?i)^\W*(\d+\W+)?(chapter|part|book|act|episode|prologue|epilogue|interlude)\b|,\s*chapter\s+\w+$")
+            .expect("valid pattern")
+    });
+    let (line, title) = (compact(text), compact(ctx.title));
+    text.split_whitespace().count() <= 16
+        && (re.is_match(text)
+            || (!title.is_empty() && (line.contains(&title) || title.contains(&line))))
 }
 
 /// Cuts lines at the top of a chapter that only repeat its heading. Only the first

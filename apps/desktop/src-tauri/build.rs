@@ -82,6 +82,7 @@ fn main() {
             "edit_save",
             "edit_everywhere",
             "edit_remove",
+            "fix_edit",
             "spelling",
             "spelling_set",
             "kobo_state",

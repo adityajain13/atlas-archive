@@ -90,6 +90,26 @@ pub async fn edit_everywhere(
     Ok(places)
 }
 
+/// The person's own words in place of a fix. Returns the id of the edit it became.
+#[tauri::command]
+pub async fn fix_edit(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    fic_id: i64,
+    key: String,
+    line: String,
+    text: String,
+) -> Result<String, String> {
+    let lib = state.lib.clone();
+    let id = blocking(move || {
+        lib.fix_edit(fic_id, &key, &line, &text)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    changed(&app);
+    Ok(id)
+}
+
 #[tauri::command]
 pub async fn edit_remove(
     app: AppHandle,

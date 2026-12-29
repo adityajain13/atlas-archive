@@ -60,6 +60,8 @@ export interface Backend {
   // Changes a word or a few words in the whole book. Resolves with the number of places changed.
   editEverywhere(ficId: number, old: string, next: string): Promise<number>;
   editRemove(ficId: number, id: string): Promise<void>;
+  // Own words in place of a fix: `line` is what the clean copy says there now. Gives the id of the edit it became.
+  fixEdit(ficId: number, key: string, line: string, text: string): Promise<string>;
   // Whether American spelling is shown as Canadian. A change reaches the fics in the background.
   spelling(): Promise<boolean>;
   spellingSet(canadian: boolean): Promise<void>;

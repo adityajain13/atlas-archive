@@ -34,7 +34,7 @@ export function rowPick(pick: (run: boolean) => void) {
       if (e.shiftKey) e.preventDefault();
     },
     onClick: (e: MouseEvent) => {
-      if ((e.target as Element).closest('button, a, input, label')) return;
+      if ((e.target as Element).closest('button, a, input, textarea, label')) return;
       if (!e.shiftKey && window.getSelection()?.toString()) return;
       pick(e.shiftKey);
     },

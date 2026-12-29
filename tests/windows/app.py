@@ -123,6 +123,13 @@ def main():
         row = page.get_by_role("listitem").filter(has=page.locator("del", has_text="threatto"))
         row.get_by_role("button", name="Undo").click()
         check("Undo puts the author's text back", bool(until(lambda: "a threatto the boats" in story(), 20)), story()[-900:])
+        row = page.get_by_role("listitem").filter(has=page.locator("del", has_text="the the"))
+        row.get_by_role("button", name="Edit").click()
+        own = page.get_by_role("textbox", name="The line in your words")
+        own.fill(own.input_value().replace("a warning", "a sign"))
+        shot("ownwords")
+        page.get_by_role("button", name="Save", exact=True).click()
+        check("a typo can be put in own words", bool(until(lambda: "a sign that the lamps were" in story(), 20)), story()[-900:])
         original = sql("SELECT sha256 FROM originals WHERE fic_id = ? AND current = 1", ao3)[0][0]
         with zipfile.ZipFile(os.path.join(DATA, "library", "originals", f"{original}.epub")) as z:
             kept = "".join(z.read(n).decode("utf8", "replace") for n in z.namelist() if n.endswith("html"))
@@ -196,6 +203,18 @@ def main():
         told = json.loads(zipfile.ZipFile(out).read("answers.json"))
         check("the answers can be saved to a file", any(t["answered"] for t in told["typos"]) and len(told["fics"]) > 0)
         subprocess.run(["subst", "K:", "/D"])
+
+        # Ctrl+W closes the site window, as in a browser
+        ask("site_open", {"url": "https://archiveofourown.org/works/900003"})
+        ask("site_show", {"show": True})
+        check("the site window shows", bool(until(site_window, 10)))
+        time.sleep(3)
+        site_window(front=True)
+        time.sleep(1)
+        shot("sitewindow")
+        ctrl_w()
+        check("Ctrl+W closes it", bool(until(lambda: not site_window(), 10)))
+        check("and only it", bool(on_screen()), on_screen())
 
         # Canadian spelling, with its switch
         page.evaluate("location.hash = '#/review?tab=typos'")

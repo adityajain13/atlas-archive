@@ -92,6 +92,7 @@
     "allow-edit-save",
     "allow-edit-everywhere",
     "allow-edit-remove",
+    "allow-fix-edit",
     "allow-spelling",
     "allow-spelling-set",
     "allow-kobo-state",

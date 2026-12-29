@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "atlas-archive"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "archive-fetch",
  "archive-kobo",
@@ -381,6 +381,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "webview2-com",
  "windows-sys 0.61.2",
  "winreg 0.55.0",
 ]

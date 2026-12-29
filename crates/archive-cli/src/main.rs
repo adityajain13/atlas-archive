@@ -276,6 +276,7 @@ fn category_words(c: Category) -> &'static str {
         Category::ReviewRequest => "review or kudos request",
         Category::ReaderReplies => "reader replies",
         Category::Recap => "recap",
+        Category::Omake => "omake",
         Category::ContentWarning => "content warning",
         Category::NoteOnlyChapter => "whole chapter of notes",
         Category::Translation => "translation line",

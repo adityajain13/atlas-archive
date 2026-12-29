@@ -741,6 +741,18 @@ export function createMockBackend(): Backend {
       canadian = on;
       emitLibrary();
     },
+    async fixEdit(ficId, key, line, text) {
+      const f = fixes.find((x) => x.fic_id === ficId && x.key === key);
+      if (!f) throw new Error('That line has changed.');
+      const prev = { ...f };
+      undo.push([() => Object.assign(f, prev)]);
+      f.answered = true;
+      f.state = f.state === 'fixed' ? 'fixed' : 'undone';
+      const edit = { ...mockEdit(ficId, false, line, text, 1), answered: true };
+      edits.push(edit);
+      emitLibrary();
+      return edit.key;
+    },
     async editRemove(ficId, id) {
       edits = edits.filter((e) => !(e.fic_id === ficId && e.key === id));
       emitLibrary();

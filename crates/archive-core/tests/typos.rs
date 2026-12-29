@@ -730,3 +730,44 @@ fn edits_hold_whichever_spelling_they_were_made_in() {
     );
     assert!(canadian(body, &[back]).0.contains("The gray sky hung low"));
 }
+
+// ---------------------------------------------------------------- what a reader's answers taught
+
+#[test]
+fn a_word_doubled_on_purpose_is_not_asked_about() {
+    for line in [
+        "He handed her her coat at the door.",
+        "Mara comes in in a hurry.",
+        "All there is is fog.",
+        "Berth four four two is empty.",
+    ] {
+        let ran = go(&one(&format!("<p>{line}</p>")));
+        assert!(ran.fixes.is_empty(), "{line}");
+    }
+    let ran = go(&one("<p>By then, he was was cold.</p>"));
+    assert_eq!(ran.fixes.len(), 1);
+}
+
+#[test]
+fn a_doubled_word_that_hides_another_gets_that_one() {
+    let new = |line: &str| go(&one(&format!("<p>{line}</p>"))).fixes[0].new.clone();
+    assert_eq!(new("In in instant the lamp was out."), "In an");
+    assert_eq!(new("What is is, Mara?"), "is it");
+    assert_eq!(new("The lamp is is lit."), "is");
+}
+
+#[test]
+fn cut_off_words_and_accents_are_left_alone() {
+    for line in [
+        "\u{201c}We sail tomor\u{2026}\u{201d} The bell cut her off.",
+        "\u{201c}Come and see my fwiends,\u{201d} the child said.",
+        "\u{201c}Ze boat iz blakk and ze lampz are ourz,\u{201d} he said.",
+    ] {
+        let ran = go(&one(&format!("<p>{line}</p>")));
+        assert!(
+            ran.fixes.iter().all(|f| f.kind != FixKind::Spelling),
+            "{line} {:?}",
+            fixes_of(&ran)
+        );
+    }
+}

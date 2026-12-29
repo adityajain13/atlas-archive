@@ -139,6 +139,35 @@ def on_screen():
     return titles
 
 
+def site_window(front=False):
+    """Whether the site window is on the screen. With front set it is clicked first, so keys go to it."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(h, _):
+        text = ctypes.create_unicode_buffer(200)
+        user32.GetWindowTextW(h, text, 200)
+        if user32.IsWindowVisible(h) and text.value == "Fanfiction Archive: site":
+            found.append(h)
+        return True
+
+    user32.EnumWindows(look, 0)
+    if found and front:
+        user32.SetForegroundWindow(found[0])
+        r = wintypes.RECT()
+        user32.GetWindowRect(found[0], ctypes.byref(r))
+        user32.SetCursorPos((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        user32.mouse_event(4, 0, 0, 0, 0)
+    return bool(found)
+
+
+def ctrl_w():
+    for key, up in ((0x11, 0), (0x57, 0), (0x57, 2), (0x11, 2)):
+        user32.keybd_event(key, 0, up, 0)
+        time.sleep(0.05)
+
+
 def stop():
     subprocess.run(["taskkill", "/F", "/IM", "atlas-archive.exe"], capture_output=True)
     time.sleep(2)

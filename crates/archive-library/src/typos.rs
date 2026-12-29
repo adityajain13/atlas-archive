@@ -390,6 +390,32 @@ fn offer_for(old: &str, new: &str) -> Option<(String, String)> {
 }
 
 /// Replaces a sentence's text in a stored reader edit, or the row to put back after a failure.
+/// The same change with less and less of the line around it, widest first.
+fn narrowing(old: &str, new: &str) -> Vec<(String, String)> {
+    let a: Vec<&str> = old.split(' ').collect();
+    let b: Vec<&str> = new.split(' ').collect();
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..]
+        .iter()
+        .rev()
+        .zip(b[head..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for keep in (1..=head.max(tail).max(1)).rev() {
+        let from = head.saturating_sub(keep);
+        let left = tail.saturating_sub(keep);
+        let pair = (
+            a[from..a.len() - left].join(" "),
+            b[from..b.len() - left].join(" "),
+        );
+        if out.last() != Some(&pair) {
+            out.push(pair);
+        }
+    }
+    out
+}
+
 enum Undo {
     Delete(String),
     Restore(EditRow),
@@ -684,6 +710,99 @@ impl Library {
             changed: true,
             offer,
         })
+    }
+
+    /// The person's own words in place of a fix. `line` is what stands in the clean copy around
+    /// the fix now, and `text` what it should say. The fix is answered the way it stands and the
+    /// change becomes one of the reader's edits, already kept. Returns the id of that edit.
+    pub fn fix_edit(&self, fic_id: i64, key: &str, line: &str, text: &str) -> Result<String> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let new = tidy_line(text)?;
+        let line = tidy_line(line)?;
+        if new == line {
+            return Err(Error::Invalid("Nothing would change.".into()));
+        }
+        if cps(&new) > cps(&line) + GROW_MAX {
+            return Err(Error::Invalid(
+                "Only small edits: a line can grow by up to 300 characters at a time.".into(),
+            ));
+        }
+        let (chapter, path, fixed) = {
+            let conn = self.conn();
+            let stored = store::report(&conn, fic_id)?.ok_or(Error::NoFic(fic_id))?;
+            let fix = stored
+                .typos
+                .iter()
+                .find(|f| f.key == key)
+                .ok_or_else(|| Error::NoItem(key.to_string()))?;
+            // The clean copy has a cover page in front, so its chapter is known by its path.
+            let path = stored.chapter_paths.get(fix.chapter).cloned();
+            (
+                fix.chapter,
+                path.unwrap_or_default(),
+                fix.state == FixState::Fixed,
+            )
+        };
+        let clean = fs::read(self.layout.clean(fic_id))?;
+        // Another fix or a spelling can have changed a word nearby, so the widest line that is
+        // there just once is used.
+        let mut found = None;
+        for (old, new) in narrowing(&line, &new) {
+            if ctypo::count_line(&clean, &path, &old)? == 1 {
+                found = Some((old, new));
+                break;
+            }
+        }
+        let Some((old, new)) = found else {
+            return Err(Error::Invalid(
+                "That line has changed. Hold the word in the story to edit it there.".into(),
+            ));
+        };
+        let id = stamp::random_hex()?;
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let batch: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(batch), 0) + 1 FROM answers WHERE batch > 0",
+                [],
+                |r| r.get(0),
+            )?;
+            let when = crate::files::now_rfc3339();
+            let at = stamp::next(&tx)?;
+            tx.execute(
+                "INSERT INTO text_edits (id, fic_id, everywhere, chapter, nth, old, new, made_at, at, removed)
+                 VALUES (?1, ?2, 0, ?3, 0, ?4, ?5, ?6, ?6, 0)",
+                params![id, fic_id, chapter as i64, old, new, at],
+            )?;
+            let own = format!("{EDIT_PREFIX}{id}");
+            let stands = if fixed { "cut" } else { "keep" };
+            for (k, word) in [(key, stands), (own.as_str(), "cut")] {
+                tx.execute(
+                    "INSERT INTO answers (fic_id, key, decision, at, batch, at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![fic_id, k, word, when, batch, at],
+                )?;
+            }
+            tx.commit()?;
+        }
+        self.rebuild_locked(fic_id, None)?;
+        let places = {
+            let conn = self.conn();
+            store::report(&conn, fic_id)?
+                .and_then(|s| s.edit_places.get(&id).copied())
+                .unwrap_or(0)
+        };
+        if places == 0 {
+            {
+                let conn = self.conn();
+                conn.execute(
+                    "DELETE FROM answers WHERE batch = (SELECT MAX(batch) FROM answers WHERE batch > 0) AND fic_id = ?1",
+                    params![fic_id],
+                )?;
+            }
+            self.put_back_edit(fic_id, Undo::Delete(id))?;
+            return Err(Error::Invalid("That line could not be changed.".into()));
+        }
+        Ok(id)
     }
 
     /// Takes back a reader edit that could not change anything, then rebuilds the book.

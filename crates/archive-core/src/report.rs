@@ -30,6 +30,8 @@ pub enum Category {
     Translation,
     ChapterLabel,
     InfoPage,
+    /// A joke story after the chapter.
+    Omake,
 }
 
 /// The markup layout detected for the book.

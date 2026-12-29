@@ -50,6 +50,7 @@ export const api: Backend & {
   editSave: async (ficId, spot, old, next) => (await load()).editSave(ficId, spot, old, next),
   editEverywhere: async (ficId, old, next) => (await load()).editEverywhere(ficId, old, next),
   editRemove: async (ficId, id) => (await load()).editRemove(ficId, id),
+  fixEdit: async (ficId, key, line, text) => (await load()).fixEdit(ficId, key, line, text),
   spelling: async () => (await load()).spelling(),
   spellingSet: async (canadian) => (await load()).spellingSet(canadian),
   answer: async (items, decision) => (await load()).answer(items, decision),

@@ -733,6 +733,7 @@ pub fn run() {
             typos::edit_save,
             typos::edit_everywhere,
             typos::edit_remove,
+            typos::fix_edit,
             typos::spelling,
             typos::spelling_set,
             #[cfg(desktop)]

@@ -367,3 +367,48 @@ fn canadian_spelling_can_be_undone_for_one_book_or_turned_off_for_all_and_syncs(
         assert!(line(lib).is_none());
     }
 }
+
+#[test]
+fn own_words_take_the_place_of_a_fix_and_can_be_taken_back() {
+    let (dir, lib) = library("typos-own");
+    let text = "<p>He walked out of the hall. In in instant the lamps were out, and Mara ran.</p>";
+    let path = write(
+        dir.path(),
+        "own.epub",
+        &book(
+            "Invented Own",
+            "Dev P",
+            "urn:invented:own",
+            vec![chapter("One", text.into()), chapter("Two", story(6, "own"))],
+        ),
+    );
+    let id = fic_id(&import_one(&lib, &path));
+    let fix = lib
+        .fixes_list(Some(id))
+        .unwrap()
+        .into_iter()
+        .find(|f| f.kind == "doubled")
+        .expect("asked");
+    let line = format!("{}{}{}", fix.before, fix.old, fix.after);
+    let mine = line.replace("In in instant", "In one instant");
+    let edit = lib.fix_edit(id, &fix.key, &line, &mine).unwrap();
+    assert!(lib
+        .reader_chapter(id, 0)
+        .unwrap()
+        .contains("In one instant the lamps"));
+    // Both are answered: nothing about it is left to do.
+    assert!(lib.fixes_list(Some(id)).unwrap().iter().all(|f| f.answered));
+    lib.edit_remove(id, &edit).unwrap();
+    lib.undo_last_answer().unwrap();
+    assert!(lib
+        .reader_chapter(id, 0)
+        .unwrap()
+        .contains("In in instant the lamps"));
+    assert!(lib
+        .fixes_list(Some(id))
+        .unwrap()
+        .iter()
+        .any(|f| f.key == fix.key && !f.answered));
+    let wrong = lib.fix_edit(id, &fix.key, "No such line here", "No line here");
+    assert!(wrong.is_err());
+}

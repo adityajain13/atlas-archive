@@ -23,6 +23,7 @@ pub fn kind_of(c: Category) -> &'static str {
         Category::ReviewRequest => "Asking for reviews",
         Category::ReaderReplies => "Replies to readers",
         Category::Recap => "Recap",
+        Category::Omake => "Omake",
         Category::ContentWarning => "Content warning",
         Category::NoteOnlyChapter => "Chapter that is only a note",
         Category::ChapterLabel => "Repeated chapter title",

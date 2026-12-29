@@ -43,6 +43,8 @@ export interface FetchDeps {
   report(update: FicUpdate): void;
   // Consecutive failed reads before the site window counts as closed.
   readFailLimit?: number;
+  // The person has the site window in front of them.
+  siteShown?: () => boolean;
 }
 
 export type FicUpdate =
@@ -154,6 +156,10 @@ export async function loadPage(url: string, job: FicJob, signal: AbortSignal, de
   let nonFic = 0;
   let needs = false;
   let readFails = 0;
+  // Nothing is left to do in the window: it goes away by itself, however the page ended.
+  const putAway = async () => {
+    if (needs || deps.siteShown?.()) await deps.site.show(false).catch(() => {});
+  };
 
   for (;;) {
     if (signal.aborted) throw new Cancelled();
@@ -180,14 +186,18 @@ export async function loadPage(url: string, job: FicJob, signal: AbortSignal, de
     if ((read.kind === 'fic' || read.kind === 'list') && !samePage(read.url, url)) read = { ...read, kind: 'loading', html: null };
 
     if (read.kind === want && read.html) {
-      if (needs) await deps.site.show(false);
+      await putAway();
       return { url: read.url, html: read.html };
     }
     if (read.kind === 'blocked') {
       goSlow(job.site);
+      await putAway();
       return { end: 'failed', reason: SLOW_DOWN[job.site], blocked: true };
     }
-    if (read.kind === 'missing') return { end: 'failed', reason: GONE, blocked: false };
+    if (read.kind === 'missing') {
+      await putAway();
+      return { end: 'failed', reason: GONE, blocked: false };
+    }
 
     if (read.kind === 'check' || read.kind === 'login' || read.kind === 'other') {
       // A page we do not know may still be on its way to the fic, so it gets longer.
@@ -203,6 +213,7 @@ export async function loadPage(url: string, job: FicJob, signal: AbortSignal, de
     }
 
     if ((!needs && waited > pace.waitLimitMs) || (needs && needed > pace.neededLimitMs)) {
+      await putAway();
       return { end: 'failed', reason: TOO_LONG, blocked: false, needed: needs };
     }
     await sleep(pace.pollMs, signal);

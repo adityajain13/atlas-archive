@@ -95,6 +95,8 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   // The wanted list was asked and has no fic without a row, for the sites that are not resting.
   const wantedDry = useRef(false);
   // Fics in a row, per site, that met its human check.
+  // The person opened the site window themselves, so it is put away for them when its page is done.
+  const siteShown = useRef(false);
   const checksMet = useRef<Partial<Record<'ao3' | 'ffnet', number>>>({});
   const [more, setMore] = useState(false);
   const [pdfsUsed, setPdfsUsed] = useState(0);
@@ -254,6 +256,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
           });
         return;
       }
+      siteShown.current = false;
       void api.site.close().catch(() => {});
       return;
     }
@@ -265,7 +268,15 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       begin: api.fetchBegin,
       page: api.fetchPage,
       drop: api.fetchDrop,
-      site: next.mine ? api.site : { ...api.site, show: async (front) => (front ? undefined : api.site.show(false)) },
+      site: {
+        ...api.site,
+        show: async (front) => {
+          if (front && !next.mine) return;
+          if (!front) siteShown.current = false;
+          await api.site.show(front);
+        },
+      },
+      siteShown: () => siteShown.current,
       pace,
       report: (u) =>
         patch(key, (r) =>
@@ -446,6 +457,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   }, [write]);
 
   const showSite = useCallback(() => {
+    siteShown.current = true;
     void api.site.show(true).catch(() => {});
   }, []);
 

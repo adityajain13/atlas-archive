@@ -296,6 +296,19 @@ fn apply_edit(cur: &mut [Option<String>], edit: &Edit, problems: &mut Vec<String
     }
 }
 
+/// How many times a line stands in the chapter at `path`, found the way a sentence edit finds it.
+pub fn count_line(epub: &[u8], path: &str, line: &str) -> Result<usize, Error> {
+    let book = Epub::open(epub)?;
+    let line = normalize_query(line);
+    let text = chapter_text(&book, path, &mut Vec::new());
+    Ok(text.map_or(0, |src| {
+        block_vis(&src)
+            .iter()
+            .map(|b| find_matches(&b.vis, &line, false).len())
+            .sum()
+    }))
+}
+
 /// How many places an everywhere edit would change in the finished clean copy.
 ///
 /// Pass the book that [`run`] returned. The count assumes the new text is not blank,
@@ -415,6 +428,59 @@ const DOUBLED_ASK: &[&str] = &[
     "for", "with", "at", "by", "be", "this", "these", "those", "was", "were", "is", "are", "in",
     "on", "it", "he", "she", "him", "what", "who", "which", "when", "where", "have", "has", "did",
     "not", "me", "us", "two", "one", "her",
+];
+
+/// "gave her her coat": one is who, the other is whose.
+const GIVES: &[&str] = &[
+    "ask", "asked", "bring", "bringing", "brought", "buy", "cost", "costs", "costing", "gave",
+    "get", "give", "given", "gives", "giving", "got", "hand", "handed", "handing", "hands", "keep",
+    "lend", "lent", "let", "made", "make", "makes", "making", "offer", "offered", "pass", "passed",
+    "passing", "read", "return", "returned", "sent", "show", "showed", "shown", "taught", "teach",
+    "tell", "telling", "tells", "told", "took", "wish", "wished",
+];
+
+/// "went in in a hurry": what follows a second "in" that belongs there.
+const IN_TIME: &[&str] = &[
+    "about", "less", "under", "one", "two", "three", "four", "five", "ten", "time", "order",
+    "case", "front", "seconds", "minutes",
+];
+const MOMENTS: &[&str] = &[
+    "few", "sec", "second", "minute", "moment", "bit", "while", "hurry", "day", "week", "rush",
+];
+
+/// Said on purpose twice: "all there is is fog", "four four two".
+const PAIRED: &[&str] = &["is", "was", "are", "were", "did", "has"];
+const PAIR_LEADS: &[&str] = &["i", "he", "she", "it", "this", "they", "you", "we", "there"];
+const JOINERS: &[&str] = &[
+    "and", "but", "so", "as", "when", "if", "because", "then", "while", "or", "for", "since",
+    "though", "that", "until",
+];
+const NUMBERS: &[&str] = &[
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+];
+
+/// Words from other languages, clipped words and slang that are one letter from a common
+/// English word. They are not mistakes.
+const LEAVE: &[&str] = &[
+    "adorkable",
+    "bleah",
+    "cobre",
+    "gotta",
+    "hadta",
+    "midol",
+    "musta",
+    "oughta",
+    "parentis",
+    "potahto",
+    "premo",
+    "shoulda",
+    "skulle",
+    "smexy",
+    "soeur",
+    "useta",
+    "vilja",
+    "wanta",
+    "woulda",
 ];
 
 /// Function words that can sit on either side of a run-together word ("cameto").
@@ -960,6 +1026,167 @@ fn spelling_ok(vis: &[Vis], toks: &[Tok], index: usize, min_len: usize) -> bool 
     true
 }
 
+/// Whether a doubled word that is asked about is good English where it stands.
+fn meant_twice(vis: &[Vis], toks: &[Tok], i: usize) -> bool {
+    let word = toks[i + 1].text.as_str();
+    let near = |at: Option<usize>, a_first: bool| -> Option<String> {
+        let t = toks.get(at?)?;
+        let touches = if a_first {
+            one_space_between(vis, t.e, toks[i].s)
+        } else {
+            one_space_between(vis, toks[i + 1].e, t.s)
+        };
+        touches.then(|| t.text.to_ascii_lowercase())
+    };
+    let follows = |a: usize| {
+        let (x, y) = (toks.get(a)?, toks.get(a + 1)?);
+        one_space_between(vis, x.e, y.s).then_some((x, y))
+    };
+    let before = near(i.checked_sub(1), true).unwrap_or_default();
+    let after = near(Some(i + 2), false).unwrap_or_default();
+    let earlier = i
+        .checked_sub(2)
+        .and_then(follows)
+        .map(|(x, _)| x.text.to_ascii_lowercase())
+        .unwrap_or_default();
+    let later = follows(i + 2).map_or("", |(_, y)| y.text.as_str());
+    let (before, after, earlier) = (before.as_str(), after.as_str(), earlier.as_str());
+    match word {
+        "her" => GIVES.contains(&before) && !after.is_empty(),
+        "in" => IN_TIME.contains(&after) || (after == "a" && MOMENTS.contains(&later)),
+        _ if NUMBERS.contains(&word) => NUMBERS.contains(&before) || NUMBERS.contains(&after),
+        _ if PAIRED.contains(&word) => {
+            (before == "that" && earlier == "those")
+                || (PAIR_LEADS.contains(&before)
+                    && !earlier.is_empty()
+                    && !JOINERS.contains(&earlier))
+        }
+        _ => false,
+    }
+}
+
+/// What a doubled word was more likely meant to be, when that is not the word once:
+/// "in in instant" is "in an instant", and "what is is" is "what is it".
+fn slip_of(vis: &[Vis], toks: &[Tok], i: usize) -> Option<String> {
+    let (a, b) = (&toks[i], &toks[i + 1]);
+    let after = toks
+        .get(i + 2)
+        .filter(|t| one_space_between(vis, b.e, t.s))
+        .map(|t| t.text.as_str());
+    let before = i
+        .checked_sub(1)
+        .map(|p| &toks[p])
+        .filter(|t| one_space_between(vis, t.e, a.s))
+        .map(|t| t.text.to_ascii_lowercase());
+    match b.text.as_str() {
+        "in" => match after? {
+            "instant" | "effort" | "attempt" | "hour" | "instance" | "alley" | "envelope" => {
+                Some(format!("{} an", a.text))
+            }
+            "moment" | "flash" | "minute" | "second" | "hurry" | "way" | "while" | "row" => {
+                Some(format!("{} a", a.text))
+            }
+            _ => None,
+        },
+        "is" => matches!(before?.as_str(), "what" | "who" | "where" | "how" | "when")
+            .then(|| format!("{} it", a.text)),
+        _ => None,
+    }
+}
+
+/// The word was cut off in the middle by the speaker: "it is Wednes- no, Friday".
+fn cut_off(vis: &[Vis], tok: &Tok) -> bool {
+    let mut at = tok.e;
+    while at < vis.len() && vis[at].ch == ' ' {
+        at += 1;
+    }
+    let Some(next) = vis.get(at).map(|v| v.ch) else {
+        return false;
+    };
+    let dots = next == '.' && vis.get(at + 1).is_some_and(|v| v.ch == '.');
+    if !(dots || matches!(next, '\u{2026}' | '\u{2013}' | '\u{2014}' | '-')) {
+        return false;
+    }
+    let list = &lists().common;
+    let (mut lo, mut hi) = (0usize, list.len());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if list.line(mid) < tok.text.as_str() {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo < list.len() && list.line(lo).starts_with(&tok.text)
+}
+
+/// Sounds that change in an accent or a lisp written out: what is on the page, what is meant.
+const ACCENTS: &[(&str, &str)] = &[
+    ("w", "r"),
+    ("w", "l"),
+    ("v", "w"),
+    ("z", "s"),
+    ("s", "z"),
+    ("d", "th"),
+    ("z", "th"),
+    ("f", "th"),
+    ("v", "th"),
+    ("sh", "s"),
+    ("ss", "s"),
+    ("in", "ing"),
+    ("ah", "a"),
+    ("t", "d"),
+    ("b", "p"),
+    ("k", "g"),
+];
+
+/// Whether `word` is `right` said with an accent: one sound swapped for another.
+fn accent_swap(word: &str, right: &str) -> bool {
+    ACCENTS.iter().any(|(said, meant)| {
+        word.match_indices(said).any(|(at, _)| {
+            word[..at].len() + meant.len() + word.len() - at - said.len() == right.len()
+                && right.starts_with(&word[..at])
+                && right[at..].starts_with(meant)
+                && right[at + meant.len()..] == word[at + said.len()..]
+        })
+    })
+}
+
+/// How many other words of the same speech are not English: an accent, a dialect, a lisp.
+/// Only speech counts, from one quotation mark to the next. A word the book uses often is
+/// one of its own (a spell, a gadget), not an accent.
+fn odd_words_near(vis: &[Vis], toks: &[Tok], index: usize, counts: &HashMap<String, u32>) -> usize {
+    let is_quote = |c: char| matches!(c, '"' | '\u{201c}' | '\u{201d}');
+    let t = &toks[index];
+    let from = vis[..t.s].iter().rposition(|v| is_quote(v.ch)).unwrap_or(0);
+    let to = vis[t.e..]
+        .iter()
+        .position(|v| is_quote(v.ch))
+        .map_or(vis.len(), |p| t.e + p);
+    toks.iter()
+        .filter(|o| o.s >= from && o.e <= to && o.s != t.s && o.lower && o.text.len() > 1)
+        .filter(|o| !is_known(&o.text) && lists().misspelt.find(&o.text).is_none())
+        .filter(|o| counts.get(&o.text).copied().unwrap_or(0) <= 3)
+        .filter(|o| split_once(&o.text).is_none())
+        .count()
+}
+
+/// Speech is odd on purpose here, or the word is a real one from elsewhere.
+fn left_alone(
+    vis: &[Vis],
+    toks: &[Tok],
+    index: usize,
+    right: &str,
+    odd: usize,
+    counts: &HashMap<String, u32>,
+) -> bool {
+    let t = &toks[index];
+    LEAVE.contains(&t.text.as_str())
+        || cut_off(vis, t)
+        || accent_swap(&t.text, right)
+        || odd_words_near(vis, toks, index, counts) > odd
+}
+
 // ---------------------------------------------------------------------------
 // The rules.
 // ---------------------------------------------------------------------------
@@ -1022,24 +1249,25 @@ fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
         let touches_after = i + 2 < toks.len()
             && one_space_between(vis, b.e, toks[i + 2].s)
             && toks[i + 2].text.eq_ignore_ascii_case(&b.text);
-        if touches_before || touches_after {
+        if touches_before || touches_after || (!sure && meant_twice(vis, &toks, i)) {
             continue;
         }
         if claim(&mut claimed, a.s, b.e) {
             // The first word keeps its capital, so "The the" becomes "The".
+            let slip = (!sure).then(|| slip_of(vis, &toks, i)).flatten();
             found.push(Found {
                 kind: FixKind::Doubled,
                 s: a.s,
                 e: b.e,
-                new: a.text.clone(),
+                new: slip.unwrap_or_else(|| a.text.clone()),
                 sure,
             });
         }
     }
 
     // 2. Known misspelling, lower case, or a capital that starts a sentence.
-    for t in &toks {
-        if t.text.len() < 4 {
+    for (index, t) in toks.iter().enumerate() {
+        if t.text.len() < 4 || odd_words_near(vis, &toks, index, counts) > 1 {
             continue;
         }
         if !(t.lower || (t.cap && sentence_start(vis, t.s))) {
@@ -1096,6 +1324,10 @@ fn find_fixes(vis: &[Vis], counts: &HashMap<String, u32>) -> Vec<Found> {
             None => None,
         };
         if let Some((kind, new, sure)) = fix {
+            // Two words run together are sure enough to pass one odd neighbour.
+            if left_alone(vis, &toks, index, &new, usize::from(sure), counts) {
+                continue;
+            }
             if claim(&mut claimed, t.s, t.e) {
                 found.push(Found {
                     kind,

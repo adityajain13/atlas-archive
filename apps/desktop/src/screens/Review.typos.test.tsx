@@ -54,6 +54,27 @@ describe('Review: Typos tab', () => {
     expect(summaries[0].closest('details')?.open).toBe(false);
   });
 
+  it('Edit puts a line in the person\'s own words, and Undo takes both back', async () => {
+    const user = userEvent.setup();
+    const saved = vi.spyOn(api, 'fixEdit');
+    renderTypos();
+    const row = (await screen.findByText('Change to “gray”?')).closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    const box = within(row).getByRole<HTMLTextAreaElement>('textbox', { name: 'The line in your words' });
+    expect(box.value).toContain('gray');
+    fireEvent.change(box, { target: { value: box.value.replace('gray', 'pale') } });
+    await user.click(within(row).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Changed to your words.');
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(saved.mock.calls[0][2]).toContain('grey');
+    expect(saved.mock.calls[0][3]).toContain('pale');
+    await waitFor(() => expect(screen.queryByText('Change to “gray”?')).toBeNull());
+    const removed = vi.spyOn(api, 'editRemove');
+    await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Change to “gray”?');
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
   it('Change takes the row off the list, and Undo brings it back', async () => {
     const user = userEvent.setup();
     renderTypos();

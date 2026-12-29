@@ -138,6 +138,24 @@ describe('fetchFic: the person is needed', () => {
     expect((await run).end).toBe('finished');
   });
 
+  it('the window goes away by itself when the page turns out to be gone', async () => {
+    const f = fakeSite(['check', 'check', 'check', 'check', 'check', 'check', 'missing']);
+    const { d } = deps(f.site);
+    const run = fetchFic(FF, new AbortController().signal, d);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await run).end).toBe('failed');
+    expect(f.shows).toEqual([true, false]);
+  });
+
+  it('a window the person opened goes away when its page is read', async () => {
+    const f = fakeSite(['fic']);
+    const { d } = deps(f.site, { siteShown: () => true });
+    const run = fetchFic(AO3, new AbortController().signal, d);
+    await vi.advanceTimersByTimeAsync(500);
+    expect((await run).end).toBe('finished');
+    expect(f.shows).toEqual([false]);
+  });
+
   it('a login page counts as needing the person too', async () => {
     const f = fakeSite(['login']);
     const { d, updates } = deps(f.site, { pace: { ...PACE, waitLimitMs: 1_000_000, neededLimitMs: 1000 } });

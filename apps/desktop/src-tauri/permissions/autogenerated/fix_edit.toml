@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fix-edit"
+description = "Enables the fix_edit command without any pre-configured scope."
+commands.allow = ["fix_edit"]
+
+[[permission]]
+identifier = "deny-fix-edit"
+description = "Denies the fix_edit command without any pre-configured scope."
+commands.deny = ["fix_edit"]

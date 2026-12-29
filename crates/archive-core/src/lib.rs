@@ -13,6 +13,7 @@ pub mod markup;
 pub mod repeats;
 pub mod report;
 pub mod rules;
+mod second;
 pub mod site;
 pub mod translations;
 pub mod typos;
@@ -181,6 +182,7 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
     let mut infos = Vec::with_capacity(book.chapters.len());
     let mut edits = Vec::new();
     let mut items: Vec<Item> = Vec::new();
+    let mut plans = Vec::new();
     let mut info_pages: Vec<report::InfoPage> = Vec::new();
     let mut pending_info = Vec::new();
     for (ch, src) in book.chapters.iter().zip(&sources) {
@@ -217,9 +219,26 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
             habit,
         };
         let plan = decide::classify(&docs[ch.index], &ctx);
-        let ranges = plan
-            .items
+        let more = if plan.drop {
+            Vec::new()
+        } else {
+            decide::edge_notes(&docs[ch.index], &ctx, &plan.items)
+        };
+        plans.push((ch, src, title, plan.drop));
+        let first = items.len();
+        items.extend(plan.items);
+        items.extend(more);
+        items[first..].sort_by_key(|i| i.start);
+    }
+    let lengths = plans
+        .iter()
+        .map(|(ch, src, ..)| (ch.index, src.len()))
+        .collect();
+    second::look_again(&mut items, &lengths);
+    for (ch, src, title, drop) in plans {
+        let ranges = items
             .iter()
+            .filter(|i| i.chapter_index == ch.index)
             .filter(|i| i.outcome == Outcome::Cut)
             .flat_map(|i| i.parts.iter().copied())
             .collect();
@@ -229,16 +248,15 @@ pub fn clean(epub: &[u8], options: &Options, answers: &Answers) -> Result<Cleane
             path: ch.path.clone(),
             source: src.clone(),
             ranges,
-            dropped: plan.drop,
+            dropped: drop,
         });
         infos.push(ChapterInfo {
             index: ch.index,
             title,
             path: ch.path.clone(),
-            dropped: plan.drop,
+            dropped: drop,
             unchanged: false,
         });
-        items.extend(plan.items);
     }
 
     // A details page is dropped unless that would leave the book with no chapters.
