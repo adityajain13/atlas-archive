@@ -11,6 +11,7 @@ import { DropOverlay } from './DropOverlay';
 import { btnSecondary } from './ui';
 import { isFlying } from '../lib/motion';
 import { Globe } from './Globe';
+import { Shelves } from './Shelves';
 import { WindowControls, showsWindowControls } from './WindowControls';
 import { KoboStatus } from './KoboCard';
 
@@ -97,13 +98,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const reviewLabel = reviewTotal > 0 ? `Review ${reviewTotal.toLocaleString('en-US')}` : 'Review';
 
   return (
-    <div className="min-h-screen bg-ink text-text">
+    <div className="min-h-screen text-text">
+      {/* The ground is the page's own, under the shelves. */}
+      <Shelves />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2">
         Skip to content
       </a>
       <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
-        <div className="flex items-stretch" data-tauri-drag-region={desktop || undefined}>
-          <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 flex-wrap items-center gap-x-2 px-6 py-2 lg:flex-nowrap lg:gap-4 lg:px-10" data-tauri-drag-region={desktop || undefined}>
+        <div className="relative flex items-stretch" data-tauri-drag-region={desktop || undefined}>
+          <div className={`mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 flex-wrap items-center gap-x-2 px-6 py-2 lg:flex-nowrap lg:gap-4 lg:px-10 ${desktop ? 'beside-controls' : ''}`} data-tauri-drag-region={desktop || undefined}>
             <span className="inline-flex min-h-11 shrink-0 cursor-default select-none items-center gap-2 text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
               {/* The narrowest phones have no room for it. */}
               <Logo className="pointer-events-none hidden h-7 w-7 min-[376px]:block lg:h-9 lg:w-9 xl:h-10 xl:w-10" />
@@ -149,7 +152,11 @@ export function Shell({ children }: { children: ReactNode }) {
               </Link>
             </div>
           </div>
-          {desktop && <WindowControls onMaximised={setMaximised} />}
+          {desktop && (
+            <div className="absolute inset-y-0 right-0 flex">
+              <WindowControls onMaximised={setMaximised} />
+            </div>
+          )}
         </div>
         <RecheckStatus />
       </header>

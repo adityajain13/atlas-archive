@@ -20,7 +20,7 @@ const btn =
 /** Primary: the one filled action in a view or a dialog. */
 export const btnPrimary = `${btn} bg-moss text-ink hover:bg-mossLight`;
 /** Secondary: a second action, drawn as an outline. */
-export const btnSecondary = `${btn} border border-fieldEdge text-text hover:bg-line`;
+export const btnSecondary = `${btn} on-ground border border-fieldEdge text-text hover:bg-line`;
 /** Danger, as a fill: the confirm button of a destructive dialog. */
 export const btnDanger = `${btn} bg-warn text-ink hover:bg-warnLight`;
 /** Danger, as text: a Remove link on a fic page. */
@@ -29,7 +29,7 @@ export const btnDangerText = 'inline-flex min-h-11 items-center rounded-lg px-2 
 export const btnLinkText = 'inline-flex min-h-11 items-center rounded-lg px-0 text-sm lg:text-base text-mossLight hover:underline disabled:opacity-40';
 /** A filter chip: round, edged, filled moss deep when on. */
 export const chipCls =
-  'inline-flex min-h-11 items-center rounded-full border border-fieldEdge px-4 text-sm lg:text-base text-text transition-[color,background-color,transform] duration-100 active:scale-[0.97] hover:bg-line aria-pressed:border-moss aria-pressed:bg-mossDeep aria-pressed:text-mossLight';
+  'on-ground inline-flex min-h-11 items-center rounded-full border border-fieldEdge px-4 text-sm lg:text-base text-text transition-[color,background-color,transform] duration-100 active:scale-[0.97] hover:bg-line aria-pressed:border-moss aria-pressed:bg-mossDeep aria-pressed:text-mossLight';
 
 /** The guessed answer in a review: the same size as a secondary button, filled moss deep with a moss edge. */
 export const btnGuess =

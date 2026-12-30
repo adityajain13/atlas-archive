@@ -32,6 +32,21 @@
   }
 }
 
+/* An outlined button on the page is filled with the page's colour, so the shelves do not show through it. On a card it is
+   clear, as the card already covers them. */
+:root {
+  --ground: #0f1110;
+}
+.bg-surface,
+.bg-mossDeep {
+  --ground: transparent;
+}
+@layer components {
+  .on-ground {
+    background-color: var(--ground);
+  }
+}
+
 @layer components {
   /* Sheets slide up in 260ms on phones. Motion is off when the device asks for reduced motion (see above). */
   .sheet-enter {
@@ -300,6 +315,33 @@
 .cover-picked {
   outline: 3px solid #a9bd5f;
   outline-offset: 2px;
+}
+
+/* The top bar is as wide as the page under it, so the two line up. The window's buttons (138px) stand at the edge of the
+   window, and the bar keeps clear of them where the window is not wide enough for both. */
+/* Named twice to come before the bar's own padding. */
+.beside-controls.beside-controls {
+  padding-right: max(2.5rem, calc(150px - max(0px, (100vw - 1440px) / 2)));
+}
+
+/* The shelves of books behind the app: a shelf goes one repeat to the side and starts again, with no seam. */
+.shelves {
+  opacity: 0.13;
+}
+.shelf-row {
+  width: calc(100% + var(--tile));
+  animation: shelf-slide linear infinite;
+  will-change: transform;
+}
+@keyframes shelf-slide {
+  to {
+    transform: translate3d(calc(-1 * var(--tile)), 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-row {
+    animation: none;
+  }
 }
 
 /* The cover's flight from the shelf to the fic page, and the page fading under it. */
