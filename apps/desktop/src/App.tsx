@@ -1,6 +1,7 @@
 
 import { lazy, Suspense } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Opening } from './components/Opening';
 import { Shell } from './components/Shell';
 import { ImportProvider } from './state/ImportContext';
 import { FetchProvider } from './state/FetchContext';
@@ -27,6 +28,7 @@ export function App() {
   return (
     <HashRouter>
       <LibraryProvider>
+        <Opening />
         <SyncProvider>
           <ImportProvider>
             <FetchProvider>
