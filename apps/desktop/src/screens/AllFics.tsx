@@ -3,6 +3,7 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { FicSummary, ReadingStatus } from '../api/types';
 import { Check } from '../components/Check';
+import { FadeRow } from '../components/FadeRow';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { ManyPicker, Picker } from '../components/Picker';
@@ -243,22 +244,25 @@ export function AllFics() {
           {filters.dir === 'asc' ? 'Ascending' : 'Descending'}
         </button>
         {active && (
-          <div role="group" aria-label="Filters that are on" className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:w-auto lg:flex-1">
-            {chips.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                aria-label={`Take off the filter ${c.label}`}
-                onClick={c.off}
-                className="relative inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-mossEdge bg-mossDeep px-3 text-sm text-mossLight after:absolute after:-inset-1 hover:border-moss"
-              >
-                <span className="min-w-0 truncate">{c.label}</span>
-                <svg viewBox="0 0 14 14" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0">
-                  <path d="m2 2 10 10M12 2 2 12" />
-                </svg>
-              </button>
-            ))}
-            <button type="button" onClick={clear} className="inline-flex min-h-9 items-center rounded-lg px-2 text-sm text-mossLight hover:underline">
+          <div className="flex w-full min-w-0 items-center gap-2 lg:w-auto lg:flex-1">
+            {/* The padding keeps the ring of a focused chip inside the scrolling line. */}
+            <FadeRow label="Filters that are on" className="-m-1 p-1">
+              {chips.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  aria-label={`Take off the filter ${c.label}`}
+                  onClick={c.off}
+                  className="relative inline-flex min-h-9 max-w-[16rem] shrink-0 items-center gap-2 rounded-full border border-mossEdge bg-mossDeep px-3 text-sm text-mossLight after:absolute after:-inset-y-1 after:inset-x-0 hover:border-moss"
+                >
+                  <span className="min-w-0 truncate">{c.label}</span>
+                  <svg viewBox="0 0 14 14" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0">
+                    <path d="m2 2 10 10M12 2 2 12" />
+                  </svg>
+                </button>
+              ))}
+            </FadeRow>
+            <button type="button" onClick={clear} className="inline-flex min-h-9 shrink-0 items-center rounded-lg px-2 text-sm text-mossLight hover:underline">
               Clear filters
             </button>
           </div>

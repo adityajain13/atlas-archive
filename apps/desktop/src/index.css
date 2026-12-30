@@ -87,6 +87,11 @@
   }
 }
 
+/* A line that scrolls sideways shows it by its faded edge, not by a bar. */
+.no-bar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Scroll bars on a PC: a slim thumb on no track, with no arrows. In the reader they take the theme's colours. A phone
    draws its own, which go away by themselves. */
 @media (hover: hover) and (pointer: fine) {
