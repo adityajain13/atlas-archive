@@ -39,6 +39,13 @@ declare global {
     syncEnd?(): void;
     homeSyncOn?(): boolean;
     homeSync?(on: boolean): void;
+    // The one Wi-Fi it keeps to, as JSON: { name, allowed, location }. homeWifiPick takes the Wi-Fi the phone is on, and
+    // homeWifiAllow asks for the location all the time, which Android wants before a closed app may see a Wi-Fi's name.
+    // Both answer with the window event 'atlas-home-wifi'. Optional.
+    homeWifi?(): string;
+    homeWifiPick?(): void;
+    homeWifiAllow?(): void;
+    homeWifiClear?(): void;
   }
 
   interface Window {

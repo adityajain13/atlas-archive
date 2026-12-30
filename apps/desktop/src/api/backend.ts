@@ -36,6 +36,14 @@ import type {
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
 
+export interface HomeWifi {
+  name: string | null; // null: any Wi-Fi
+  allowed: boolean; // the closed app may see the name of the Wi-Fi
+  location: boolean; // the phone's location switch, which hides the name when it is off
+}
+
+export type HomeWifiPick = 'saved' | 'denied' | 'location_off' | 'no_wifi';
+
 export interface Recheck {
   done: number;
   total: number;
@@ -173,6 +181,11 @@ export interface Backend {
   // Phone: whether it syncs by itself when it joins the home Wi-Fi, with the app closed. Null where that is not possible.
   homeSyncOn(): Promise<boolean | null>;
   homeSyncSet(on: boolean): Promise<void>;
+  // The one Wi-Fi it keeps to. Null where a Wi-Fi cannot be picked.
+  homeWifi(): Promise<HomeWifi | null>;
+  homeWifiPick(): Promise<HomeWifiPick>;
+  homeWifiAllow(): Promise<void>;
+  homeWifiClear(): Promise<void>;
   // Fires whenever the sync state changes. It carries no payload: read syncState() again.
   onSyncChanged(cb: () => void): Promise<() => void>;
 }

@@ -2,7 +2,7 @@ import { ANSWERS_NAME } from '../lib/answersFile';
 import { invoke } from '@tauri-apps/api/core';
 import { readSiteExpression, READ_SITE_SCRIPT } from '../lib/readSite';
 import { androidBridge } from '../lib/platform';
-import type { Backend, DropEvent, SiteWindow } from './backend';
+import type { Backend, DropEvent, HomeWifi, HomeWifiPick, SiteWindow } from './backend';
 import type { SiteRead } from './types';
 import { createBackend } from './tauri';
 
@@ -96,6 +96,14 @@ export const androidSite: SiteWindow = {
     return () => window.removeEventListener('atlas-site-cancelled', onCancel);
   },
 };
+
+// Asks the shell something about the home Wi-Fi and waits for its answer. Android's own pages can come in between.
+function homeWifiAnswer(ask: () => void): Promise<string> {
+  return new Promise((resolve) => {
+    window.addEventListener('atlas-home-wifi', (e) => resolve(String((e as CustomEvent<unknown>).detail)), { once: true });
+    ask();
+  });
+}
 
 // The phone backend: the same commands as the desktop, with the picker, opening, sharing and saving handled by the
 // shell. Picked files come back through take_incoming once the shell has copied them and says so.
@@ -224,6 +232,15 @@ export function createAndroidBackend(): Backend {
     },
     async homeSyncSet(on) {
       androidBridge().homeSync?.(on);
+    },
+    async homeWifi() {
+      const json = androidBridge().homeWifi?.();
+      return json ? (JSON.parse(json) as HomeWifi) : null;
+    },
+    homeWifiPick: () => homeWifiAnswer(() => androidBridge().homeWifiPick?.()) as Promise<HomeWifiPick>,
+    homeWifiAllow: async () => void (await homeWifiAnswer(() => androidBridge().homeWifiAllow?.())),
+    async homeWifiClear() {
+      androidBridge().homeWifiClear?.();
     },
     // The job stops itself while no PC is paired, so a new pairing starts it again.
     async syncPair(address, code) {

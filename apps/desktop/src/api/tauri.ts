@@ -169,6 +169,10 @@ export function createBackend(): Backend {
     syncPair: (address, code) => invoke<SyncPeer>('sync_pair', { address, code }),
     homeSyncOn: async () => null,
     homeSyncSet: async () => {},
+    homeWifi: async () => null,
+    homeWifiPick: async () => 'no_wifi',
+    homeWifiAllow: async () => {},
+    homeWifiClear: async () => {},
     onSyncChanged: async (cb) => listen('sync-changed', () => cb()),
   };
 }

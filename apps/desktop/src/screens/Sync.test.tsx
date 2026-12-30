@@ -341,3 +341,33 @@ it('a long sync shows its progress in the phone\'s notification, and a short one
     delete window.AtlasAndroid;
   }
 });
+
+it('the sync at home can keep to one Wi-Fi, and says what Android still needs', async () => {
+  stubBackend(phonePaired());
+  const wifi = { name: null as string | null, allowed: false, location: true };
+  vi.spyOn(api, 'homeSyncOn').mockResolvedValue(true);
+  vi.spyOn(api, 'homeWifi').mockImplementation(async () => ({ ...wifi }));
+  const pick = vi.spyOn(api, 'homeWifiPick').mockResolvedValueOnce('location_off').mockImplementation(async () => {
+    wifi.name = 'Lamp Room';
+    return 'saved';
+  });
+  vi.spyOn(api, 'homeWifiAllow').mockImplementation(async () => {
+    wifi.allowed = true;
+  });
+  render(
+    <MemoryRouter>
+      <SyncProvider>
+        <Sync />
+      </SyncProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByText('On any Wi-Fi');
+  fireEvent.click(screen.getByRole('button', { name: 'Only on the Wi-Fi I am on now' }));
+  await screen.findByText(/^Turn on Location on the phone/);
+  fireEvent.click(screen.getByRole('button', { name: 'Only on the Wi-Fi I am on now' }));
+  await screen.findByText('Only on Lamp Room');
+  expect(pick).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Allow all the time' }));
+  await waitFor(() => expect(screen.queryByText(/^One more step/)).toBeNull());
+  expect(screen.getByText('Only on Lamp Room')).toBeTruthy();
+});

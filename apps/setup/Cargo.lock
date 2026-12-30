@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "fanfiction-archive-setup"
-version = "1.0.12"
+version = "1.0.13"
 dependencies = [
  "rfd",
  "serde",

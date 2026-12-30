@@ -1,7 +1,7 @@
 // The sync side of the in-memory mock (browser and tests). Invented device names, codes and addresses only.
 // The page's address picks the role and the state: ?role=phone, and ?sync= one of: unpaired (default), pairing,
 // paired, syncing, error, notfound, asks, nopc (phone only: no PC is found).
-import type { Backend } from './backend';
+import type { Backend, HomeWifi } from './backend';
 import type { FoundPc, RemovalAsk, SyncPeer, SyncRole, SyncState } from './types';
 import { PC_NOT_FOUND } from '../lib/sync';
 
@@ -43,7 +43,7 @@ export interface MockSyncHooks {
   removeHere(id: number): void;
 }
 
-export function createMockSync(hooks: MockSyncHooks): Pick<Backend, 'syncState' | 'syncNow' | 'syncForget' | 'syncAnswerRemoval' | 'syncSetDeviceName' | 'syncStartPairing' | 'syncStopPairing' | 'syncSetStartWithWindows' | 'syncFind' | 'syncPair' | 'homeSyncOn' | 'homeSyncSet' | 'onSyncChanged'> {
+export function createMockSync(hooks: MockSyncHooks): Pick<Backend, 'syncState' | 'syncNow' | 'syncForget' | 'syncAnswerRemoval' | 'syncSetDeviceName' | 'syncStartPairing' | 'syncStopPairing' | 'syncSetStartWithWindows' | 'syncFind' | 'syncPair' | 'homeSyncOn' | 'homeSyncSet' | 'homeWifi' | 'homeWifiPick' | 'homeWifiAllow' | 'homeWifiClear' | 'onSyncChanged'> {
   const { role, preset } = readRoute();
   const listeners = new Set<() => void>();
   const isPc = role === 'pc';
@@ -97,9 +97,23 @@ export function createMockSync(hooks: MockSyncHooks): Pick<Backend, 'syncState' 
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
   let homeOn = true;
+  const wifi: HomeWifi = { name: null, allowed: false, location: true };
   return {
     async homeSyncOn() {
       return isPc ? null : homeOn;
+    },
+    async homeWifi() {
+      return isPc ? null : { ...wifi };
+    },
+    async homeWifiPick() {
+      wifi.name = 'Lamp Room';
+      return 'saved';
+    },
+    async homeWifiAllow() {
+      wifi.allowed = true;
+    },
+    async homeWifiClear() {
+      wifi.name = null;
     },
     async homeSyncSet(on) {
       homeOn = on;
