@@ -714,6 +714,7 @@ pub fn run() {
             site::site_close,
             #[cfg(desktop)]
             browser::take_links,
+            syncing::app_ready,
             syncing::sync_state,
             syncing::sync_now,
             syncing::sync_forget,

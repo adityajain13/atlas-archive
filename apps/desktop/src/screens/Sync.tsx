@@ -26,7 +26,21 @@ export function Sync() {
   const { state, loadError, refresh } = useSync();
   const [error, setError] = useState<string | null>(null);
 
-  if (!state) return loadError ? <Notice>{loadError}</Notice> : <Loading label="Loading sync" />;
+  if (!state) {
+    if (!loadError) return <Loading label="Loading sync" />;
+    return (
+      <div className="flex flex-col items-start gap-6">
+        <header>
+          <SettingsBack />
+          <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Sync</h1>
+        </header>
+        <Notice className="self-stretch">{loadError}</Notice>
+        <button type="button" onClick={() => void refresh()} className={btnSecondary}>
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">

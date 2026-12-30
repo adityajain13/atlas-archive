@@ -371,3 +371,19 @@ it('the sync at home can keep to one Wi-Fi, and says what Android still needs', 
   await waitFor(() => expect(screen.queryByText(/^One more step/)).toBeNull());
   expect(screen.getByText('Only on Lamp Room')).toBeTruthy();
 });
+
+it('a sync that could not be read at first can be asked for again', async () => {
+  stubBackend(phonePaired());
+  vi.spyOn(api, 'syncState').mockRejectedValueOnce('Sync is not ready yet.');
+  render(
+    <MemoryRouter>
+      <SyncProvider>
+        <Sync />
+      </SyncProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByText('Sync is not ready yet.');
+  expect(screen.getByRole('link', { name: '‹ Settings' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByText('Sync is not ready yet.')).toBeNull());
+});

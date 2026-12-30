@@ -54,6 +54,7 @@
     "allow-site-read",
     "allow-site-show",
     "allow-site-close",
+    "allow-app-ready",
     "allow-sync-state",
     "allow-sync-now",
     "allow-sync-forget",

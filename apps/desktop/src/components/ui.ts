@@ -11,7 +11,7 @@ export const selectCls =
   'h-11 max-w-full rounded-full border border-fieldEdge bg-field px-4 text-base text-text focus:border-moss focus:outline-none';
 
 // A warning or error line on a screen (the role="alert" box). A caller adds its own margin.
-export const noticeCls = 'rounded-lg border border-warn px-3 py-2 text-sm lg:text-base text-warnLight';
+export const noticeCls = 'on-ground rounded-lg border border-warn px-3 py-2 text-sm lg:text-base text-warnLight';
 
 // The three button looks used app-wide. Each carries its own size: 44px tall (the tap minimum), padding, radius and
 // type. A caller adds only layout (width, flex, margin).

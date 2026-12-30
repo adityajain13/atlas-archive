@@ -354,6 +354,24 @@ fn sync_app(app: &AppHandle) -> Result<State<'_, SyncApp>, String> {
         .ok_or_else(|| "Sync is not ready yet.".to_string())
 }
 
+/// Answers once the library is open and every other command can work. The page can start before that, on a phone most
+/// of all, and a command that comes too early fails. It asks this one first.
+#[tauri::command]
+pub async fn app_ready(app: AppHandle) -> Result<bool, String> {
+    blocking(move || {
+        let start = std::time::Instant::now();
+        // The sync is the last thing that the start puts in place.
+        while app.try_state::<SyncApp>().is_none() {
+            if start.elapsed() > Duration::from_secs(120) {
+                return Ok(false);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(true)
+    })
+    .await
+}
+
 async fn blocking<T, F>(f: F) -> Result<T, String>
 where
     F: FnOnce() -> Result<T, String> + Send + 'static,

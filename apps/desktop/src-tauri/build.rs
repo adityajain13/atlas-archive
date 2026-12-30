@@ -57,6 +57,7 @@ fn main() {
             "site_read",
             "site_show",
             "site_close",
+            "app_ready",
             "sync_state",
             "sync_now",
             "sync_forget",

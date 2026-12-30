@@ -14,13 +14,20 @@ let backend: Promise<Backend> | null = null;
 // Set once loaded. Covers are drawn only after a list has arrived, so it is there by then.
 let ready: Backend | null = null;
 
+// The page can start before the app has opened the library, and a command sent then fails. So the first one waits.
+async function whenOpen(b: Backend): Promise<Backend> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('app_ready').catch(() => {});
+  return b;
+}
+
 function load(): Promise<Backend> {
   if (!backend) {
     backend =
       isAndroid() && tauri
-        ? import('./android').then((m) => m.createAndroidBackend())
+        ? import('./android').then(async (m) => whenOpen(m.createAndroidBackend()))
         : tauri
-          ? import('./tauri').then((m) => m.createBackend())
+          ? import('./tauri').then(async (m) => whenOpen(m.createBackend()))
           : import('./mock').then((m) => m.createMockBackend());
     void backend.then((b) => {
       ready = b;

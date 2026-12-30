@@ -69,10 +69,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   // Automatic runs: only for a paired phone, one at a time, and their errors stay quiet.
   const autoSync = useCallback(() => {
     const s = stateRef.current;
+    // It could not be read before. Once it can, the first sync follows.
+    if (!s) void refresh();
     if (!s || s.role !== 'phone' || s.peers.length === 0 || busy.current) return;
     lastAuto.current = Date.now();
     syncNow().catch(() => {});
-  }, [syncNow]);
+  }, [syncNow, refresh]);
 
   const scheduleSoon = useCallback(() => {
     if (changeTimer.current) clearTimeout(changeTimer.current);
