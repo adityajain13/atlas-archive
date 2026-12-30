@@ -124,3 +124,9 @@ export function applyFilters(list: FicSummary[], f: Filters): FicSummary[] {
   });
   return sortFics(kept, f.sort, f.dir);
 }
+
+// The pairings to choose from: those of the chosen fandom, or all of them.
+export function pairingsIn(list: FicSummary[], fandom: string): string[] {
+  const inFandom = fandom ? list.filter((f) => f.fandoms.some((x) => String(x.id) === fandom)) : list;
+  return [...new Set(inFandom.flatMap((f) => splitPairings(f.pairing)))].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilters, lengthBucket, parseFilters, serializeFilters, hasActiveFilter } from './filters';
+import { applyFilters, lengthBucket, pairingsIn, parseFilters, serializeFilters, hasActiveFilter } from './filters';
 import { FIXTURE_FICS } from './fixtures';
 import type { FicSummary } from '../api/types';
 
@@ -109,4 +109,13 @@ describe('performance with a large library', () => {
     // A keystroke re-filters the list; 2,000 fics should take a few milliseconds, far under one 60fps frame.
     expect(perRun).toBeLessThan(50);
   });
+});
+
+it('the pairings to choose from are those of the chosen fandom', () => {
+  const [some] = FIXTURE_FICS.filter((f) => f.pairing && f.fandoms.length > 0);
+  const id = String(some.fandoms[0].id);
+  const inIt = pairingsIn(FIXTURE_FICS, id);
+  expect(inIt).toContain(some.pairing);
+  expect(inIt.length).toBeLessThan(pairingsIn(FIXTURE_FICS, '').length);
+  for (const p of inIt) expect(applyFilters(FIXTURE_FICS, parseFilters(params(`fandom=${id}&pairing=${encodeURIComponent(p)}`))).length).toBeGreaterThan(0);
 });

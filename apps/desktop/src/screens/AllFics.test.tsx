@@ -46,6 +46,20 @@ describe('All fics: filters in the URL, sorting, search, selection', () => {
     expect(screen.getByTestId('address').textContent).toBe('?fandom=3');
   });
 
+  it('a new fandom shortens the pairings and lets go of a pairing it does not have', async () => {
+    const user = userEvent.setup();
+    const fics = (await api.listFics()).filter((f) => !f.removed);
+    const from = fics.find((f) => f.pairing && !f.pairing.includes(',') && f.fandoms.length > 0)!;
+    const other = fics.flatMap((f) => f.fandoms).find((x) => !fics.some((f) => f.pairing === from.pairing && f.fandoms.some((y) => y.id === x.id)))!;
+    renderAt(`/all?pairing=${encodeURIComponent(from.pairing!)}`);
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0));
+    await user.click(screen.getByRole('combobox', { name: 'Fandom' }));
+    await user.click(screen.getByRole('option', { name: other.name }));
+    expect(screen.getByTestId('address').textContent).toBe(`?fandom=${other.id}`);
+    await user.click(screen.getByRole('combobox', { name: 'Pairing' }));
+    expect(screen.queryByRole('option', { name: from.pairing! })).toBeNull();
+  });
+
   it('writes a filter change to the address, and Clear filters empties it', async () => {
     const user = userEvent.setup();
     renderAt('/all');

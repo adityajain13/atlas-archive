@@ -5,7 +5,6 @@ import type { FicSummary, ReadingStatus } from '../api/types';
 import { Check } from '../components/Check';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
-import { splitPairings } from '../lib/pairings';
 import { Picker } from '../components/Picker';
 import { SelectedFics } from '../components/SelectedFics';
 import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
@@ -14,7 +13,7 @@ import { registerBack } from '../lib/backStack';
 import { FIC_STATUS_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { formatNumber, plural } from '../lib/format';
 import { firstDirection, type SortDir, type SortKey } from '../lib/sortFics';
-import { applyFilters, hasActiveFilter, LENGTHS, parseFilters, READING, serializeFilters, SITES, STORY, type Filters } from '../lib/filters';
+import { applyFilters, hasActiveFilter, LENGTHS, pairingsIn, parseFilters, READING, serializeFilters, SITES, STORY, type Filters } from '../lib/filters';
 import { useRestoreScroll } from '../lib/useRestoreScroll';
 import { useIsDesktop } from '../lib/useIsDesktop';
 import { useWindowRange } from '../lib/useWindowRange';
@@ -86,16 +85,18 @@ export function AllFics() {
   const options = useMemo(() => {
     const list = fics ?? [];
     const fandomMap = new Map<number, string>();
-    const pairings = new Set<string>();
-    for (const f of list) {
-      for (const x of f.fandoms) fandomMap.set(x.id, x.name);
-      for (const p of splitPairings(f.pairing)) pairings.add(p);
-    }
+    for (const f of list) for (const x of f.fandoms) fandomMap.set(x.id, x.name);
     return {
       fandoms: [...fandomMap.entries()].sort((a, b) => a[1].localeCompare(b[1], 'en', { sensitivity: 'base' })),
-      pairings: [...pairings].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })),
+      pairings: pairingsIn(list, filters.fandom),
     };
-  }, [fics]);
+  }, [fics, filters.fandom]);
+
+  // A pairing that the new fandom does not have would leave an empty list, so it is let go.
+  const pickFandom = (fandom: string) => {
+    const kept = !filters.pairing || filters.pairing === 'none' || pairingsIn(fics ?? [], fandom).includes(filters.pairing);
+    update(kept ? { fandom } : { fandom, pairing: '' });
+  };
 
   const rows = useMemo(() => {
     if (!fics) return [];
@@ -204,7 +205,7 @@ export function AllFics() {
         <Picker
           label="Fandom"
           value={filters.fandom}
-          onChange={(fandom) => update({ fandom })}
+          onChange={pickFandom}
           choices={[{ value: '', label: 'All fandoms' }, ...options.fandoms.map(([id, name]) => ({ value: String(id), label: name }))]}
           className="!max-w-[11rem]"
         />
