@@ -262,8 +262,8 @@ export function AllFics() {
                 </button>
               ))}
             </FadeRow>
-            <button type="button" onClick={clear} className="inline-flex min-h-9 shrink-0 items-center rounded-lg px-2 text-sm text-mossLight hover:underline">
-              Clear filters
+            <button type="button" aria-label="Clear filters" onClick={clear} className="inline-flex min-h-9 shrink-0 items-center rounded-lg px-2 text-sm text-mossLight hover:underline">
+              Clear
             </button>
           </div>
         )}
