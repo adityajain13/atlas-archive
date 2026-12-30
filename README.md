@@ -71,3 +71,5 @@ cargo test --workspace
 ```
 
 The tests build their EPUBs in code from invented text.
+
+Made by [Aditya Jain](https://github.com/adityajain13).
