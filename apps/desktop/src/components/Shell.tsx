@@ -102,11 +102,11 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
       <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
         <div className="flex items-stretch" data-tauri-drag-region={desktop || undefined}>
-          <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 items-center gap-2 px-6 lg:gap-4 py-2 lg:px-10" data-tauri-drag-region={desktop || undefined}>
+          <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 flex-wrap items-center gap-x-2 px-6 py-2 lg:flex-nowrap lg:gap-4 lg:px-10" data-tauri-drag-region={desktop || undefined}>
             <span className="inline-flex min-h-11 shrink-0 cursor-default select-none items-center text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
               Fanfiction Archive
             </span>
-            <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
+            <nav aria-label="Main" className="mr-auto hidden items-center gap-1 lg:flex">
               {NAV.map((item) => (
                 <NavLink
                   key={item.to}
@@ -126,9 +126,12 @@ export function Shell({ children }: { children: ReactNode }) {
                 Settings
               </Link>
             </nav>
-            <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap" data-tauri-drag-region={desktop || undefined}>
+            {/* What the app is busy with. A phone's top line is full, so there it has a line of its own. */}
+            <div className="order-last -mx-3 flex w-[calc(100%+1.5rem)] flex-wrap items-center empty:hidden lg:order-none lg:mx-0 lg:w-auto lg:shrink-0 lg:flex-nowrap lg:gap-2">
               <FetchStatus />
               <ImportStatus />
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap lg:ml-0" data-tauri-drag-region={desktop || undefined}>
               <button type="button" onClick={openSheet} className={btnSecondary}>
                 Add fics
               </button>
