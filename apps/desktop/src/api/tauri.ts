@@ -167,6 +167,8 @@ export function createBackend(): Backend {
     syncSetStartWithWindows: (on) => invoke('sync_set_start_with_windows', { on }),
     syncFind: () => invoke<FoundPc[]>('sync_find'),
     syncPair: (address, code) => invoke<SyncPeer>('sync_pair', { address, code }),
+    homeSyncOn: async () => null,
+    homeSyncSet: async () => {},
     onSyncChanged: async (cb) => listen('sync-changed', () => cb()),
   };
 }

@@ -170,6 +170,9 @@ export interface Backend {
   // Phone.
   syncFind(): Promise<FoundPc[]>;
   syncPair(address: string, code: string): Promise<SyncPeer>;
+  // Phone: whether it syncs by itself when it joins the home Wi-Fi, with the app closed. Null where that is not possible.
+  homeSyncOn(): Promise<boolean | null>;
+  homeSyncSet(on: boolean): Promise<void>;
   // Fires whenever the sync state changes. It carries no payload: read syncState() again.
   onSyncChanged(cb: () => void): Promise<() => void>;
 }

@@ -33,6 +33,9 @@ declare global {
     pickFonts?(): void;
     // Opens an http or https page in the phone's browser. Returns false when no app takes it. Optional.
     openUrl?(url: string): boolean;
+    // Sync at home without the app: a job that runs when the phone is on a Wi-Fi. Setting it starts or stops the job. Optional.
+    homeSyncOn?(): boolean;
+    homeSync?(on: boolean): void;
   }
 
   interface Window {

@@ -93,7 +93,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
         <div className="flex items-stretch" data-tauri-drag-region={desktop || undefined}>
           <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 items-center gap-4 px-6 py-2 lg:px-10" data-tauri-drag-region={desktop || undefined}>
-            <span className="inline-flex min-h-11 shrink-0 items-center text-base font-semibold tracking-tight text-text" data-tauri-drag-region={desktop || undefined}>
+            <span className="inline-flex min-h-11 shrink-0 items-center text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-[2rem]" data-tauri-drag-region={desktop || undefined}>
               Fanfiction Archive
             </span>
             <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">

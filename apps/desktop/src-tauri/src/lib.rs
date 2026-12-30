@@ -576,8 +576,8 @@ pub fn run() {
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let incoming_root = app.path().app_cache_dir()?.join("incoming");
-            let lib = match Library::open(data.join("library")) {
-                Ok(lib) => Arc::new(lib),
+            let lib = match syncing::open_library(&data.join("library")) {
+                Ok(lib) => lib,
                 Err(e) => {
                     #[cfg(desktop)]
                     {

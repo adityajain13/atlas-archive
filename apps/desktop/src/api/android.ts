@@ -219,6 +219,20 @@ export function createAndroidBackend(): Backend {
       };
     },
 
+    async homeSyncOn() {
+      return androidBridge().homeSyncOn?.() ?? null;
+    },
+    async homeSyncSet(on) {
+      androidBridge().homeSync?.(on);
+    },
+    // The job stops itself while no PC is paired, so a new pairing starts it again.
+    async syncPair(address, code) {
+      const peer = await base.syncPair(address, code);
+      const bridge = androidBridge();
+      if (bridge.homeSyncOn?.()) bridge.homeSync?.(true);
+      return peer;
+    },
+
     site: androidSite,
   };
 }

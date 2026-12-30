@@ -366,12 +366,13 @@ dependencies = [
 
 [[package]]
 name = "atlas-archive"
-version = "1.0.11"
+version = "1.0.12"
 dependencies = [
  "archive-fetch",
  "archive-kobo",
  "archive-library",
  "archive-sync",
+ "jni",
  "serde",
  "serde_json",
  "tauri",

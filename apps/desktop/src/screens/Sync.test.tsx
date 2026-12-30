@@ -276,3 +276,32 @@ describe('the Sync screen on a phone that is unpaired', () => {
     expect(screen.getByRole('button', { name: 'Find my PC' })).toBeTruthy();
   });
 });
+
+it('a paired phone can turn the sync at home off, and a PC has no such switch', async () => {
+  stubBackend(phonePaired());
+  const on = vi.spyOn(api, 'homeSyncOn').mockResolvedValue(true);
+  const set = vi.spyOn(api, 'homeSyncSet').mockResolvedValue();
+  const { unmount } = render(
+    <MemoryRouter>
+      <SyncProvider>
+        <Sync />
+      </SyncProvider>
+    </MemoryRouter>,
+  );
+  const sw = await screen.findByRole('switch', { name: 'Sync by itself when you get home' });
+  expect(sw.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(sw);
+  await waitFor(() => expect(set).toHaveBeenCalledWith(false));
+  unmount();
+  on.mockClear();
+  stubBackend(base());
+  render(
+    <MemoryRouter>
+      <SyncProvider>
+        <Sync />
+      </SyncProvider>
+    </MemoryRouter>,
+  );
+  await screen.findByText('Start with Windows and wait in the tray');
+  expect(screen.queryByRole('switch', { name: 'Sync by itself when you get home' })).toBeNull();
+});

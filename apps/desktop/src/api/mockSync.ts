@@ -43,7 +43,7 @@ export interface MockSyncHooks {
   removeHere(id: number): void;
 }
 
-export function createMockSync(hooks: MockSyncHooks): Pick<Backend, 'syncState' | 'syncNow' | 'syncForget' | 'syncAnswerRemoval' | 'syncSetDeviceName' | 'syncStartPairing' | 'syncStopPairing' | 'syncSetStartWithWindows' | 'syncFind' | 'syncPair' | 'onSyncChanged'> {
+export function createMockSync(hooks: MockSyncHooks): Pick<Backend, 'syncState' | 'syncNow' | 'syncForget' | 'syncAnswerRemoval' | 'syncSetDeviceName' | 'syncStartPairing' | 'syncStopPairing' | 'syncSetStartWithWindows' | 'syncFind' | 'syncPair' | 'homeSyncOn' | 'homeSyncSet' | 'onSyncChanged'> {
   const { role, preset } = readRoute();
   const listeners = new Set<() => void>();
   const isPc = role === 'pc';
@@ -96,7 +96,14 @@ export function createMockSync(hooks: MockSyncHooks): Pick<Backend, 'syncState' 
 
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+  let homeOn = true;
   return {
+    async homeSyncOn() {
+      return isPc ? null : homeOn;
+    },
+    async homeSyncSet(on) {
+      homeOn = on;
+    },
     async syncState() {
       return snapshot();
     },

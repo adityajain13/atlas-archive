@@ -49,6 +49,24 @@ pub struct SyncStateView {
     start_with_windows: bool,
 }
 
+/// The library, open once for the whole process. On the phone a sync can start without the app
+/// (see `home_sync`), and the app can be opened while it runs: both must use the same one.
+static OPEN: Mutex<Option<std::sync::Weak<Library>>> = Mutex::new(None);
+/// One sync at a time in the process, whoever started it.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+pub fn open_library(
+    folder: &std::path::Path,
+) -> Result<std::sync::Arc<Library>, archive_library::Error> {
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(lib) = open.as_ref().and_then(std::sync::Weak::upgrade) {
+        return Ok(lib);
+    }
+    let lib = std::sync::Arc::new(Library::open(folder)?);
+    *open = Some(std::sync::Arc::downgrade(&lib));
+    Ok(lib)
+}
+
 pub struct SyncApp {
     app: AppHandle,
     lib: std::sync::Arc<Library>,
@@ -58,7 +76,6 @@ pub struct SyncApp {
     last_line: Mutex<String>,
     pairing: Mutex<Option<(PairingInfo, Instant)>>,
     listening: AtomicBool,
-    running: AtomicBool,
     last_event: Mutex<Option<Instant>>,
     #[cfg(desktop)]
     server: Mutex<Option<archive_sync::Server>>,
@@ -80,7 +97,6 @@ impl SyncApp {
             last_line: Mutex::new("No sync yet".into()),
             pairing: Mutex::new(None),
             listening: AtomicBool::new(false),
-            running: AtomicBool::new(false),
             last_event: Mutex::new(None),
             #[cfg(desktop)]
             server: Mutex::new(None),
@@ -176,8 +192,24 @@ impl SyncApp {
 
     /// Phone: syncs with every paired PC, one after another. A call while one runs does nothing.
     pub fn sync_all(&self) {
-        if self.running.swap(true, Ordering::SeqCst) {
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            // The home sync runs without the page knowing. When it ends, the page looks again.
+            #[cfg(target_os = "android")]
+            if home::active() {
+                self.set_activity("connecting", 0, 0, None);
+                while home::active() {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                self.set_activity("idle", 0, 0, None);
+                self.library_changed();
+                self.notify(true);
+            }
             return;
+        }
+        // What a home sync brought in while the page was out of sight.
+        #[cfg(target_os = "android")]
+        if home::take_news() {
+            self.library_changed();
         }
         let peers = archive_sync::peers(&self.data_dir);
         let cfg = self.client_config();
@@ -211,7 +243,7 @@ impl SyncApp {
             Some(message) => self.set_activity("error", total, total, Some(message)),
             None => self.set_activity("idle", total, total, None),
         }
-        self.running.store(false, Ordering::SeqCst);
+        RUNNING.store(false, Ordering::SeqCst);
         self.notify(true);
     }
 
@@ -546,4 +578,87 @@ pub fn hide_on_close(app: &AppHandle) {
             }
         }
     });
+}
+
+/// The phone's sync without the app: Android starts a job when the phone joins a Wi-Fi, the job
+/// calls this, and it ends when the sync does. It needs no location. A PC that answers with
+/// the key from the pairing is the only sign of being home, and any other Wi-Fi has none.
+#[cfg(target_os = "android")]
+mod home {
+    use super::*;
+    use jni::objects::{JClass, JString};
+    use jni::sys::jint;
+    use jni::JNIEnv;
+
+    const SYNCED: jint = 0;
+    const NOT_HOME: jint = 1;
+    const STOPPED: jint = 2;
+    const NO_PC: jint = 3;
+
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    static NEWS: AtomicBool = AtomicBool::new(false);
+
+    /// Whether a home sync ran that the page does not know of yet.
+    pub fn take_news() -> bool {
+        NEWS.swap(false, Ordering::SeqCst)
+    }
+
+    pub fn active() -> bool {
+        ACTIVE.load(Ordering::SeqCst)
+    }
+
+    /// Clears the marks however the sync ends.
+    struct Marks;
+    impl Drop for Marks {
+        fn drop(&mut self) {
+            RUNNING.store(false, Ordering::SeqCst);
+            ACTIVE.store(false, Ordering::SeqCst);
+        }
+    }
+
+    fn run(data: &std::path::Path) -> jint {
+        let sync_dir = data.join("sync");
+        let peers = archive_sync::peers(&sync_dir);
+        if peers.is_empty() {
+            return NO_PC;
+        }
+        // The app is syncing by itself right now.
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            return SYNCED;
+        }
+        ACTIVE.store(true, Ordering::SeqCst);
+        let _marks = Marks;
+        let Ok(lib) = open_library(&data.join("library")) else {
+            return STOPPED;
+        };
+        // The device is named when the app first opens, and a phone is never paired before that.
+        let cfg = ClientConfig::new(sync_dir);
+        let mut result = NOT_HOME;
+        for peer in &peers {
+            match archive_sync::sync_peer(&cfg, &lib, &peer.id) {
+                Ok(_) => result = SYNCED,
+                Err(e) if e == archive_sync::NOT_FOUND => {}
+                Err(_) if result != SYNCED => result = STOPPED,
+                Err(_) => {}
+            }
+        }
+        // Books that came in before it stopped are there to stay.
+        if result != NOT_HOME {
+            NEWS.store(true, Ordering::SeqCst);
+        }
+        result
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ca_adityajain_atlasarchive_HomeSync_sync(
+        mut env: JNIEnv,
+        _class: JClass,
+        data: JString,
+    ) -> jint {
+        let Ok(data) = env.get_string(&data) else {
+            return STOPPED;
+        };
+        let data = PathBuf::from(String::from(data));
+        std::panic::catch_unwind(|| run(&data)).unwrap_or(STOPPED)
+    }
 }

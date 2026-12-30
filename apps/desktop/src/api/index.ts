@@ -102,6 +102,8 @@ export const api: Backend & {
   syncSetStartWithWindows: async (on) => (await load()).syncSetStartWithWindows(on),
   syncFind: async () => (await load()).syncFind(),
   syncPair: async (address, code) => (await load()).syncPair(address, code),
+  homeSyncOn: async () => (await load()).homeSyncOn(),
+  homeSyncSet: async (on) => (await load()).homeSyncSet(on),
   onSyncChanged: async (cb) => (await load()).onSyncChanged(cb),
   readerOpen: async (id) => (await load()).readerOpen(id),
   readerChapter: async (id, chapter) => (await load()).readerChapter(id, chapter),

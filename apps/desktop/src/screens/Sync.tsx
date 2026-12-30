@@ -383,6 +383,48 @@ type PhoneStep =
   | { kind: 'address' }
   | { kind: 'code'; address: string; name: string | null; typed: boolean };
 
+// Whether the phone syncs without the app. It is on from the start; the shell runs it.
+function HomeCard({ onError }: { onError: (m: string | null) => void }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .homeSyncOn()
+      .then((v) => live && setOn(v))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (on === null) return null;
+  const toggle = async () => {
+    setOn(!on);
+    onError(null);
+    try {
+      await api.homeSyncSet(!on);
+    } catch (e) {
+      setOn(on);
+      onError(errorText(e, 'That could not be saved. Try again.'));
+    }
+  };
+  return (
+    <section aria-labelledby="home-sync" className={CARD}>
+      <h2 id="home-sync" className={H2}>
+        At home
+      </h2>
+      <div className="mt-4 flex items-center justify-between gap-4">
+        <span id="home-sync-label" className="text-base text-text">
+          Sync by itself when you get home
+        </span>
+        <Switch on={on} labelledBy="home-sync-label" onChange={() => void toggle()} />
+      </div>
+      <p className="mt-3 text-sm text-muted lg:text-base">
+        When this phone joins your home Wi-Fi it syncs with your PC and stops, with the app closed. It does not use your location.
+      </p>
+    </section>
+  );
+}
+
 // The phone before it is paired: find a PC, or type its address, then the code from the PC.
 function PhoneSync({ state, onError }: { state: SyncState; onError: (m: string | null) => void }) {
   const { refresh } = useSync();
@@ -438,7 +480,8 @@ function PhoneSync({ state, onError }: { state: SyncState; onError: (m: string |
         {state.peers.map((peer) => (
           <PeerCard key={peer.id} peer={peer} state={state} onError={onError} canSyncNow />
         ))}
-        <NameCard name={state.device_name} onError={onError} />
+        {paired && <HomeCard onError={onError} />}
+      <NameCard name={state.device_name} onError={onError} />
       </>
     );
   }
