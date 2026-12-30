@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import { useImport } from '../state/ImportContext';
+import { Logo } from './Logo';
 import { FetchStatus } from './FetchStatus';
 import { RecheckStatus } from './RecheckStatus';
 import { useLibrary } from '../state/LibraryContext';
@@ -103,7 +104,9 @@ export function Shell({ children }: { children: ReactNode }) {
       <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
         <div className="flex items-stretch" data-tauri-drag-region={desktop || undefined}>
           <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 flex-wrap items-center gap-x-2 px-6 py-2 lg:flex-nowrap lg:gap-4 lg:px-10" data-tauri-drag-region={desktop || undefined}>
-            <span className="inline-flex min-h-11 shrink-0 cursor-default select-none items-center text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
+            <span className="inline-flex min-h-11 shrink-0 cursor-default select-none items-center gap-2 text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
+              {/* The narrowest phones have no room for it. */}
+              <Logo className="pointer-events-none hidden h-7 w-7 min-[376px]:block lg:h-9 lg:w-9 xl:h-10 xl:w-10" />
               Fanfiction Archive
             </span>
             <nav aria-label="Main" className="mr-auto hidden items-center gap-1 lg:flex">
