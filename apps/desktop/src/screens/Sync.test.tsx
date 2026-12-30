@@ -305,3 +305,39 @@ it('a paired phone can turn the sync at home off, and a PC has no such switch', 
   await screen.findByText('Start with Windows and wait in the tray');
   expect(screen.queryByRole('switch', { name: 'Sync by itself when you get home' })).toBeNull();
 });
+
+it('a long sync shows its progress in the phone\'s notification, and a short one does not', async () => {
+  const syncUpdate = vi.fn();
+  const syncEnd = vi.fn();
+  window.AtlasAndroid = { syncUpdate, syncEnd } as unknown as NonNullable<Window['AtlasAndroid']>;
+  try {
+    const backend = stubBackend(phonePaired());
+    vi.spyOn(api, 'syncNow').mockResolvedValue();
+    vi.spyOn(api, 'homeSyncOn').mockResolvedValue(null);
+    let changed = () => {};
+    vi.spyOn(api, 'onSyncChanged').mockImplementation(async (cb) => {
+      changed = cb;
+      return () => {};
+    });
+    render(
+      <MemoryRouter>
+        <SyncProvider>
+          <Sync />
+        </SyncProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Desk PC' });
+    const go = async (activity: SyncState['activity']) => {
+      backend.set(phonePaired({ activity }));
+      await act(async () => changed());
+    };
+    await go({ kind: 'syncing', done: 1, total: 2, message: null });
+    expect(syncUpdate).not.toHaveBeenCalled();
+    await go({ kind: 'syncing', done: 119, total: 1226, message: null });
+    expect(syncUpdate).toHaveBeenLastCalledWith('Syncing with Desk PC', '119 of 1,226');
+    await go({ kind: 'idle', done: 0, total: 0, message: null });
+    expect(syncEnd).toHaveBeenCalledTimes(1);
+  } finally {
+    delete window.AtlasAndroid;
+  }
+});

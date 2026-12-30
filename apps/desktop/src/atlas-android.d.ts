@@ -34,6 +34,9 @@ declare global {
     // Opens an http or https page in the phone's browser. Returns false when no app takes it. Optional.
     openUrl?(url: string): boolean;
     // Sync at home without the app: a job that runs when the phone is on a Wi-Fi. Setting it starts or stops the job. Optional.
+    // A longer sync, in the same notification: the app keeps going out of sight until syncEnd. Optional.
+    syncUpdate?(title: string, text: string): void;
+    syncEnd?(): void;
     homeSyncOn?(): boolean;
     homeSync?(on: boolean): void;
   }

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { SyncState } from '../api/types';
+import { formatNumber } from '../lib/format';
 import { errorText } from '../lib/errors';
 
 // Phone pacing (spec-sync.md): a sync at start, on coming back to view (30 s apart), 5 s after a library change made
@@ -11,6 +12,9 @@ export const AUTO_ON_RETURN_MS = 30_000;
 export const AUTO_AFTER_CHANGE_MS = 5_000;
 // A library change right after a sync is the sync's own, so it does not start another run.
 const QUIET_AFTER_SYNC_MS = 3_000;
+
+// A sync of fewer steps than this is over before a notification would be read.
+const NOTICE_FROM = 5;
 
 interface SyncCtx {
   state: SyncState | null;
@@ -124,6 +128,21 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [autoSync]);
+
+  // A sync with some work in it goes on when the app is left, with its progress in a notification.
+  const shown = useRef(false);
+  const activity = state?.role === 'phone' ? state.activity : null;
+  const long = activity?.kind === 'syncing' && activity.total >= NOTICE_FROM;
+  const pcName = state?.peers.length === 1 ? state.peers[0].name : 'your PC';
+  useEffect(() => {
+    if (long) {
+      shown.current = true;
+      window.AtlasAndroid?.syncUpdate?.(`Syncing with ${pcName}`, `${formatNumber(activity.done)} of ${formatNumber(activity.total)}`);
+    } else if (shown.current && activity?.kind !== 'connecting') {
+      shown.current = false;
+      window.AtlasAndroid?.syncEnd?.();
+    }
+  }, [long, activity?.kind, activity?.done, activity?.total, pcName]);
 
   const value = useMemo(() => ({ state, loadError, refresh, syncNow, syncSoon: scheduleSoon }), [state, loadError, refresh, syncNow, scheduleSoon]);
   return <SyncCtxValue.Provider value={value}>{children}</SyncCtxValue.Provider>;
