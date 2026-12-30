@@ -5,7 +5,7 @@ import type { FicSummary, ReadingStatus } from '../api/types';
 import { Check } from '../components/Check';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
-import { Picker } from '../components/Picker';
+import { ManyPicker, Picker } from '../components/Picker';
 import { SelectedFics } from '../components/SelectedFics';
 import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
 import { errorText } from '../lib/errors';
@@ -92,11 +92,25 @@ export function AllFics() {
     };
   }, [fics, filters.fandom]);
 
-  // A pairing that the new fandom does not have would leave an empty list, so it is let go.
-  const pickFandom = (fandom: string) => {
-    const kept = !filters.pairing || filters.pairing === 'none' || pairingsIn(fics ?? [], fandom).includes(filters.pairing);
-    update(kept ? { fandom } : { fandom, pairing: '' });
+  // A pairing that the chosen fandoms do not have would only empty the list, so it is let go.
+  const pickFandoms = (fandom: string[]) => {
+    const has = new Set(pairingsIn(fics ?? [], fandom));
+    update({ fandom, pairing: filters.pairing.filter((p) => p === 'none' || has.has(p)) });
   };
+  const fandomChoices = options.fandoms.map(([id, name]) => ({ value: String(id), label: name }));
+  const pairingChoices = [{ value: 'none', label: 'No pairing' }, ...options.pairings.map((p) => ({ value: p, label: p }))];
+
+  // Each filter that is on, by name, with what taking it off does.
+  const chips: { key: string; label: string; off: () => void }[] = [
+    ...filters.fandom.map((v) => ({ key: `f${v}`, label: fandomChoices.find((c) => c.value === v)?.label ?? 'Fandom', off: () => pickFandoms(filters.fandom.filter((x) => x !== v)) })),
+    ...filters.pairing.map((v) => ({ key: `p${v}`, label: v === 'none' ? 'No pairing' : v, off: () => update({ pairing: filters.pairing.filter((x) => x !== v) }) })),
+    ...READING.filter((c) => filters.reading.includes(c.value)).map((c) => ({ key: `r${c.value}`, label: c.label, off: () => update({ reading: filters.reading.filter((x) => x !== c.value) }) })),
+    ...LENGTHS.filter((c) => filters.length.includes(c.value)).map((c) => ({ key: `l${c.value}`, label: c.label, off: () => update({ length: filters.length.filter((x) => x !== c.value) }) })),
+    ...STORY.filter((c) => filters.story.includes(c.value)).map((c) => ({ key: `s${c.value}`, label: c.label, off: () => update({ story: filters.story.filter((x) => x !== c.value) }) })),
+    ...(filters.news ? [{ key: 'new', label: 'New chapters', off: () => update({ news: false }) }] : []),
+    ...SITES.filter((c) => filters.site.includes(c.value)).map((c) => ({ key: `w${c.value}`, label: c.label, off: () => update({ site: filters.site.filter((x) => x !== c.value) }) })),
+    ...(filters.removed ? [{ key: 'removed', label: 'Removed', off: () => update({ removed: false }) }] : []),
+  ];
 
   const rows = useMemo(() => {
     if (!fics) return [];
@@ -106,9 +120,6 @@ export function AllFics() {
   // Only the rows near the screen are drawn; the rest of the height is spacers.
   const [first, last] = useWindowRange(rows.length, desktop ? TABLE_ROW : LIST_ITEM, resultsRef);
   const shown = rows.slice(first, last);
-  const activeFilters =
-    [filters.fandom, filters.pairing, filters.reading, filters.length, filters.story, filters.site].filter(Boolean).length +
-    (filters.removed ? 1 : 0);
 
   const sortBy = (key: SortKey) => {
     if (filters.sort === key) update({ sort: key, dir: filters.dir === 'asc' ? 'desc' : 'asc' });
@@ -198,42 +209,15 @@ export function AllFics() {
           onClick={() => setFiltersOpen((v) => !v)}
           className={`${chipCls} lg:hidden`}
         >
-          Filters{activeFilters ? `, ${activeFilters} on` : ''}
+          Filters{chips.length > 0 ? `, ${chips.length} on` : ''}
         </button>
       </div>
       <div id="fic-filters" role="group" aria-label="Filters" className={`${filtersOpen ? 'flex' : 'hidden'} mt-3 flex-wrap items-center gap-2 lg:mt-6 lg:flex`}>
-        <Picker
-          label="Fandom"
-          value={filters.fandom}
-          onChange={pickFandom}
-          choices={[{ value: '', label: 'All fandoms' }, ...options.fandoms.map(([id, name]) => ({ value: String(id), label: name }))]}
-          className="!max-w-[11rem]"
-        />
-        <Picker
-          label="Pairing"
-          value={filters.pairing}
-          onChange={(pairing) => update({ pairing })}
-          choices={[{ value: '', label: 'All pairings' }, { value: 'none', label: 'No pairing' }, ...options.pairings.map((p) => ({ value: p, label: p }))]}
-          className="!max-w-[11rem]"
-        />
-        <Picker
-          label="Reading status"
-          value={filters.reading}
-          onChange={(reading) => update({ reading })}
-          choices={[{ value: '' as Filters['reading'], label: 'Any reading status' }, ...READING]}
-        />
-        <Picker
-          label="Length"
-          value={filters.length}
-          onChange={(length) => update({ length })}
-          choices={[{ value: '' as Filters['length'], label: 'Any length' }, ...LENGTHS]}
-        />
-        <Picker
-          label="Story"
-          value={filters.story}
-          onChange={(story) => update({ story })}
-          choices={[{ value: '' as Filters['story'], label: 'Any story' }, ...STORY]}
-        />
+        <ManyPicker label="Fandom" any="All fandoms" many="fandoms" values={filters.fandom} onChange={pickFandoms} choices={fandomChoices} className="!max-w-[11rem]" />
+        <ManyPicker label="Pairing" any="All pairings" many="pairings" values={filters.pairing} onChange={(pairing) => update({ pairing })} choices={pairingChoices} className="!max-w-[11rem]" />
+        <ManyPicker label="Reading status" any="Any reading status" many="statuses" values={filters.reading} onChange={(reading) => update({ reading })} choices={READING} />
+        <ManyPicker label="Length" any="Any length" many="lengths" values={filters.length} onChange={(length) => update({ length })} choices={LENGTHS} />
+        <ManyPicker label="Story" any="Any story" many="story states" values={filters.story} onChange={(story) => update({ story })} choices={STORY} />
         <button
           type="button"
           aria-pressed={filters.news}
@@ -242,20 +226,10 @@ export function AllFics() {
         >
           New chapters
         </button>
-        <Picker
-          label="Site"
-          value={filters.site}
-          onChange={(site) => update({ site })}
-          choices={[{ value: '' as Filters['site'], label: 'Any site' }, ...SITES]}
-        />
+        <ManyPicker label="Site" any="Any site" many="sites" values={filters.site} onChange={(site) => update({ site })} choices={SITES} />
         <button type="button" aria-pressed={filters.removed} onClick={() => update({ removed: !filters.removed })} className={chipCls}>
           Removed
         </button>
-        {active && (
-          <button type="button" onClick={clear} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
-            Clear filters
-          </button>
-        )}
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted lg:text-base">
@@ -268,6 +242,27 @@ export function AllFics() {
         >
           {filters.dir === 'asc' ? 'Ascending' : 'Descending'}
         </button>
+        {active && (
+          <div role="group" aria-label="Filters that are on" className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:w-auto lg:flex-1">
+            {chips.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                aria-label={`Take off the filter ${c.label}`}
+                onClick={c.off}
+                className="relative inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border border-mossEdge bg-mossDeep px-3 text-sm text-mossLight after:absolute after:-inset-1 hover:border-moss"
+              >
+                <span className="min-w-0 truncate">{c.label}</span>
+                <svg viewBox="0 0 14 14" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="shrink-0">
+                  <path d="m2 2 10 10M12 2 2 12" />
+                </svg>
+              </button>
+            ))}
+            <button type="button" onClick={clear} className="inline-flex min-h-9 items-center rounded-lg px-2 text-sm text-mossLight hover:underline">
+              Clear filters
+            </button>
+          </div>
+        )}
       </div>
 
       <div ref={resultsRef}>

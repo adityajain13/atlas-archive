@@ -29,18 +29,18 @@ export const STORY: { value: StoryFilter; label: string }[] = [
 ];
 export const SORT_KEYS: SortKey[] = ['title', 'author', 'fandom', 'pairing', 'words', 'reading'];
 
-// Every filter lives in the URL. An empty value means "any".
+// Every filter lives in the URL. A list with nothing in it means "any"; with several, a fic needs only one of them.
 export type StoryFilter = 'ongoing' | 'finished' | 'abandoned';
 
 export interface Filters {
   q: string;
-  fandom: string; // a fandom id, as text
-  pairing: string; // a pairing as written, or "none" for fics with no pairing
-  reading: '' | ReadingStatus;
-  length: '' | LengthBucket;
-  story: '' | StoryFilter;
+  fandom: string[]; // fandom ids, as text
+  pairing: string[]; // pairings as written, or "none" for fics with no pairing
+  reading: ReadingStatus[];
+  length: LengthBucket[];
+  story: StoryFilter[];
   news: boolean; // only fics with chapters that arrived by themselves and are not opened yet
-  site: '' | Site;
+  site: Site[];
   removed: boolean;
   sort: SortKey;
   dir: SortDir;
@@ -48,22 +48,25 @@ export interface Filters {
 
 export const DEFAULT_SORT: SortKey = 'title';
 
+// The values of one filter that the app knows, each once and in the app's own order.
+function known<T extends string>(params: URLSearchParams, name: string, choices: { value: T }[]): T[] {
+  const all = params.getAll(name);
+  return choices.map((c) => c.value).filter((v) => all.includes(v));
+}
+const some = (params: URLSearchParams, name: string) => [...new Set(params.getAll(name).filter(Boolean))];
+
 export function parseFilters(params: URLSearchParams): Filters {
   const sort = params.get('sort');
   const dir = params.get('dir');
-  const reading = params.get('reading');
-  const length = params.get('length');
-  const story = params.get('story');
-  const site = params.get('site');
   return {
     q: params.get('q') ?? '',
-    fandom: params.get('fandom') ?? '',
-    pairing: params.get('pairing') ?? '',
-    reading: READING.some((r) => r.value === reading) ? (reading as ReadingStatus) : '',
-    length: LENGTHS.some((l) => l.value === length) ? (length as LengthBucket) : '',
-    story: STORY.some((s) => s.value === story) ? (story as StoryFilter) : '',
+    fandom: some(params, 'fandom'),
+    pairing: some(params, 'pairing'),
+    reading: known(params, 'reading', READING),
+    length: known(params, 'length', LENGTHS),
+    story: known(params, 'story', STORY),
     news: params.get('new') === '1',
-    site: SITES.some((s) => s.value === site) ? (site as Site) : '',
+    site: known(params, 'site', SITES),
     removed: params.get('removed') === '1',
     sort: SORT_KEYS.includes(sort as SortKey) ? (sort as SortKey) : DEFAULT_SORT,
     dir: dir === 'asc' || dir === 'desc' ? dir : 'asc',
@@ -74,13 +77,9 @@ export function parseFilters(params: URLSearchParams): Filters {
 export function serializeFilters(f: Filters): URLSearchParams {
   const p = new URLSearchParams();
   if (f.q) p.set('q', f.q);
-  if (f.fandom) p.set('fandom', f.fandom);
-  if (f.pairing) p.set('pairing', f.pairing);
-  if (f.reading) p.set('reading', f.reading);
-  if (f.length) p.set('length', f.length);
-  if (f.story) p.set('story', f.story);
+  for (const name of ['fandom', 'pairing', 'reading', 'length', 'story'] as const) for (const v of f[name]) p.append(name, v);
   if (f.news) p.set('new', '1');
-  if (f.site) p.set('site', f.site);
+  for (const v of f.site) p.append('site', v);
   if (f.removed) p.set('removed', '1');
   if (f.sort !== DEFAULT_SORT) p.set('sort', f.sort);
   if (f.sort !== DEFAULT_SORT || f.dir !== 'asc') p.set('dir', f.dir);
@@ -96,7 +95,7 @@ export function lengthBucket(words: number): LengthBucket {
 }
 
 export function hasActiveFilter(f: Filters): boolean {
-  return Boolean(f.q || f.fandom || f.pairing || f.reading || f.length || f.story || f.news || f.site || f.removed);
+  return Boolean(f.q || f.news || f.removed || [f.fandom, f.pairing, f.reading, f.length, f.story, f.site].some((x) => x.length > 0));
 }
 
 // Every word typed must be found in one of the searched fields, in any order.
@@ -107,26 +106,27 @@ export function matchesSearch(fic: FicSummary, q: string): boolean {
   return words.every((word) => fields.some((field) => field.includes(word)));
 }
 
+const fits = <T>(chosen: T[], value: T) => chosen.length === 0 || chosen.includes(value);
+
 export function applyFilters(list: FicSummary[], f: Filters): FicSummary[] {
   const kept = list.filter((fic) => {
     if (fic.removed !== f.removed) return false;
     if (!matchesSearch(fic, f.q)) return false;
-    if (f.fandom && !fic.fandoms.some((x) => String(x.id) === f.fandom)) return false;
-    if (f.pairing) {
-      if (f.pairing === 'none' ? fic.pairing !== null : !splitPairings(fic.pairing).includes(f.pairing)) return false;
+    if (f.fandom.length > 0 && !fic.fandoms.some((x) => f.fandom.includes(String(x.id)))) return false;
+    if (f.pairing.length > 0) {
+      const has = fic.pairing === null ? ['none'] : splitPairings(fic.pairing);
+      if (!has.some((x) => f.pairing.includes(x))) return false;
     }
-    if (f.reading && fic.reading_status !== f.reading) return false;
-    if (f.length && lengthBucket(fic.words) !== f.length) return false;
-    if (f.story && fic.fic_status !== f.story) return false;
+    if (!fits(f.reading, fic.reading_status) || !fits(f.length, lengthBucket(fic.words)) || !fits(f.site, fic.site)) return false;
+    if (!fits(f.story as string[], fic.fic_status)) return false;
     if (f.news && fic.new_chapters <= 0) return false;
-    if (f.site && fic.site !== f.site) return false;
     return true;
   });
   return sortFics(kept, f.sort, f.dir);
 }
 
-// The pairings to choose from: those of the chosen fandom, or all of them.
-export function pairingsIn(list: FicSummary[], fandom: string): string[] {
-  const inFandom = fandom ? list.filter((f) => f.fandoms.some((x) => String(x.id) === fandom)) : list;
-  return [...new Set(inFandom.flatMap((f) => splitPairings(f.pairing)))].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+// The pairings to choose from: those of the chosen fandoms, or all of them.
+export function pairingsIn(list: FicSummary[], fandoms: string[]): string[] {
+  const inFandoms = fandoms.length > 0 ? list.filter((f) => f.fandoms.some((x) => fandoms.includes(String(x.id)))) : list;
+  return [...new Set(inFandoms.flatMap((f) => splitPairings(f.pairing)))].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
 }

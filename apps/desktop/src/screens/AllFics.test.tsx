@@ -67,6 +67,12 @@ describe('All fics: filters in the URL, sorting, search, selection', () => {
     await user.click(screen.getByRole('combobox', { name: 'Site' }));
     await user.click(screen.getByRole('option', { name: 'FF.net' }));
     expect(screen.getByTestId('address').textContent).toBe('?site=ffnet');
+    // The list stays open for a second choice, and each choice can be taken off by itself.
+    await user.click(screen.getByRole('option', { name: 'AO3' }));
+    expect(screen.getByTestId('address').textContent).toBe('?site=ffnet&site=ao3');
+    expect(screen.getByRole('combobox', { name: 'Site' }).textContent).toBe('2 sites');
+    await user.click(screen.getByRole('button', { name: 'Take off the filter FF.net' }));
+    expect(screen.getByTestId('address').textContent).toBe('?site=ao3');
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByTestId('address').textContent).toBe('');
   });
@@ -165,6 +171,9 @@ describe('All fics: one reading column, the story filter, the new-chapter filter
     await user.click(story);
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Any story', 'Ongoing', 'Finished', 'Abandoned']);
     await user.keyboard('{ArrowDown}{Enter}');
+    // It waits for another choice until it is closed.
+    expect(screen.queryByRole('listbox')).toBeTruthy();
+    await user.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByTestId('address').textContent).toBe('?story=ongoing');
   });

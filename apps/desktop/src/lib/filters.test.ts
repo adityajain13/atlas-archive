@@ -8,15 +8,15 @@ const params = (q: string) => new URLSearchParams(q);
 describe('URL filters', () => {
   it('reads every filter from the address', () => {
     const f = parseFilters(params('q=tide&fandom=1&pairing=none&reading=read&length=over200&story=finished&site=ao3&removed=1&sort=words&dir=desc'));
-    expect(f).toMatchObject({ q: 'tide', fandom: '1', pairing: 'none', reading: 'read', length: 'over200', story: 'finished', site: 'ao3', removed: true, sort: 'words', dir: 'desc' });
+    expect(f).toMatchObject({ q: 'tide', fandom: ['1'], pairing: ['none'], reading: ['read'], length: ['over200'], story: ['finished'], site: ['ao3'], removed: true, sort: 'words', dir: 'desc' });
   });
 
   it('ignores values it does not know', () => {
     const f = parseFilters(params('reading=bogus&length=huge&story=maybe&site=gopher&sort=colour&dir=sideways'));
-    expect(f.reading).toBe('');
-    expect(f.length).toBe('');
-    expect(f.story).toBe('');
-    expect(f.site).toBe('');
+    expect(f.reading).toEqual([]);
+    expect(f.length).toEqual([]);
+    expect(f.story).toEqual([]);
+    expect(f.site).toEqual([]);
     expect(f.sort).toBe('title');
     expect(f.dir).toBe('asc');
   });
@@ -34,7 +34,7 @@ describe('URL filters', () => {
     const input = 'q=lantern&pairing=Ines+%2F+Marlow&reading=to_read&length=50to100&removed=1&sort=author&dir=desc';
     const once = serializeFilters(parseFilters(params(input)));
     expect(serializeFilters(parseFilters(once))).toEqual(once);
-    expect(parseFilters(once).pairing).toBe('Ines / Marlow');
+    expect(parseFilters(once).pairing).toEqual(['Ines / Marlow']);
   });
 
   it('reports whether any filter is on', () => {
@@ -66,6 +66,13 @@ describe('applying filters', () => {
     expect(run('site=ffnet')).toEqual([4]);
     expect(run('story=finished').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.fic_status === 'finished')).toBe(true);
     expect(run('story=ongoing').every((id) => FIXTURE_FICS.find((f) => f.id === id)!.fic_status === 'ongoing')).toBe(true);
+  });
+
+  it('several choices in one filter each let fics in, and the filters still narrow each other', () => {
+    expect(run('reading=read&reading=reading').sort()).toEqual([...run('reading=read'), ...run('reading=reading')].sort());
+    expect(run('fandom=3&fandom=2').sort()).toEqual([...new Set([...run('fandom=3'), ...run('fandom=2')])].sort());
+    expect(run('pairing=none&pairing=Sol%20%2F%20Tobias&site=ao3')).not.toContain(5);
+    expect(serializeFilters(parseFilters(params('site=ffnet&site=ao3&site=ao3'))).toString()).toBe('site=ao3&site=ffnet');
   });
 
   it('filters by length buckets with the stated edges', () => {
@@ -114,8 +121,8 @@ describe('performance with a large library', () => {
 it('the pairings to choose from are those of the chosen fandom', () => {
   const [some] = FIXTURE_FICS.filter((f) => f.pairing && f.fandoms.length > 0);
   const id = String(some.fandoms[0].id);
-  const inIt = pairingsIn(FIXTURE_FICS, id);
+  const inIt = pairingsIn(FIXTURE_FICS, [id]);
   expect(inIt).toContain(some.pairing);
-  expect(inIt.length).toBeLessThan(pairingsIn(FIXTURE_FICS, '').length);
+  expect(inIt.length).toBeLessThan(pairingsIn(FIXTURE_FICS, []).length);
   for (const p of inIt) expect(applyFilters(FIXTURE_FICS, parseFilters(params(`fandom=${id}&pairing=${encodeURIComponent(p)}`))).length).toBeGreaterThan(0);
 });
