@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
-import type { Bookmark, FicDetail, FontRow, ReaderBook, ReadingStatus, SearchHit, Spot, SpotPlace } from '../api/types';
+import type { Bookmark, FicDetail, ReaderBook, ReadingStatus, SearchHit, Spot, SpotPlace } from '../api/types';
 import { BottomBar, HitBar, ProgressLine, TopBar, TopStrip } from '../components/reader/Chrome';
 import { ContentsPanel, SearchPanel, SettingsPanel } from '../components/reader/Panels';
 import { FixSheet } from '../components/reader/FixSheet';
@@ -12,8 +12,9 @@ import '../components/reader/reader.css';
 import { useSync } from '../state/SyncContext';
 import { useIsDesktop } from '../lib/useIsDesktop';
 import { errorText } from '../lib/errors';
-import { loadOwnFont, ownFamily } from '../lib/reader/fonts';
+import { ownFamily } from '../lib/reader/fonts';
 import { createSaver, type Place, type Saver } from '../lib/reader/saver';
+import { useReaderFonts } from '../lib/reader/useReaderFonts';
 import { fontFamily, loadSettings, saveSettings, SIZE_MAX, SIZE_MIN, SPREAD_MIN_WIDTH, type ReaderSettings } from '../lib/reader/settings';
 import { leftText, offsetsOf, percentOf, placeAtShare, compareSpots, shareAt, spotOnScreen } from '../lib/reader/progress';
 import { themeOf } from '../lib/reader/themes';
@@ -68,9 +69,6 @@ function ReaderFor({ id }: { id: number }) {
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [book, setBook] = useState<ReaderBook | null>(null);
   const [ongoing, setOngoing] = useState(false);
-  const [fonts, setFonts] = useState<FontRow[]>([]);
-  const [fontOk, setFontOk] = useState<Set<string>>(new Set());
-  const [fontProblems, setFontProblems] = useState<string[]>([]);
   const [barsOn, setBarsOn] = useState(true);
   const [panel, setPanel] = useState<Panel | null>(null);
   // The word held for the fix sheet ("Fix this line"), or null when it is shut.
@@ -168,30 +166,6 @@ function ReaderFor({ id }: { id: number }) {
     }, BARS_FIRST_MS);
     return () => clearTimeout(t);
   }, [surfaceReady]);
-
-  // Fonts the person added. A font that fails to load falls back to Bitter with a notice.
-  useEffect(() => {
-    let live = true;
-    api
-      .fontsList()
-      .then(async (list) => {
-        if (!live) return;
-        setFonts(list);
-        const ok = new Set<string>();
-        const bad: string[] = [];
-        for (const f of list) {
-          if (await loadOwnFont(f.id, api.assetUrl(f.path))) ok.add(f.id);
-          else bad.push(f.name);
-        }
-        if (!live) return;
-        setFontOk(ok);
-        setFontProblems(bad.map((name) => `${name} could not be loaded. The text uses Bitter.`));
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
 
   // The phone keeps the screen on and colours its bars to the theme while reading.
   useEffect(() => {
@@ -324,6 +298,8 @@ function ReaderFor({ id }: { id: number }) {
     setSettingsState(next);
     saveSettings(next);
   }, []);
+  const onFont = useCallback((font: string) => change({ font }), [change]);
+  const { fontOk, ...fonts } = useReaderFonts(() => settingsRef.current.font, onFont, onSurfaceNotice);
 
   // Bookmarks. A removed one can be put back for a few seconds before it goes.
   const finishRemove = useCallback(() => {
@@ -717,31 +693,7 @@ function ReaderFor({ id }: { id: number }) {
         <SettingsPanel
           settings={settings}
           onChange={change}
-          fonts={fonts}
-          fontProblems={fontProblems}
-          badFonts={new Set(fonts.filter((f) => !fontOk.has(f.id)).map((f) => f.id))}
-          onAddFont={() => {
-            void api
-              .pickFonts()
-              .then(async (paths) => {
-                if (!paths || paths.length === 0) return;
-                const added = await api.fontsAdd(paths);
-                setFonts(await api.fontsList());
-                const problems = added.problems;
-                setFontProblems(problems);
-                for (const f of added.added) {
-                  if (await loadOwnFont(f.id, api.assetUrl(f.path))) setFontOk((s) => new Set([...s, f.id]));
-                }
-                if (added.added.length > 0) change({ font: `own:${added.added[0].id}` });
-              })
-              .catch((e: unknown) => showNotice(errorText(e, 'The font could not be added.')));
-          }}
-          onRemoveFont={(fid) => {
-            void api.fontsRemove(fid).then(async () => {
-              setFonts(await api.fontsList());
-              if (settingsRef.current.font === `own:${fid}`) change({ font: 'bitter' });
-            });
-          }}
+          {...fonts}
           spreadAvailable={wide}
           wide={wide}
           onClose={() => setPanel(null)}

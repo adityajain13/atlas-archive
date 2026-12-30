@@ -10,7 +10,6 @@ import { DropOverlay } from './DropOverlay';
 import { btnSecondary } from './ui';
 import { isFlying } from '../lib/motion';
 import { Globe } from './Globe';
-import { isAndroid } from '../lib/platform';
 import { WindowControls, showsWindowControls } from './WindowControls';
 import { KoboStatus } from './KoboCard';
 
@@ -66,6 +65,15 @@ function ImportStatus() {
   return null;
 }
 
+function GearIcon() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
+  );
+}
+
 // One page coming in. A page that opens with its cover flying in has that as its animation.
 function Page({ children }: { children: ReactNode }) {
   const [cls] = useState(() => (isFlying() ? undefined : 'page-enter'));
@@ -78,6 +86,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const { openSheet } = useImport();
   const { pathname } = useLocation();
 
+  // Sync is one of the pages of Settings.
+  const inSettings = pathname.startsWith('/settings') || pathname === '/sync';
   const desktop = showsWindowControls();
   // The window's own state drives the edge line: it is drawn only when the window is not maximised.
   const [maximised, setMaximised] = useState(false);
@@ -92,8 +102,8 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
       <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
         <div className="flex items-stretch" data-tauri-drag-region={desktop || undefined}>
-          <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 items-center gap-4 px-6 py-2 lg:px-10" data-tauri-drag-region={desktop || undefined}>
-            <span className="inline-flex min-h-11 shrink-0 items-center text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
+          <div className="mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 items-center gap-2 px-6 lg:gap-4 py-2 lg:px-10" data-tauri-drag-region={desktop || undefined}>
+            <span className="inline-flex min-h-11 shrink-0 cursor-default select-none items-center text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
               Fanfiction Archive
             </span>
             <nav aria-label="Main" className="hidden items-center gap-1 lg:flex">
@@ -108,16 +118,13 @@ export function Shell({ children }: { children: ReactNode }) {
                   {item.to === '/review' ? reviewLabel : item.label}
                 </NavLink>
               ))}
-              {!isAndroid() && (
-                <NavLink
-                  to="/sync"
-                  className={({ isActive }) =>
-                    `inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-base ${isActive ? 'text-mossLight' : 'text-muted hover:text-text'}`
-                  }
-                >
-                  Sync
-                </NavLink>
-              )}
+              <Link
+                to="/settings"
+                aria-current={inSettings ? 'page' : undefined}
+                className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3 text-base ${inSettings ? 'text-mossLight' : 'text-muted hover:text-text'}`}
+              >
+                Settings
+              </Link>
             </nav>
             <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap" data-tauri-drag-region={desktop || undefined}>
               <FetchStatus />
@@ -125,6 +132,15 @@ export function Shell({ children }: { children: ReactNode }) {
               <button type="button" onClick={openSheet} className={btnSecondary}>
                 Add fics
               </button>
+              {/* The bottom bar of a phone has no room for a fifth word, so Settings is here. */}
+              <Link
+                to="/settings"
+                aria-label="Settings"
+                aria-current={inSettings ? 'page' : undefined}
+                className={`-mr-3 flex h-11 w-11 items-center justify-center rounded-full lg:hidden ${inSettings ? 'text-mossLight' : 'text-muted'}`}
+              >
+                <GearIcon />
+              </Link>
             </div>
           </div>
           {desktop && <WindowControls onMaximised={setMaximised} />}

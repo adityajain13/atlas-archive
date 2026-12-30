@@ -5,6 +5,7 @@ import type { FoundPc, RemovalAsk, SyncPeer, SyncState } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { KoboCard } from '../components/KoboCard';
 import { Loading } from '../components/Loading';
+import { SettingsBack } from '../components/SettingsBack';
 import { Switch } from '../components/Switch';
 import { Notice } from '../components/Notice';
 import { btnDangerText, btnLinkText, btnPrimary, btnSecondary, fieldCls } from '../components/ui';
@@ -30,13 +31,13 @@ export function Sync() {
   return (
     <div className="flex flex-col gap-6">
       <header>
+        <SettingsBack />
         <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">Sync</h1>
       </header>
       {error && <Notice>{error}</Notice>}
       {state.asks.length > 0 && <Asks asks={state.asks} onDone={refresh} onError={setError} />}
       {state.role === 'pc' ? <PcSync state={state} onError={setError} /> : <PhoneSync state={state} onError={setError} />}
       {state.role === 'pc' && !isAndroid() && <KoboCard />}
-      <p className="text-sm text-muted">Fanfiction Archive {__APP_VERSION__}</p>
     </div>
   );
 }

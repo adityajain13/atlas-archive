@@ -217,7 +217,7 @@ def main():
         check("and only it", bool(on_screen()), on_screen())
 
         # Canadian spelling, with its switch
-        page.evaluate("location.hash = '#/review?tab=typos'")
+        page.evaluate("location.hash = '#/settings'")
         switch = page.get_by_role("switch", name="Canadian spelling")
         page.evaluate("""() => {
             window.sawRecheck = false;

@@ -137,7 +137,5 @@ describe('Canadian spelling', () => {
     await waitFor(() => expect(words()).toBe(2));
     await user.click(screen.getByRole('button', { name: 'Keep the spelling in all of them' }));
     await waitFor(() => expect(words()).toBe(0));
-    await user.click(screen.getByRole('switch', { name: 'Canadian spelling' }));
-    await waitFor(async () => expect(await api.spelling()).toBe(false));
   });
 });

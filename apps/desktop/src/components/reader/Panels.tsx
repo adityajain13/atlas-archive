@@ -338,7 +338,7 @@ export function SearchPanel(p: SearchProps) {
   );
 }
 
-export interface SettingsProps {
+export interface TextSettingsProps {
   settings: ReaderSettings;
   onChange(patch: Partial<ReaderSettings>): void;
   fonts: FontRow[];
@@ -347,16 +347,31 @@ export interface SettingsProps {
   onAddFont(): void;
   onRemoveFont(id: string): void;
   spreadAvailable: boolean;
+}
+
+export interface SettingsProps extends TextSettingsProps {
   wide: boolean;
   onClose(): void;
 }
 
 export function SettingsPanel(p: SettingsProps) {
+  return (
+    <PanelShell title="Text settings" wide={p.wide} onClose={p.onClose}>
+      <TextSettings {...p} />
+      <p className="text-xs" style={{ color: 'var(--r-muted)' }}>
+        Changes apply at once and keep your place.
+      </p>
+    </PanelShell>
+  );
+}
+
+// The settings themselves, in the reader's panel and on their page in Settings. They are drawn in the theme's colours.
+export function TextSettings(p: TextSettingsProps) {
   const s = p.settings;
   const label = (text: string) => <h3 className="mb-2 text-sm font-semibold">{text}</h3>;
   const row = 'mb-6';
   return (
-    <PanelShell title="Text settings" wide={p.wide} onClose={p.onClose}>
+    <>
       <div className={row}>
         {label('Mode')}
         <div className="flex gap-2" role="group" aria-label="Mode">
@@ -493,10 +508,7 @@ export function SettingsPanel(p: SettingsProps) {
           </div>
         </div>
       )}
-      <p className="text-xs" style={{ color: 'var(--r-muted)' }}>
-        Changes apply at once and keep your place.
-      </p>
-    </PanelShell>
+    </>
   );
 }
 

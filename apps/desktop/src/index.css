@@ -252,6 +252,26 @@
   }
 }
 
+/* A cover's tick shows under the mouse or the keyboard, and on every cover once picking has begun. */
+.cover-check {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+.cover-check:focus-within {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:hover > .cover-check {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.cover-picked {
+  outline: 3px solid #a9bd5f;
+  outline-offset: 2px;
+}
+
 /* The cover's flight from the shelf to the fic page, and the page fading under it. */
 ::view-transition-group(fic-cover) {
   animation-duration: 320ms;

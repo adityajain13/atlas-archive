@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Decision, FicDetail, FixItem, PassageItem, ReadingStatus } from '../api/types';
@@ -226,7 +226,6 @@ export function FicPage() {
   }
   if (!detail) return <Loading label="Loading the fic" />;
 
-  const fandoms = detail.fandoms.map((f) => f.name).join(' / ') || 'No fandom';
   const shownChapters = allChapters ? detail.chapter_list : detail.chapter_list.slice(0, CHAPTERS_FIRST);
   const sourceLabel = SITE_LABEL[detail.site];
 
@@ -374,10 +373,10 @@ export function FicPage() {
           </div>
 
           <dl className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
-            <Fact label={splitPairings(detail.pairing).length > 1 ? 'Pairings' : 'Pairing'} value={detail.pairing ?? 'No pairing'} />
+            <Fact label={splitPairings(detail.pairing).length > 1 ? 'Pairings' : 'Pairing'} value={<FactLinks between=", " none="No pairing" items={splitPairings(detail.pairing).map((x) => ({ text: x, to: allWith({ pairing: x }) }))} />} />
             <Fact label="Story" value={FIC_STATUS_LABEL[detail.fic_status]} />
             <Fact label="Source" value={sourceLabel} />
-            <Fact label="Fandom" value={fandoms} />
+            <Fact label={detail.fandoms.length > 1 ? 'Fandoms' : 'Fandom'} value={<FactLinks between=" / " none="No fandom" items={detail.fandoms.map((f) => ({ text: f.name, to: allWith({ fandom: String(f.id) }) }))} />} />
             <Fact label="Words" value={formatNumber(detail.words)} />
             <Fact label="Chapters" value={formatNumber(detail.chapters)} />
           </dl>
@@ -496,7 +495,26 @@ export function FicPage() {
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+// All fics, filtered by one thing on this page.
+const allWith = (by: Record<string, string>) => `/all?${new URLSearchParams(by).toString()}`;
+
+function FactLinks({ items, between, none }: { items: { text: string; to: string }[]; between: string; none: string }) {
+  if (items.length === 0) return <>{none}</>;
+  return (
+    <>
+      {items.map((x, i) => (
+        <Fragment key={x.to}>
+          {i > 0 && <span className="text-muted">{between}</span>}
+          <Link to={x.to} className="rounded py-1 text-mossLight hover:underline">
+            {x.text}
+          </Link>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-sm text-muted lg:text-base">{label}</dt>

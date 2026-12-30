@@ -12,7 +12,6 @@ import { allSaved, isSaving, keepRows, readList, save, takeBack } from '../lib/s
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
 import { PickBar, PickBox, pickedCls } from '../components/PickBar';
-import { Switch } from '../components/Switch';
 import { Notice } from '../components/Notice';
 import { btnGuess, btnLinkText, btnPrimary, btnSecondary } from '../components/ui';
 import { errorText } from '../lib/errors';
@@ -900,21 +899,6 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     }
   }, [ficId]);
 
-  const [canadian, setCanadian] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (ficId === undefined) api.spelling().then(setCanadian, () => {});
-  }, [ficId]);
-  const toggleSpelling = async () => {
-    const on = !canadian;
-    setCanadian(on);
-    try {
-      await api.spellingSet(on);
-    } catch (e) {
-      setCanadian(!on);
-      setError(errorText(e, 'The spelling could not be changed. Try again.'));
-    }
-  };
-
   const { typosCount } = useLibrary();
   useReload(load, typosCount);
 
@@ -1085,17 +1069,6 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
       )}
       {error && <Notice className="mt-4">{error}</Notice>}
 
-      {canadian !== null && ficId === undefined && (
-        <div className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-4">
-          <div>
-            <p id="canadian-label" className="text-base text-text">
-              Canadian spelling
-            </p>
-            <p className="text-sm text-muted">Shows color as colour and gray as grey. Names keep their spelling.</p>
-          </div>
-          <Switch on={canadian} labelledBy="canadian-label" onChange={() => void toggleSpelling()} />
-        </div>
-      )}
       {respelt.length > 0 && <Respelt items={respelt} one={ficId !== undefined} onAnswer={answerFixes} />}
 
       {groups.length === 0 ? (

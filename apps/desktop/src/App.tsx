@@ -12,11 +12,15 @@ import { Fandoms } from './screens/Fandoms';
 import { FicPage } from './screens/FicPage';
 import { Library } from './screens/Library';
 import { Review } from './screens/Review';
+import { Settings } from './screens/Settings';
 import { NotFound } from './screens/NotFound';
 import { Loading } from './components/Loading';
 
 // The reader has its own fonts and chapter styles, so it is loaded only when a fic is opened.
 const Reader = lazy(() => import('./screens/Reader').then((m) => ({ default: m.Reader })));
+
+// The text settings show the reader's fonts, so they come with them.
+const ReadingSettings = lazy(() => import('./screens/ReadingSettings').then((m) => ({ default: m.ReadingSettings })));
 
 // Hash routes, so the app works from a file with no server. Filters and the fic in review live in the address.
 export function App() {
@@ -47,6 +51,15 @@ export function App() {
                         <Route path="/fic/:id" element={<FicPage />} />
                         <Route path="/review" element={<Review />} />
                         <Route path="/fandoms" element={<Fandoms />} />
+                        <Route path="/settings" element={<Settings />} />
+                        <Route
+                          path="/settings/reading"
+                          element={
+                            <Suspense fallback={<Loading label="Opening" />}>
+                              <ReadingSettings />
+                            </Suspense>
+                          }
+                        />
                         <Route path="/sync" element={<Sync />} />
                         <Route path="*" element={<NotFound />} />
                       </Routes>
