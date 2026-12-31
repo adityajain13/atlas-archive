@@ -117,4 +117,17 @@ describe('Review by story', () => {
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Accept all 2' }));
     await waitFor(() => expect(accept).toHaveBeenCalledWith([{ fic_id: 71, id: '1' }, { fic_id: 71, id: '3' }]));
   });
+
+  it('puts accepted guesses back when they cannot be saved', async () => {
+    const { api } = await import('../api');
+    vi.spyOn(api, 'acceptGuesses').mockRejectedValue('The disk is full.');
+    const user = userEvent.setup();
+    renderReview();
+    await user.click(await screen.findByRole('button', { name: /^Accept all/ }));
+    const before = screen.getAllByRole('listitem').length;
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Accept all/ }));
+    await screen.findByText('The disk is full.');
+    expect(screen.getAllByRole('listitem')).toHaveLength(before);
+    expect(screen.queryByText(/^Accepted/)).toBeNull();
+  });
 });

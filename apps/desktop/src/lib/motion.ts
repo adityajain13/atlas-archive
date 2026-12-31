@@ -26,34 +26,13 @@ export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: (
   const more = others.map((el) => ({ box: el.getBoundingClientRect(), el: el.cloneNode(true) as HTMLElement }));
   const lines = strike ? linesOf(strike, box) : [];
 
-  // What is on the screen under the row, or will be when it is gone.
-  const all = [...document.querySelectorAll<HTMLElement>('[data-flip]')];
-  const reach = window.innerHeight + more.reduce((sum, m) => sum + m.box.height, box.height);
-  const under: { el: HTMLElement; top: number }[] = [];
-  for (const el of all.slice(all.indexOf(row) + 1)) {
-    if (under.some((u) => u.el.contains(el))) continue;
-    const { top } = el.getBoundingClientRect();
-    if (top > reach) break;
-    under.push({ el, top });
-  }
+  const under = below(row, more.reduce((sum, m) => sum + m.box.height, box.height));
   const ghost = row.cloneNode(true) as HTMLElement;
-  for (const u of under) closing.get(u.el)?.cancel();
 
   flushSync(remove);
 
   const wait = lines.length > 0 ? STRIKE_MS : 0;
-  // All positions are read before anything is written.
-  const moves = under.filter((u) => u.el.isConnected).map((u) => ({ el: u.el, by: u.top - u.el.getBoundingClientRect().top }));
-  for (const { el, by } of moves) {
-    if (Math.abs(by) < 1) continue;
-    const anim = el.animate([{ transform: `translate3d(0, ${by}px, 0)` }, { transform: 'none' }], {
-      duration: CLOSE_MS,
-      delay: wait + 100,
-      easing: 'cubic-bezier(0.2, 0, 0, 1)',
-      fill: 'backwards',
-    });
-    closing.set(el, anim);
-  }
+  closeUp(under, wait + 100, CLOSE_MS);
 
   place(ghost, box);
   for (const m of more) {
@@ -61,19 +40,112 @@ export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: (
     document.body.append(m.el);
     fly(m.el, side, 0);
   }
+  strikeOut(ghost, lines, 0, STRIKE_MS);
+  document.body.append(ghost);
+  fly(ghost, side, wait);
+}
+
+export interface Swept {
+  row: HTMLElement;
+  side: 'left' | 'right';
+  strike: Element | null;
+}
+
+// Takes several rows out one after the other, `step` ms apart: each is struck through and flies off, and then the list
+// closes up. `remove` changes the list at once, and pictures of the rows stand in for them until their turn. Resolves
+// when the next can begin.
+export function sweep(rows: Swept[], step: number, remove: () => void): Promise<void> {
+  if (rows.length === 0 || !canMove()) {
+    remove();
+    return Promise.resolve();
+  }
+  const strikeMs = Math.min(STRIKE_MS, step * 1.3);
+  const closeMs = Math.min(CLOSE_MS, 90 + step);
+  const gone = rows.map((r) => {
+    const box = r.row.getBoundingClientRect();
+    return { ...r, box, lines: r.strike ? linesOf(r.strike, box) : [], ghost: r.row.cloneNode(true) as HTMLElement };
+  });
+  // The title of a list that empties goes with its last row, and not before.
+  const titles = new Map<HTMLElement, { box: DOMRect; ghost: HTMLElement; last: number }>();
+  gone.forEach((g, i) => {
+    const title = g.row.closest('section')?.querySelector<HTMLElement>(':scope > [data-flip]');
+    if (!title) return;
+    const had = titles.get(title);
+    if (had) had.last = i;
+    else titles.set(title, { box: title.getBoundingClientRect(), ghost: title.cloneNode(true) as HTMLElement, last: i });
+  });
+  const under = below(rows[0].row, gone.reduce((sum, g) => sum + g.box.height, 0), new Set(rows.map((r) => r.row)));
+
+  flushSync(remove);
+
+  const close = (gone.length - 1) * step + strikeMs + 20;
+  closeUp(under, close, closeMs);
+  gone.forEach((g, i) => {
+    place(g.ghost, g.box);
+    // The first is on top, so that none flies behind the ones still waiting.
+    g.ghost.style.zIndex = String(15 + gone.length - i);
+    strikeOut(g.ghost, g.lines, i * step, strikeMs);
+    document.body.append(g.ghost);
+    fly(g.ghost, g.side, i * step + (g.lines.length > 0 ? strikeMs : 0));
+  });
+  for (const [title, t] of titles) {
+    // One for screen readers only has no picture.
+    if (title.isConnected || t.box.width < 2) continue;
+    place(t.ghost, t.box);
+    document.body.append(t.ghost);
+    const end = () => t.ghost.remove();
+    t.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, delay: t.last * step + strikeMs, fill: 'forwards' }).finished.then(end, end);
+  }
+  // By then the slide is all but done, and the next sweep takes over from where the rows are.
+  return new Promise((done) => setTimeout(done, close + closeMs * 0.7));
+}
+
+// What is on the screen under a row, or will be when `room` pixels above it are gone. A slide still going stops where
+// it is.
+function below(row: HTMLElement, room: number, not?: Set<HTMLElement>) {
+  const all = [...document.querySelectorAll<HTMLElement>('[data-flip]')];
+  // More than the rows alone, as their titles and the gaps between them go too.
+  const reach = window.innerHeight + room * 1.5 + 300;
+  const under: { el: HTMLElement; top: number }[] = [];
+  for (const el of all.slice(all.indexOf(row) + 1)) {
+    if (not?.has(el) || under.some((u) => u.el.contains(el))) continue;
+    const { top } = el.getBoundingClientRect();
+    if (top > reach) break;
+    under.push({ el, top });
+  }
+  for (const u of under) closing.get(u.el)?.cancel();
+  return under;
+}
+
+// Slides what was under a row from where it stood to where it is now.
+function closeUp(under: { el: HTMLElement; top: number }[], delay: number, duration: number) {
+  // All positions are read before anything is written.
+  const moves = under.filter((u) => u.el.isConnected).map((u) => ({ el: u.el, by: u.top - u.el.getBoundingClientRect().top }));
+  for (const { el, by } of moves) {
+    if (Math.abs(by) < 1) continue;
+    const anim = el.animate([{ transform: `translate3d(0, ${by}px, 0)` }, { transform: 'none' }], {
+      duration,
+      delay,
+      easing: 'cubic-bezier(0.2, 0, 0, 1)',
+      fill: 'backwards',
+    });
+    closing.set(el, anim);
+  }
+}
+
+// Draws the pen's line through each line of a text, one after the other.
+function strikeOut(ghost: HTMLElement, lines: { left: number; top: number; width: number }[], wait: number, ms: number) {
   lines.forEach((l, i) => {
     const pen = document.createElement('span');
     pen.className = 'strike';
     Object.assign(pen.style, { left: `${l.left}px`, top: `${l.top}px`, width: `${l.width}px` });
     ghost.append(pen);
     pen.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], {
-      duration: STRIKE_MS / lines.length,
-      delay: (STRIKE_MS / lines.length) * i,
+      duration: ms / lines.length,
+      delay: wait + (ms / lines.length) * i,
       fill: 'both',
     });
   });
-  document.body.append(ghost);
-  fly(ghost, side, wait);
 }
 
 // Makes the picture of a row stand where the row was.

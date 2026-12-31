@@ -7,7 +7,7 @@ import { Loading } from '../components/Loading';
 import { AllDone } from '../components/AllDone';
 import { Scratch } from '../components/Scratch';
 import { Saving, Spinner } from '../components/Spinner';
-import { leave } from '../lib/motion';
+import { leave, sweep } from '../lib/motion';
 import { allSaved, isSaving, keepRows, readList, save, takeBack } from '../lib/saveQueue';
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
@@ -181,6 +181,11 @@ function useReload(load: () => Promise<unknown>, count: number) {
   }, [load, count]);
 }
 
+// Accepted guesses leave one after the other, a screenful at a time, each screenful quicker than the last. A long list
+// does not hold the person up: after this long, what is left goes at once.
+const SWEEP_STEPS = [110, 85, 65, 50, 40];
+const SWEEP_MS = 2400;
+
 // Those of the rows that can be seen now. The others need no picture of them leaving.
 const onScreen = (rows: (HTMLLIElement | undefined)[]) =>
   rows.filter((el): el is HTMLLIElement => {
@@ -205,6 +210,7 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
   // Whose guesses are being accepted: every story's, or one's.
   const [acceptFor, setAcceptFor] = useState<number | 'all' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sweepOn, setSweepOn] = useState(false);
   const busyRef = useRef(false);
   const wantFocus = useRef<false | 'show' | 'still'>(false);
   // Goes up with each wish for focus, as the place in the list can be the same as before.
@@ -213,9 +219,18 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
   // The first rows are drawn at once and the rest right after, so that a long list opens without a wait.
   const [all, setAll] = useState(false);
 
+  // Goes up with each sweep of accepted guesses, and 0 is none. A reading of the list waits for its end, as it would take
+  // the rows that have not had their turn.
+  const sweeping = useRef(0);
+  const readAfter = useRef(false);
+
   const load = useCallback(async () => {
     try {
       const list = byStory(await readList(() => api.listReview(ficId), noteKey));
+      if (sweeping.current) {
+        readAfter.current = true;
+        return null;
+      }
       setItems((before) => keepRows(before, list, keyOf));
       setError(null);
       return list;
@@ -229,8 +244,8 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
 
   const left = items?.length;
   useEffect(() => {
-    if (left !== undefined) onLeft('notes', left);
-  }, [left, onLeft]);
+    if (left !== undefined && !sweepOn) onLeft('notes', left);
+  }, [left, onLeft, sweepOn]);
 
   const ready = items !== null;
   useEffect(() => {
@@ -334,7 +349,8 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     setBusy(true);
     try {
       // An answer still waiting to be saved is only taken off the queue.
-      let undone = !('accepted' in last) && takeBack();
+      sweeping.current = 0;
+      let undone = takeBack();
       if (!undone) {
         await allSaved();
         undone = await api.undoLastAnswer();
@@ -436,22 +452,52 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
   const guessKeeps = accepting.length - guessCuts;
 
   const acceptAll = async () => {
+    const mine = accepting.filter((x) => !isSaving(noteKey(x)));
     setAcceptFor(null);
-    if (!items || busyRef.current || accepting.length === 0) return;
-    busyRef.current = true;
-    setBusy(true);
+    if (!items || busyRef.current || mine.length === 0) return;
     setError(null);
-    try {
-      await allSaved();
-      await api.acceptGuesses(accepting.map((i) => ({ fic_id: i.fic_id, id: i.id })));
-      setLast({ accepted: accepting.length });
+    clear();
+    setLast({ accepted: mine.length });
+    const turn = Date.now();
+    sweeping.current = turn;
+    setSweepOn(true);
+    save({ keys: mine.map(noteKey), run: () => api.acceptGuesses(mine.map((i) => ({ fic_id: i.fic_id, id: i.id }))) }).catch(async (e) => {
+      sweeping.current = 0;
       await load();
-      setFocusIdx(0);
-    } catch (e) {
+      setLast(null);
       setError(errorText(e, 'The guesses could not be accepted. Try again.'));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
+    });
+
+    // The dialog is gone from the screen before the first row goes.
+    await new Promise((r) => setTimeout(r, 60));
+    const going = new Set(mine.map(keyOf));
+    const drop = (keys: Set<string>) => {
+      const next = (itemsRef.current ?? []).filter((x) => !keys.has(keyOf(x)));
+      itemsRef.current = next;
+      setItems(next);
+      setFocusIdx(0);
+    };
+    const start = performance.now();
+    for (let n = 0; sweeping.current === turn && performance.now() - start < SWEEP_MS; n += 1) {
+      const seen = (itemsRef.current ?? []).filter((x) => going.has(keyOf(x)) && onScreen([rows.current.get(keyOf(x))]).length > 0);
+      if (seen.length === 0) break;
+      await sweep(
+        seen.map((x) => {
+          const row = rows.current.get(keyOf(x)) as HTMLLIElement;
+          return { row, side: x.guess === 'cut' ? 'left' : 'right', strike: x.guess === 'cut' ? row.querySelector('[data-note]') : null };
+        }),
+        SWEEP_STEPS[Math.min(n, SWEEP_STEPS.length - 1)],
+        () => drop(new Set(seen.map(keyOf))),
+      );
+    }
+    setSweepOn(false);
+    // Taken back, or refused, meanwhile: the list was read again.
+    if (sweeping.current !== turn) return;
+    drop(going);
+    sweeping.current = 0;
+    if (readAfter.current) {
+      readAfter.current = false;
+      await load();
     }
   };
 
@@ -479,7 +525,7 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
           </p>
         </div>
         {guessed.length > 0 && (
-          <button type="button" disabled={busy} onClick={() => setAcceptFor('all')} className={`${btnPrimary} gap-2`}>
+          <button type="button" disabled={busy || sweepOn} onClick={() => setAcceptFor('all')} className={`${btnPrimary} gap-2`}>
             {busy && <Spinner />}
             {guessed.length === 1 ? 'Accept the guess' : `Accept all ${formatNumber(guessed.length)} guesses`}
           </button>
@@ -511,7 +557,8 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
       {error && items && <Notice className="mt-4">{error}</Notice>}
 
       {count === 0 ? (
-        <AllDone title="Nothing to review" />
+        // After the last of the accepted ones has left the screen.
+        !sweepOn && <AllDone title="Nothing to review" />
       ) : (
         stories.filter((g) => all || g.from < FIRST_ROWS).map((g) => {
           const mine = g.items.filter((i) => i.guess !== null).length;
@@ -522,7 +569,7 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                   {g.title} <span className="count-pop text-sm font-normal tabular-nums tracking-normal text-mossLight" key={g.items.length}>{formatNumber(g.items.length)}</span>
                 </h2>
                 {stories.length > 1 && mine > 1 && (
-                  <button type="button" disabled={busy} onClick={() => setAcceptFor(g.id)} className={btnLinkText}>
+                  <button type="button" disabled={busy || sweepOn} onClick={() => setAcceptFor(g.id)} className={btnLinkText}>
                     Accept these {formatNumber(mine)} guesses
                   </button>
                 )}
