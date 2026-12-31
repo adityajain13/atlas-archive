@@ -66,6 +66,23 @@ describe('Fix this line', () => {
     expect(save.disabled).toBe(true);
   });
 
+  it('Ctrl and Enter save, and keys still held do not answer the question that follows', async () => {
+    stubReader();
+    const save = vi.spyOn(api, 'editSave').mockResolvedValue({ changed: true, offer: { old: 'lanternto', new: 'lantern to', places: 3 } });
+    renderSheet();
+    await waitFor(() => expect(field().value).toBe(SENTENCE));
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
+    expect(save, 'nothing was changed yet').not.toHaveBeenCalled();
+    fireEvent.change(field(), { target: { value: FIXED } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(save, 'Enter alone is a new line').not.toHaveBeenCalled();
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
+    expect(save).toHaveBeenCalledTimes(1);
+    const all = await screen.findByRole('button', { name: 'Change them all' });
+    expect(fireEvent.keyDown(all, { key: 'Enter', ctrlKey: true, repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(all, { key: 'Enter' })).toBe(true);
+  });
+
   it('a save with no other places to change closes with "Saved."', async () => {
     const user = userEvent.setup();
     stubReader();

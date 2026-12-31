@@ -1,6 +1,7 @@
 // The "Fix this line" sheet: the sentence around a held word, in a text field, with the word selected. Saving changes
 // the clean copy only; the original file is never touched. When the same word is in other places, it offers to change
 // those too.
+import { isSaveKey } from '../../lib/keys';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { EditOffer, SentenceAt, SpotPlace } from '../../api/types';
@@ -142,6 +143,11 @@ export function FixSheet({ ficId, spot, wide, onClose, onChanged, onDone }: Prop
             value={draft}
             rows={4}
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (!isSaveKey(e)) return;
+              e.preventDefault();
+              if (!e.repeat) void save();
+            }}
             className="w-full resize-none rounded-lg border px-3 py-2 leading-6 outline-none"
             style={textStyle}
           />
@@ -175,7 +181,17 @@ export function FixSheet({ ficId, spot, wide, onClose, onChanged, onDone }: Prop
             <button type="button" onClick={() => onDone('Saved.')} className={outlineBtn} style={outlineStyle}>
               Only this one
             </button>
-            <button ref={offerRef} type="button" onClick={() => void changeAll()} disabled={busy} className={btnPrimary}>
+            <button
+              ref={offerRef}
+              type="button"
+              onClick={() => void changeAll()}
+              // The keys that saved the line may still be down, and that is no answer to this question.
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.repeat) e.preventDefault();
+              }}
+              disabled={busy}
+              className={btnPrimary}
+            >
               Change them all
             </button>
           </div>

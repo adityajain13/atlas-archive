@@ -1,5 +1,6 @@
 // The panels of the reader: contents with bookmarks, search, and text settings. On a PC they are a side panel; on a
 // phone, a full sheet. They trap focus and close on Escape or the Android back button, the same as the app's dialogs.
+import { isSaveKey } from '../../lib/keys';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Bookmark, FontRow, SearchHit, Spot } from '../../api/types';
 import { focusables } from '../Dialog';
@@ -153,6 +154,10 @@ export function ContentsPanel(p: ContentsProps) {
       {label}
     </button>
   );
+  const saveNote = (id: string) => {
+    p.onEditNote(id, draft.trim() === '' ? null : draft.trim());
+    setEditing(null);
+  };
   return (
     <PanelShell title="Contents" wide={p.wide} onClose={p.onClose}>
       <div role="tablist" aria-label="Contents" className="mb-4 flex gap-2">
@@ -217,6 +222,11 @@ export function ContentsPanel(p: ContentsProps) {
                       data-autofocus
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (!isSaveKey(e)) return;
+                        e.preventDefault();
+                        saveNote(b.id);
+                      }}
                       rows={3}
                       className="w-full rounded-lg border bg-transparent p-2 text-base"
                       style={{ borderColor: 'var(--r-muted)', color: 'var(--r-text)' }}
@@ -224,10 +234,7 @@ export function ContentsPanel(p: ContentsProps) {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          p.onEditNote(b.id, draft.trim() === '' ? null : draft.trim());
-                          setEditing(null);
-                        }}
+                        onClick={() => saveNote(b.id)}
                         className="inline-flex min-h-11 items-center rounded-lg border px-3 text-sm"
                         style={segStyle(true)}
                       >
