@@ -12,6 +12,8 @@ import type {
   FetchStep,
   SiteRead,
   LinkView,
+  ListedFic,
+  OwnListRead,
   FandomRow,
   FicDetail,
   FicPatch,
@@ -1041,6 +1043,31 @@ export function createMockBackend(): Backend {
         finished: null,
       };
     },
+    async readList(_html, page) {
+      // Three pages of invented fics, some of them in the library.
+      const n = Number(/[?&](?:page|p)=(\d+)/.exec(page)?.[1] ?? 1);
+      const ao3 = page.includes('archiveofourown');
+      const items = Array.from({ length: 20 }, (_, i): ListedFic => {
+        const at = (n - 1) * 20 + i;
+        const s = store[at % store.length].summary;
+        const mine = at % 5 === 0;
+        const id = 5000 + at;
+        return {
+          key: ao3 ? `ao3-${id}` : `ffnet-${id}`,
+          url: ao3 ? `https://archiveofourown.org/works/${id}` : `https://www.fanfiction.net/s/${id}/1/`,
+          title: mine ? s.title : `${['Lamp', 'Harbour', 'Ledger', 'Orchard'][at % 4]} ${['Count', 'Weather', 'Winter', 'Bell', 'Letters'][at % 5]} ${at}`,
+          author: s.author,
+          fandoms: s.fandoms.map((f) => f.name),
+          pairing: ao3 ? s.pairing : null,
+          words: ao3 ? 900 + at * 3100 : null,
+          known: mine ? { fic_id: s.id, title: s.title, removed: false } : null,
+        };
+      });
+      return { items, next: n < 3 ? `${page.split('?')[0]}?${ao3 ? 'page' : 'p'}=${n + 1}` : null, total: ao3 ? 62 : null, others: n === 2 ? 2 : 0 };
+    },
+    async wantedAdd(fics) {
+      return fics.length;
+    },
     async readSummary() {
       return { summary: 'A made up summary, found on the page.', author_url: null };
     },
@@ -1126,6 +1153,14 @@ function mockSite(state: { url: string | null; reads: number }): SiteWindow {
       if (fixture.check && state.reads <= fixture.check) return { kind: 'check', url: state.url, html: null };
       if (state.reads === 1) return { kind: 'loading', url: state.url, html: null };
       return { kind: 'fic', url: state.url, html: `<div class="mock-page" data-key="${link.key}">${fixture.empty ? '' : 'Invented text.'}</div>` };
+    },
+    async readList(): Promise<OwnListRead> {
+      if (!state.url) throw new Error('The site window is closed.');
+      state.reads += 1;
+      const url = state.url;
+      const base = { url, html: null, account: null };
+      if (url.endsWith('/users/login')) return state.reads < 14 ? { ...base, kind: 'sign_in' } : { ...base, url: 'https://archiveofourown.org/users/quay_reader', kind: 'signed_in', account: 'quay_reader' };
+      return { ...base, kind: 'list', html: '<p>Invented.</p>', account: url.includes('/users/') ? 'quay_reader' : null };
     },
     async show() {},
     async close() {

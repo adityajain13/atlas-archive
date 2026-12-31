@@ -91,10 +91,13 @@ export const api: Backend & {
   fetchBegin: async (url) => (await load()).fetchBegin(url),
   fetchPage: async (key, pageUrl, html) => (await load()).fetchPage(key, pageUrl, html),
   fetchDrop: async (key) => (await load()).fetchDrop(key),
+  readList: async (html, pageUrl) => (await load()).readList(html, pageUrl),
+  wantedAdd: async (fics) => (await load()).wantedAdd(fics),
   readSummary: async (html, number) => (await load()).readSummary(html, number),
   site: {
     open: async (url, title) => (await load()).site.open(url, title),
     read: async () => (await load()).site.read(),
+    readList: async () => (await load()).site.readList(),
     show: async (show) => (await load()).site.show(show),
     close: async () => (await load()).site.close(),
     onCancelled: async (cb) => (await load()).site.onCancelled(cb),

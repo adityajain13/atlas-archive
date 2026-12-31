@@ -697,6 +697,7 @@ pub fn run() {
             fetching::fetch_page,
             fetching::fetch_drop,
             fetching::read_summary,
+            fetching::read_list,
             reader::reader_open,
             reader::reader_chapter,
             reader::reader_save_spot,
@@ -710,6 +711,7 @@ pub fn run() {
             reader::pick_font_paths,
             site::site_open,
             site::site_read,
+            site::site_read_list,
             site::site_show,
             site::site_close,
             #[cfg(desktop)]
@@ -726,6 +728,7 @@ pub fn run() {
             syncing::sync_find,
             syncing::sync_pair,
             wanted::wanted_list,
+            wanted::wanted_add,
             wanted::wanted_next,
             wanted::wanted_done,
             wanted::wanted_failed,

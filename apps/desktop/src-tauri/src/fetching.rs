@@ -4,7 +4,7 @@
 
 use crate::{blocking, AppState};
 use archive_fetch::{find_links, Clock, FetchStep};
-use archive_library::{KnownFic, Site as LibSite};
+use archive_library::{KnownFic, Library, Site as LibSite};
 use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, State};
@@ -36,6 +36,21 @@ pub(crate) fn lib_site(site: archive_fetch::Site) -> LibSite {
     }
 }
 
+fn known(
+    lib: &Library,
+    site: archive_fetch::Site,
+    number: &str,
+) -> Result<Option<KnownView>, String> {
+    let found = lib
+        .known_fic(lib_site(site), number)
+        .map_err(|e| e.to_string())?;
+    Ok(found.map(|k: KnownFic| KnownView {
+        fic_id: k.fic_id,
+        title: k.title,
+        removed: k.removed,
+    }))
+}
+
 /// Every AO3 or FF.net fic link in the text, in order, each once.
 #[tauri::command]
 pub async fn parse_links(
@@ -49,14 +64,7 @@ pub async fn parse_links(
         for (link, url) in find_links(&text) {
             // A pasted link joins the wanted list; a fic already here is not queued.
             let _ = lib.wanted_add_link(&url);
-            let known = lib
-                .known_fic(lib_site(link.site), &link.number)
-                .map_err(|e| e.to_string())?
-                .map(|k: KnownFic| KnownView {
-                    fic_id: k.fic_id,
-                    title: k.title,
-                    removed: k.removed,
-                });
+            let known = known(&lib, link.site, &link.number)?;
             out.push(LinkView {
                 key: link.key(),
                 site: link.site.as_str().to_string(),
@@ -116,4 +124,46 @@ pub async fn read_summary(
     number: String,
 ) -> Result<archive_fetch::SummaryFound, String> {
     blocking(move || Ok(archive_fetch::find_summary(&html, &number))).await
+}
+
+/// One fic of a person's own list, with the book it already is in the library.
+#[derive(Debug, Clone, Serialize)]
+pub struct ListedFic {
+    #[serde(flatten)]
+    item: archive_fetch::ListItem,
+    known: Option<KnownView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ListView {
+    items: Vec<ListedFic>,
+    next: Option<String>,
+    total: Option<u32>,
+    others: u32,
+}
+
+/// Reads one page of a person's bookmarks or favourites that the site window showed.
+#[tauri::command]
+pub async fn read_list(
+    state: State<'_, AppState>,
+    html: String,
+    page_url: String,
+) -> Result<ListView, String> {
+    let lib = state.lib.clone();
+    blocking(move || {
+        let page = archive_fetch::read_list(&html, &page_url);
+        let mut items = Vec::with_capacity(page.items.len());
+        for item in page.items {
+            let link = archive_fetch::parse_link(&item.url).map_err(String::from)?;
+            let known = known(&lib, link.site, &link.number)?;
+            items.push(ListedFic { item, known });
+        }
+        Ok(ListView {
+            items,
+            next: page.next,
+            total: page.total,
+            others: page.others,
+        })
+    })
+    .await
 }

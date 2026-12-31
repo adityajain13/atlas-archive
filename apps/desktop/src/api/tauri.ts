@@ -18,6 +18,8 @@ import type {
   SummaryFound,
   SyncPeer,
   SyncState,
+  ListView,
+  OwnListRead,
   DueCheck,
   CheckStep,
   Wanted,
@@ -32,6 +34,7 @@ export const tauriSite: SiteWindow = {
     const json = await invoke<string>('site_read');
     return JSON.parse(json) as SiteRead;
   },
+  readList: async () => JSON.parse(await invoke<string>('site_read_list')) as OwnListRead,
   show: (show) => invoke('site_show', { show }),
   close: () => invoke('site_close'),
   // The desktop has no cancel event: a closed window makes read() fail instead.
@@ -112,6 +115,8 @@ export function createBackend(): Backend {
     fetchBegin: (url) => invoke<FetchStep>('fetch_begin', { url }),
     fetchPage: (key, pageUrl, html) => invoke<FetchStep>('fetch_page', { key, pageUrl, html }),
     fetchDrop: (key) => invoke('fetch_drop', { key }),
+    readList: (html, pageUrl) => invoke<ListView>('read_list', { html, pageUrl }),
+    wantedAdd: (fics) => invoke<number>('wanted_add', { fics }),
     readSummary: (html, number) => invoke<SummaryFound>('read_summary', { html, number }),
     site: tauriSite,
     // Links from the browser extension wait in a folder. They are taken at start and when the app says more came.

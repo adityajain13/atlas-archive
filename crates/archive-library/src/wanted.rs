@@ -4,6 +4,7 @@
 
 use crate::error::{Error, Result};
 use crate::files::{self, write_atomic};
+use crate::source;
 use crate::types::{ImportOutcome, Site, Wanted};
 use crate::Library;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -160,8 +161,41 @@ impl Library {
             return Ok(None);
         }
         let title = format!("{} story {}", site_label(link.site.as_str()), link.number);
-        let conn = self.conn();
-        conn.execute(
+        self.add_waiting(&self.conn(), &key, url, link.site.as_str(), &title)?;
+        Ok(Some(key))
+    }
+
+    /// Adds fics chosen from a person's list on a site, each a link and its title, in one go.
+    /// Returns how many are waiting now that were not before.
+    pub fn wanted_add_many(&self, fics: &[(String, String)]) -> Result<usize> {
+        let mut fresh = Vec::new();
+        for (url, title) in fics {
+            let link =
+                archive_fetch::links::parse_link(url).map_err(|m| Error::Invalid(m.into()))?;
+            if !self.live_here(link.site.as_str(), &link.number)? {
+                fresh.push((link, url, source::tidy_title(title)));
+            }
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let mut added = 0;
+        for (link, url, title) in fresh {
+            added += self.add_waiting(&tx, &key_for(&link), url, link.site.as_str(), &title)?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// One waiting entry. A link that failed before waits again; one that waits already is left.
+    fn add_waiting(
+        &self,
+        conn: &Connection,
+        key: &str,
+        url: &str,
+        site: &str,
+        title: &str,
+    ) -> Result<usize> {
+        Ok(conn.execute(
             "INSERT INTO wanted (key, url, site, title, from_kind, state, reason, pdf, position, added_at)
              VALUES (?1, ?2, ?3, ?4, 'link', 'waiting', NULL, NULL,
                      (SELECT COALESCE(MAX(position), 0) + 1 FROM wanted), ?5)
@@ -169,12 +203,11 @@ impl Library {
             params![
                 key,
                 url.trim(),
-                link.site.as_str(),
+                site,
                 title,
                 files::now_rfc3339()
             ],
-        )?;
-        Ok(Some(key))
+        )?)
     }
 
     /// Stores a PDF's entry. Returns false when the entry was already there.

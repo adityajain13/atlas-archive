@@ -292,3 +292,26 @@ fn the_same_title_and_author_is_the_lost_book_and_not_a_living_one() {
         ImportOutcome::NewerCopy { fic_id, .. } if fic_id == id
     ));
 }
+
+#[test]
+fn fics_chosen_from_a_list_wait_under_their_own_names() {
+    let dir = TempDir::new("chosen");
+    let lib = Library::open(dir.path()).unwrap();
+    let list = [
+        ("https://archiveofourown.org/works/61", "Lamp Count"),
+        ("https://www.fanfiction.net/s/62/1/", "Quay Ledger"),
+    ]
+    .map(|(u, t)| (u.to_string(), t.to_string()));
+    assert_eq!(lib.wanted_add_many(&list).unwrap(), 2);
+    assert_eq!(lib.wanted_add_many(&list).unwrap(), 0, "they wait already");
+    let titles: Vec<String> = lib
+        .wanted_list()
+        .unwrap()
+        .into_iter()
+        .map(|w| w.title)
+        .collect();
+    assert_eq!(titles, ["Lamp Count", "Quay Ledger"]);
+    assert!(lib
+        .wanted_add_many(&[("https://example.com/1".into(), "No".into())])
+        .is_err());
+}

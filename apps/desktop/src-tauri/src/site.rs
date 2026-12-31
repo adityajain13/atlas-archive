@@ -18,6 +18,9 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// The reader script: a function expression that returns the JSON string. It is called as `(script)()`.
 #[cfg(desktop)]
 const READ_SITE_JS: &str = include_str!("read_site.js");
+/// The same for a person's own list of bookmarks or favourites.
+#[cfg(desktop)]
+const READ_LIST_JS: &str = include_str!("read_list.js");
 #[cfg(not(desktop))]
 const NOT_ON_PHONE: &str = "The site window is only available on the desktop app.";
 #[cfg(desktop)]
@@ -60,12 +63,12 @@ pub fn allowed_navigation(url: &Url) -> bool {
 }
 
 /// Opens a fic's page in the site window. The first call creates the window, hidden; later calls
-/// navigate it. Only a fic on AO3 or FF.net, or an FF.net author, is accepted, and the page opened is
+/// navigate it. Only a fic on AO3 or FF.net, an FF.net author, or a person's own list is accepted, and the page opened is
 /// the canonical one. Async, because on Windows making a window inside a plain command locks the app.
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn site_open(app: AppHandle, url: String) -> Result<(), String> {
-    let page = match archive_fetch::author_page(&url) {
+    let page = match archive_fetch::author_page(&url).or_else(|| archive_fetch::list_page(&url)) {
         Some(page) => page,
         None => {
             let link = archive_fetch::parse_link(&url).map_err(String::from)?;
@@ -164,12 +167,24 @@ fn start_ticks(app: AppHandle) {
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn site_read(app: AppHandle) -> Result<String, String> {
+    run_script(app, READ_SITE_JS).await
+}
+
+/// The same for the page of a person's own list, or the page where they sign in first.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn site_read_list(app: AppHandle) -> Result<String, String> {
+    run_script(app, READ_LIST_JS).await
+}
+
+#[cfg(desktop)]
+async fn run_script(app: AppHandle, script: &str) -> Result<String, String> {
     let window = app
         .get_webview_window(SITE_LABEL)
         .ok_or_else(|| WINDOW_GONE.to_string())?;
     let (tx, rx) = mpsc::channel::<String>();
     window
-        .eval_with_callback(format!("({READ_SITE_JS})()"), move |answer| {
+        .eval_with_callback(format!("({script})()"), move |answer| {
             let _ = tx.send(answer);
         })
         .map_err(|e| format!("The site page could not be read: {e}"))?;
@@ -224,6 +239,12 @@ pub async fn site_open(url: String) -> Result<(), String> {
 #[cfg(not(desktop))]
 #[tauri::command]
 pub async fn site_read() -> Result<String, String> {
+    Err(NOT_ON_PHONE.into())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn site_read_list() -> Result<String, String> {
     Err(NOT_ON_PHONE.into())
 }
 

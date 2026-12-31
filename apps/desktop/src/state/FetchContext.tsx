@@ -1,12 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, fetchPace } from '../api';
-import type { CheckReason, CheckResult, DueCheck, ImportOutcome, LinkView } from '../api/types';
+import type { CheckReason, CheckResult, DueCheck, ImportOutcome, LinkView, ListedFic } from '../api/types';
 import { errorText } from '../lib/errors';
-import { fetchFic, fetchSummary, GONE, TOO_LONG, type FetchDeps, type FicEnd } from '../lib/fetcher';
+import { fetchFic, fetchSummary, GONE, REAL_PACE, TOO_LONG, type FetchDeps, type FicEnd } from '../lib/fetcher';
 import { gapAfterCheck, runCheck, type CheckDeps, type CheckRun } from '../lib/checks';
 import { doneText, fetchNotice } from '../lib/fetchNotice';
 import { isAside, isFinished, newRow, summarise, type FetchRow, type FetchSummary } from '../lib/fetchRows';
 import { afterFailure, nextJob, REST_MS, resting } from '../lib/queue';
+import { readOwnList, type ListNeed, type ListSite } from '../lib/ownList';
 import { isAndroid } from '../lib/platform';
 import { useImport } from './ImportContext';
 
@@ -45,6 +46,13 @@ interface FetchState {
   retryWanted: () => void;
   // The link of a gone fic on the other site. ficId: the fic the copy belongs to. goneKey: the entry it replaces.
   getElsewhere: (url: string, from: { ficId?: number; goneKey?: string }) => Promise<void>;
+  // The person's bookmarks and favourites, as far as they were read since the app started.
+  lists: Record<ListSite, OwnList>;
+  // Reads the list. It goes before the fics that are being fetched. goOn: from where it stopped.
+  readList: (site: ListSite, goOn?: boolean) => void;
+  stopList: (site: ListSite) => void;
+  // Puts fics from the list in the queue.
+  addListed: (site: ListSite, fics: ListedFic[]) => Promise<void>;
   // Takes a row out of the list when it is not being fetched now (the wanted list's Remove).
   forget: (key: string) => void;
   // Makes fics from these PDFs of the wanted list, one after another. It goes on when the sheet closes.
@@ -61,6 +69,20 @@ export interface PdfUse {
   made: number;
   problems: Record<string, string>;
 }
+
+export interface OwnList {
+  status: 'idle' | 'waiting' | 'reading' | 'done' | 'stopped';
+  need: ListNeed | null;
+  items: ListedFic[];
+  total: number | null;
+  others: number;
+  // Why it stopped, and where it can go on from.
+  reason: string | null;
+  next: string | null;
+  // The keys that were put in the queue.
+  added: ReadonlySet<string>;
+}
+const NO_LIST: OwnList = { status: 'idle', need: null, items: [], total: null, others: 0, reason: null, next: null, added: new Set() };
 
 interface CheckJob {
   due: DueCheck;
@@ -90,6 +112,14 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   const summaries = useRef<SummaryJob[]>([]);
   const triesRef = useRef(new Map<string, number>());
   const checks = useRef<CheckJob[]>([]);
+  const [lists, setLists] = useState<Record<ListSite, OwnList>>({ ao3: NO_LIST, ffnet: NO_LIST });
+  const listsRef = useRef(lists);
+  const setList = useCallback((site: ListSite, fn: (l: OwnList) => OwnList) => {
+    listsRef.current = { ...listsRef.current, [site]: fn(listsRef.current[site]) };
+    setLists(listsRef.current);
+  }, []);
+  // The fic that made way for a list. It waits again, and goes on from the chapters it has.
+  const madeWay = useRef<string | null>(null);
   // Between two fics from the checks the site rests 20 to 40 seconds; the person's own fics never wait.
   const nextCheckAt = useRef(0);
   const restUntil = useRef<Partial<Record<'ao3' | 'ffnet', number>>>({});
@@ -172,6 +202,37 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   // Starts the next job, if none is running: the person's fics, then summaries, then checks (see lib/queue.ts).
   const pump = useCallback(() => {
     if (busy.current) return;
+    // The person waits in front of their list, so it goes first.
+    const listed = (['ao3', 'ffnet'] as const).find((s) => listsRef.current[s].status === 'waiting');
+    if (listed) {
+      busy.current = true;
+      madeWay.current = null;
+      const abort = new AbortController();
+      current.current = { key: `list-${listed}`, abort };
+      setList(listed, (l) => ({ ...l, status: 'reading', reason: null }));
+      void readOwnList(listed, listsRef.current[listed].next, abort.signal, {
+        site: api.site,
+        readPage: api.readList,
+        pace,
+        // The browser mock has no site to be careful with.
+        gapMs: pace.pollMs < REAL_PACE.pollMs ? 400 : 8000,
+        need: (need) => setList(listed, (l) => ({ ...l, need })),
+        page: (view) =>
+          setList(listed, (l) => {
+            const have = new Set(l.items.map((x) => x.key));
+            return { ...l, items: [...l.items, ...view.items.filter((x) => !have.has(x.key))], total: view.total ?? l.total, others: l.others + view.others };
+          }),
+      })
+        .then((end) =>
+          setList(listed, (l) => (end.end === 'done' ? { ...l, status: 'done', need: null, next: null } : { ...l, status: 'stopped', need: null, reason: end.reason, next: end.next })),
+        )
+        .finally(() => {
+          current.current = null;
+          busy.current = false;
+          pumpRef.current();
+        });
+      return;
+    }
     const now = Date.now();
     const waitingRows = rowsRef.current.filter((r) => r.state.status === 'waiting');
     // Nobody waits for an automatic summary, so it does not disturb a site that rests.
@@ -324,6 +385,9 @@ export function FetchProvider({ children }: { children: ReactNode }) {
             patch(key, (x) => (x.state.status === 'failed' ? { ...x, state: { ...x.state, pdfFic: made } } : x));
           })
           .catch(() => {});
+      } else if (madeWay.current === key) {
+        madeWay.current = null;
+        patch(key, (r) => ({ ...r, state: { status: 'waiting' } }));
       } else {
         patch(key, (r) => (r.state.status === 'cancelled' || r.state.status === 'adding' ? r : { ...r, state: { status: 'cancelled' } }));
         // Out of the way of the next one, and still in the list to try again.
@@ -339,7 +403,7 @@ export function FetchProvider({ children }: { children: ReactNode }) {
         busy.current = false;
         pumpRef.current();
       });
-  }, [pace, patch, write, start, onOutcome]);
+  }, [pace, patch, write, start, onOutcome, setList]);
 
   // The finally block calls the latest pump, so a chain of fics never calls a stale one.
   const pumpRef = useRef(pump);
@@ -535,6 +599,36 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     [addLinks, retry, forget],
   );
 
+  const readList = useCallback(
+    (site: ListSite, goOn = false) => {
+      if (listsRef.current[site].status === 'waiting' || listsRef.current[site].status === 'reading') return;
+      setList(site, (l) => (goOn ? { ...l, status: 'waiting' } : { ...NO_LIST, status: 'waiting', added: l.added }));
+      const row = rowsRef.current.find((r) => r.key === current.current?.key);
+      if (row && (row.state.status === 'working' || row.state.status === 'needs_you')) {
+        madeWay.current = row.key;
+        current.current?.abort.abort();
+      }
+      pumpRef.current();
+    },
+    [setList],
+  );
+
+  const stopList = useCallback(
+    (site: ListSite) => {
+      if (current.current?.key === `list-${site}`) current.current.abort.abort();
+      else setList(site, (l) => (l.status === 'waiting' ? { ...l, status: 'stopped' } : l));
+    },
+    [setList],
+  );
+
+  const addListed = useCallback(
+    async (site: ListSite, fics: ListedFic[]) => {
+      await api.wantedAdd(fics.map(({ url, title }) => ({ url, title })));
+      setList(site, (l) => ({ ...l, added: new Set([...l.added, ...fics.map((f) => f.key)]) }));
+    },
+    [setList],
+  );
+
   const usePdfs = useCallback((keys: string[]) => {
     const idle = pdfLeft.current.length === 0;
     const fresh = keys.filter((k) => !pdfLeft.current.includes(k));
@@ -690,8 +784,12 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       pdfUse,
       usePdfNow,
       getElsewhere,
+      lists,
+      readList,
+      stopList,
+      addListed,
     }),
-    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse, usePdfNow, getElsewhere],
+    [rows, addLinks, cancel, cancelAll, retry, checkForNewer, doCheck, decideNewer, clearFinished, showSite, getSummary, checkNow, pdfsUsed, refreshWanted, retryWanted, forget, usePdfs, pdfUse, usePdfNow, getElsewhere, lists, readList, stopList, addListed],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;

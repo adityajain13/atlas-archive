@@ -19,6 +19,8 @@ review list instead of being cut.
 
 The built-in reader is the same on Windows and Android: scroll or pages, four themes, bundled fonts or your own, contents, bookmarks and search. The spot and the bookmarks sync between the phone and the PC.
 
+On Windows it can also read your AO3 bookmarks and FF.net favourites: you sign in on the site's own page, the app reads the list one page at a time, and you choose which fics to add. It never sees or keeps your password.
+
 ## New chapters, old PDFs and a Kobo
 
 Ongoing fics are checked once a day and new chapters are added by themselves. Changes to chapters you already have are never taken without asking. A PDF from an old fic site is swapped for a fresh copy through the link inside it, or turned into a fic when the story is gone. A Kobo plugged into the PC gets every fic, and keeps up to date.

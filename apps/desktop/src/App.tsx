@@ -14,6 +14,7 @@ import { FicPage } from './screens/FicPage';
 import { Library } from './screens/Library';
 import { Review } from './screens/Review';
 import { Settings } from './screens/Settings';
+import { OwnListPage } from './screens/OwnListPage';
 import { NotFound } from './screens/NotFound';
 import { Loading } from './components/Loading';
 
@@ -62,6 +63,7 @@ export function App() {
                             </Suspense>
                           }
                         />
+                        <Route path="/mine/:site" element={<OwnListPage />} />
                         <Route path="/sync" element={<Sync />} />
                         <Route path="*" element={<NotFound />} />
                       </Routes>

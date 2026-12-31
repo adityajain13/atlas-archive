@@ -4,7 +4,7 @@
 
 use crate::{blocking, changed, AppState};
 use archive_library::{Site as LibSite, Wanted};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, State};
 
@@ -21,6 +21,31 @@ pub struct WantedFailed {
 pub async fn wanted_list(state: State<'_, AppState>) -> Result<Vec<Wanted>, String> {
     let lib = state.lib.clone();
     blocking(move || lib.wanted_list().map_err(|e| e.to_string())).await
+}
+
+/// A fic chosen from a person's own list.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Chosen {
+    url: String,
+    title: String,
+}
+
+/// Puts the chosen fics at the end of the list, under their own names. They are fetched one at a
+/// time like any other. Returns how many joined it.
+#[tauri::command]
+pub async fn wanted_add(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    fics: Vec<Chosen>,
+) -> Result<usize, String> {
+    let lib = state.lib.clone();
+    let added = blocking(move || {
+        let list: Vec<(String, String)> = fics.into_iter().map(|f| (f.url, f.title)).collect();
+        lib.wanted_add_many(&list).map_err(|e| e.to_string())
+    })
+    .await?;
+    tell(&app);
+    Ok(added)
 }
 
 /// The next fic to fetch, passing over sites that rest and fics the page already has.

@@ -138,6 +138,32 @@ export interface SummaryFound {
   author_url: string | null;
 }
 
+// A person's own list on a site, page by page: AO3 bookmarks, FF.net favourites.
+export interface ListedFic {
+  key: string;
+  url: string;
+  title: string;
+  author: string;
+  fandoms: string[];
+  pairing: string | null;
+  words: number | null;
+  known: LinkView['known'];
+}
+export interface ListView {
+  items: ListedFic[];
+  next: string | null;
+  total: number | null;
+  // Entries that are not a fic the app can get: a series, a deleted work.
+  others: number;
+}
+// account: the AO3 name of the person who is signed in.
+export interface OwnListRead {
+  kind: 'list' | 'sign_in' | 'signed_in' | 'check' | 'blocked' | 'loading';
+  url: string;
+  html: string | null;
+  account: string | null;
+}
+
 // What the site window's reader script reports. html is set for a fic, and for an author's page (list).
 export interface SiteRead {
   kind: SiteKind;

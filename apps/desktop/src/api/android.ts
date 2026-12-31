@@ -42,6 +42,8 @@ function awaitSave(path: string, name: string): Promise<SaveOutcome> {
 
 // The site window on the phone: the shell shows the page in front and answers each read with an event.
 export const androidSite: SiteWindow = {
+  // Own lists are read on the PC only; the fics then sync.
+  readList: () => Promise.reject(new Error('Your lists are read on the PC.')),
   async open(url, title) {
     androidBridge().siteOpen(url, title);
   },

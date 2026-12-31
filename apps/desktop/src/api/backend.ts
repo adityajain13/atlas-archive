@@ -7,6 +7,8 @@ import type {
   SearchResult,
   Spot,
   FetchStep,
+  ListView,
+  OwnListRead,
   LinkView,
   SiteRead,
   FandomRow,
@@ -139,6 +141,10 @@ export interface Backend {
   fetchDrop(key: string): Promise<void>;
   // Reads an FF.net page for the summary of one story.
   readSummary(html: string, number: string): Promise<SummaryFound>;
+  // One page of the person's AO3 bookmarks or FF.net favourites.
+  readList(html: string, pageUrl: string): Promise<ListView>;
+  // Puts fics chosen from it on the wanted list. Resolves with how many joined it.
+  wantedAdd(fics: { url: string; title: string }[]): Promise<number>;
   // Keeping fics current (spec-current.md). The PC and the phone ask what is due; each page of a check comes back
   // with the next address to load.
   checksDue(paired: boolean): Promise<DueCheck[]>;
@@ -196,6 +202,8 @@ export interface Backend {
 export interface SiteWindow {
   open(url: string, title: string): Promise<void>;
   read(): Promise<SiteRead>;
+  // The same for the page of a person's own list. PC only.
+  readList(): Promise<OwnListRead>;
   show(show: boolean): Promise<void>;
   close(): Promise<void>;
   // Calls cb when the person closes the site window (or presses Cancel on the phone) while it is in front.

@@ -7,6 +7,7 @@ pub mod details;
 pub mod epub;
 pub mod ffnet;
 pub mod links;
+pub mod lists;
 pub mod pacing;
 pub mod saved;
 pub mod session;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub use ffnet::{find_summary, SummaryFound};
 pub use links::{author_page, find_links, parse_link, FicRef, NOT_A_FIC_LINK};
+pub use lists::{list_page, read_list, ListItem, ListPage};
 pub use pacing::Pacer;
 pub use session::{Clock, FetchStep, Fetcher};
 pub use story::{Chapter, Facts, Fic};

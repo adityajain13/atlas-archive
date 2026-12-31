@@ -62,12 +62,12 @@ pub fn author_page(input: &str) -> Option<String> {
     Some(format!("https://{host}.fanfiction.net/u/{id}/"))
 }
 
-fn is_digits(s: &str) -> bool {
+pub(crate) fn is_digits(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_DIGITS && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Hosts that count as AO3: the bare name, www and m.
-fn ao3_host(host: &str) -> bool {
+pub(crate) fn ao3_host(host: &str) -> bool {
     matches!(
         host,
         "archiveofourown.org" | "www.archiveofourown.org" | "m.archiveofourown.org"
@@ -75,7 +75,7 @@ fn ao3_host(host: &str) -> bool {
 }
 
 /// Hosts that count as FF.net: the bare name, www and m.
-fn ffnet_host(host: &str) -> bool {
+pub(crate) fn ffnet_host(host: &str) -> bool {
     matches!(
         host,
         "fanfiction.net" | "www.fanfiction.net" | "m.fanfiction.net"

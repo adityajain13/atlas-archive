@@ -659,6 +659,26 @@ function LinksSection() {
   );
 }
 
+// The person's own lists on the two sites. Each opens on its own page, as it can be long.
+function AccountsSection() {
+  const { closeSheet } = useImport();
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="from-accounts">
+      <h3 id="from-accounts" className="text-base font-medium">
+        From your accounts
+      </h3>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Link to="/mine/ao3" onClick={closeSheet} className={btnSecondary}>
+          AO3 bookmarks
+        </Link>
+        <Link to="/mine/ffnet" onClick={closeSheet} className={btnSecondary}>
+          FF.net favourites
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 // Add fics: paste links, or choose files and watch their progress. Closing it does not stop an import or a fetch.
 export function AddFicsSheet() {
   const { sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, copying, queued, quiet } = useImport();
@@ -693,6 +713,7 @@ export function AddFicsSheet() {
       <div className="flex flex-col gap-8">
         {(!filesAtWork || rows.length > 0) && <LinksSection />}
         <WantedSection />
+        {!filesAtWork && !isAndroid() && <AccountsSection />}
 
         <div className={filesAtWork ? 'order-first flex flex-col gap-6' : 'flex flex-col gap-6 border-t border-line pt-6'}>
           {!filesAtWork && <h3 className="text-base font-medium">Or add files you have</h3>}
