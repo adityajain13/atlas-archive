@@ -214,8 +214,8 @@ export function AllFics() {
         </button>
       </div>
       <div id="fic-filters" role="group" aria-label="Filters" className={`${filtersOpen ? 'flex' : 'hidden'} mt-3 flex-wrap items-center gap-2 lg:mt-6 lg:flex`}>
-        <ManyPicker label="Fandom" any="All fandoms" many="fandoms" values={filters.fandom} onChange={pickFandoms} choices={fandomChoices} className="!max-w-[11rem]" />
-        <ManyPicker label="Pairing" any="All pairings" many="pairings" values={filters.pairing} onChange={(pairing) => update({ pairing })} choices={pairingChoices} className="!max-w-[11rem]" />
+        <ManyPicker label="Fandom" any="All fandoms" many="fandoms" values={filters.fandom} onChange={pickFandoms} choices={fandomChoices} className="!max-w-[11rem] min-[1800px]:!max-w-[18rem]" />
+        <ManyPicker label="Pairing" any="All pairings" many="pairings" values={filters.pairing} onChange={(pairing) => update({ pairing })} choices={pairingChoices} className="!max-w-[11rem] min-[1800px]:!max-w-[18rem]" />
         <ManyPicker label="Reading status" any="Any reading status" many="statuses" values={filters.reading} onChange={(reading) => update({ reading })} choices={READING} />
         <ManyPicker label="Length" any="Any length" many="lengths" values={filters.length} onChange={(length) => update({ length })} choices={LENGTHS} />
         <ManyPicker label="Story" any="Any story" many="story states" values={filters.story} onChange={(story) => update({ story })} choices={STORY} />
@@ -299,9 +299,9 @@ export function AllFics() {
             <colgroup>
               <col className="w-14" />
               <col />
-              <col className="w-[13%]" />
-              <col className="w-[14%]" />
-              <col className="w-[14%]" />
+              <col className="w-[13%] min-[1800px]:w-[11%]" />
+              <col className="w-[14%] min-[1800px]:w-[16%]" />
+              <col className="w-[14%] min-[1800px]:w-[20%]" />
               <col className="w-[110px]" />
               <col className="w-[130px]" />
             </colgroup>

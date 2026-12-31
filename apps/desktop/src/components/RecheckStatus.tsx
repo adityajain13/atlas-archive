@@ -60,7 +60,7 @@ export function RecheckStatus() {
   if (!at) return null;
   return (
     <div className="recheck-in relative" style={{ height: HEIGHT }}>
-      <div className="mx-auto max-w-[1440px] truncate px-6 text-sm leading-5 text-muted lg:px-10">
+      <div className="mx-auto max-w-[2200px] truncate px-6 text-sm leading-5 text-muted lg:px-10">
         {done ? (
           <span role="status">Every fic is rechecked.</span>
         ) : (

@@ -321,7 +321,7 @@
    window, and the bar keeps clear of them where the window is not wide enough for both. */
 /* Named twice to come before the bar's own padding. */
 .beside-controls.beside-controls {
-  padding-right: max(2.5rem, calc(150px - max(0px, (100vw - 1440px) / 2)));
+  padding-right: max(2.5rem, calc(150px - max(0px, (100vw - 2200px) / 2)));
 }
 
 /* The shelves of books behind the app: a shelf goes one repeat to the side and starts again, with no seam. */

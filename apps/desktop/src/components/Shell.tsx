@@ -76,10 +76,14 @@ function GearIcon() {
   );
 }
 
+// The pages that fill a wide window: covers and the table of fics. The others are text and buttons, whose lines would
+// grow too long to read.
+const WIDE = new Set(['/library', '/all']);
+
 // One page coming in. A page that opens with its cover flying in has that as its animation.
-function Page({ children }: { children: ReactNode }) {
-  const [cls] = useState(() => (isFlying() ? undefined : 'page-enter'));
-  return <div className={cls}>{children}</div>;
+function Page({ wide, children }: { wide: boolean; children: ReactNode }) {
+  const [cls] = useState(() => (isFlying() ? '' : 'page-enter'));
+  return <div className={`${cls} ${wide ? '' : 'max-w-[1360px]'}`}>{children}</div>;
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -106,7 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
       <header className={`sticky top-0 border-b border-line bg-ink ${desktop ? 'z-[60]' : 'z-30'}`} data-tauri-drag-region={desktop || undefined}>
         <div className="relative flex items-stretch" data-tauri-drag-region={desktop || undefined}>
-          <div className={`mx-auto flex min-h-[44px] min-w-0 max-w-[1440px] flex-1 flex-wrap items-center gap-x-2 px-6 py-2 lg:flex-nowrap lg:gap-4 lg:px-10 ${desktop ? 'beside-controls' : ''}`} data-tauri-drag-region={desktop || undefined}>
+          <div className={`mx-auto flex min-h-[44px] min-w-0 max-w-[2200px] flex-1 flex-wrap items-center gap-x-2 px-6 py-2 lg:flex-nowrap lg:gap-4 lg:px-10 ${desktop ? 'beside-controls' : ''}`} data-tauri-drag-region={desktop || undefined}>
             <span className="inline-flex min-h-11 shrink-0 cursor-default select-none items-center gap-2 text-lg font-semibold leading-none tracking-tight text-text lg:text-2xl xl:mr-2 xl:text-3xl" data-tauri-drag-region={desktop || undefined}>
               {/* The narrowest phones have no room for it. */}
               <Logo className="pointer-events-none hidden h-7 w-7 min-[376px]:block lg:h-9 lg:w-9 xl:h-10 xl:w-10" />
@@ -161,8 +165,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <RecheckStatus />
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-[1440px] px-6 pb-28 pt-6 lg:px-10 lg:pb-16 lg:pt-10">
-        <Page key={pathname}>{children}</Page>
+      <main id="main" className="mx-auto w-full max-w-[2200px] px-6 pb-28 pt-6 lg:px-10 lg:pb-16 lg:pt-10">
+        <Page key={pathname} wide={WIDE.has(pathname)}>{children}</Page>
       </main>
 
       <nav aria-label="Main" className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink lg:hidden">
