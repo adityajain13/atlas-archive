@@ -178,21 +178,21 @@ export function FixSheet({ ficId, spot, wide, onClose, onChanged, onDone }: Prop
             </p>
           )}
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={() => onDone('Saved.')} className={outlineBtn} style={outlineStyle}>
-              Only this one
+            <button type="button" onClick={() => void changeAll()} disabled={busy} className={outlineBtn} style={outlineStyle}>
+              Change them all
             </button>
+            {/* It has the focus, and stands where Save was, so a second press by accident changes nothing more. */}
             <button
               ref={offerRef}
               type="button"
-              onClick={() => void changeAll()}
-              // The keys that saved the line may still be down, and that is no answer to this question.
+              onClick={() => onDone('Saved.')}
+              // The keys that saved the line may still be down, which would close the question unread.
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && e.repeat) e.preventDefault();
               }}
-              disabled={busy}
               className={btnPrimary}
             >
-              Change them all
+              Only this one
             </button>
           </div>
         </div>

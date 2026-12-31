@@ -78,9 +78,10 @@ describe('Fix this line', () => {
     expect(save, 'Enter alone is a new line').not.toHaveBeenCalled();
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true });
     expect(save).toHaveBeenCalledTimes(1);
-    const all = await screen.findByRole('button', { name: 'Change them all' });
-    expect(fireEvent.keyDown(all, { key: 'Enter', ctrlKey: true, repeat: true })).toBe(false);
-    expect(fireEvent.keyDown(all, { key: 'Enter' })).toBe(true);
+    const one = await screen.findByRole('button', { name: 'Only this one' });
+    expect(document.activeElement, 'a second press changes nothing more').toBe(one);
+    expect(fireEvent.keyDown(one, { key: 'Enter', ctrlKey: true, repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(one, { key: 'Enter' })).toBe(true);
   });
 
   it('a save with no other places to change closes with "Saved."', async () => {
