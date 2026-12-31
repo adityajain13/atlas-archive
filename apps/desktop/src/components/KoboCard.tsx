@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api';
 import type { KoboView } from '../api/types';
 import { errorText } from '../lib/errors';
@@ -15,16 +14,6 @@ function useKobo(): KoboView | null {
   useEffect(load, []);
   useSubscription(api.onKoboChanged, load);
   return view;
-}
-
-export function KoboStatus() {
-  const kobo = useKobo();
-  if (!kobo || !kobo.running) return null;
-  return (
-    <Link to="/sync" className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-mossLight hover:underline lg:text-base">
-      Copying to your Kobo, {formatNumber(kobo.done)} of {formatNumber(kobo.total)}
-    </Link>
-  );
 }
 
 export function KoboCard() {

@@ -13,7 +13,7 @@ export function pcMeasure(margins: keyof typeof PC_SHARE, window: number, spread
   const want = spread ? Math.max(2 * least + SPREAD_GAP, window * Math.min(0.94, PC_SHARE[margins] * 1.4)) : Math.max(least, window * PC_SHARE[margins]);
   return Math.max(1, Math.floor(Math.min(want, window - PC_EDGE)));
 }
-export const SPREAD_GAP = 64;
+const SPREAD_GAP = 64;
 
 export interface PageLayout {
   column: number; // width of one column
