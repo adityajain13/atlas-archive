@@ -39,12 +39,12 @@ export function KoboCard() {
   const [error, setError] = useState<string | null>(null);
   if (!kobo) return null;
 
-  const cancel = async () => {
+  const act = async (run: () => Promise<void>, problem: string) => {
     setError(null);
     try {
-      await api.koboCancel();
+      await run();
     } catch (e) {
-      setError(errorText(e, 'The copy could not be stopped. Try again.'));
+      setError(errorText(e, problem));
     }
   };
 
@@ -65,12 +65,16 @@ export function KoboCard() {
       </p>
       {kobo.connected && kobo.name && !kobo.running && <p className="mt-1 text-sm text-muted lg:text-base">{kobo.name}</p>}
       {error && <Notice className="mt-3">{error}</Notice>}
-      {kobo.running && (
-        <div className="mt-4">
-          <button type="button" onClick={() => void cancel()} className={btnSecondary}>
-            Cancel
+      {kobo.running ? (
+        <button type="button" onClick={() => void act(api.koboCancel, 'The copy could not be stopped. Try again.')} className={`${btnSecondary} mt-4`}>
+          Stop
+        </button>
+      ) : (
+        kobo.connected && (
+          <button type="button" onClick={() => void act(api.koboSync, 'The copy could not start. Try again.')} className={`${btnSecondary} mt-4`}>
+            Copy now
           </button>
-        </div>
+        )
       )}
     </section>
   );

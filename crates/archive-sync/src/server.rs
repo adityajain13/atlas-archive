@@ -488,7 +488,7 @@ fn sync(shared: &Core, mut stream: TcpStream, phone_id_bytes: &[u8]) -> Result<(
         changes_out: summary.theirs.changed + summary.theirs.asks_added,
         quiet: summary.mine.quiet,
     };
-    let now = crate::client::now_rfc3339();
+    let now = archive_library::dates::now_iso();
     let _ = peers::update(&shared.data_dir, |list| {
         if let Some(p) = list.iter_mut().find(|p| p.id == phone_id) {
             p.last_sync = Some(now.clone());

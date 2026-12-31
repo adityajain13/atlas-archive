@@ -52,7 +52,7 @@ pub fn write(s: &Structured, facts: &PdfFacts) -> Result<Vec<u8>, PdfError> {
                 facts: Facts::default(),
                 chapters,
             };
-            epub::build(&fic, &now()).map_err(|_| PdfError::Damaged)
+            epub::build(&fic, &archive_core::dates::now_iso()).map_err(|_| PdfError::Damaged)
         }
         None => {
             let spec = archive_core::fixture::BookSpec {
@@ -93,12 +93,4 @@ fn para_xhtml(p: &Para) -> String {
         ""
     };
     format!("<p{class}>{inner}</p>")
-}
-
-fn now() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    epub::iso_time(secs)
 }

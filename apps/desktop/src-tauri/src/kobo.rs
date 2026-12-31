@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
 const POLL: Duration = Duration::from_secs(5);
@@ -195,7 +195,7 @@ fn start(
                     i.synced_at = Some(Instant::now());
                     if report.stopped.is_none() {
                         i.last = Some(KoboLast {
-                            at: now_text(),
+                            at: archive_library::dates::now_iso(),
                             written: report.written,
                             removed: report.removed,
                             failed: report.failed.len(),
@@ -319,32 +319,6 @@ fn apply_reading(lib: &Library, root: &Path, ids: &HashMap<String, i64>) -> Resu
         changed_any |= moved;
     }
     Ok(changed_any)
-}
-
-/// The time as text for the last-run line, in UTC.
-fn now_text() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let days = secs.div_euclid(86_400);
-    let rem = secs.rem_euclid(86_400);
-    // Civil date from a day count since 1970-01-01.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
 }
 
 #[tauri::command]

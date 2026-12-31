@@ -3,10 +3,11 @@
 //! restart in the middle of a fic.
 
 use crate::error::{Error, Result};
-use crate::files::{self, write_atomic};
+use crate::files::write_atomic;
 use crate::source;
 use crate::types::{ImportOutcome, Site, Wanted};
 use crate::Library;
+use archive_core::dates::now_iso;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::fs;
 use std::path::PathBuf;
@@ -205,7 +206,7 @@ impl Library {
                 url.trim(),
                 site,
                 title,
-                files::now_rfc3339()
+                now_iso()
             ],
         )?)
     }
@@ -233,7 +234,7 @@ impl Library {
                     title,
                     if url.is_some() { "waiting" } else { "no_link" },
                     sha,
-                    files::now_rfc3339()
+                    now_iso()
                 ],
             )? > 0
         };

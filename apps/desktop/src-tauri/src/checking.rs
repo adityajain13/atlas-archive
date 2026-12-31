@@ -12,7 +12,7 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
 /// How long a site waits after a block, a failed check, a login or a timeout.
@@ -67,10 +67,7 @@ impl CheckStep {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    archive_library::dates::now_secs() as u64
 }
 
 fn resting(checks: &Mutex<CheckState>) -> Vec<&'static str> {
@@ -182,7 +179,7 @@ fn ao3_step(lib: &Library, fic_id: i64, due: &DueCheck, html: &str) -> CheckStep
     let Ok(fic) = ao3::parse(html, &number) else {
         return CheckStep::done(CheckResult::Cannot);
     };
-    let Ok(bytes) = epub::build(&fic, &epub::iso_time(now_secs())) else {
+    let Ok(bytes) = epub::build(&fic, &archive_library::dates::iso_time(now_secs() as i64)) else {
         return CheckStep::done(CheckResult::Cannot);
     };
     match lib.check_ao3(fic_id, &bytes) {
@@ -352,10 +349,7 @@ mod tests {
 
     impl Dir {
         fn new(tag: &str) -> Dir {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
+            let nanos = archive_library::dates::now_nanos();
             let path = std::env::temp_dir().join(format!("atlas-checks-{tag}-{nanos}"));
             std::fs::create_dir_all(&path).unwrap();
             Dir(path)

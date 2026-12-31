@@ -3,8 +3,11 @@
 //! the page when anything was written.
 
 use crate::{blocking, changed, AppState};
-use archive_library::{EditSaved, EditSentence, FixItem, FixRef, TextSpan};
-use tauri::{AppHandle, State};
+use archive_library::{EditSaved, EditSentence, FixItem, FixRef, Library, TextSpan};
+use serde_json::json;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub async fn fixes_list(
@@ -154,4 +157,38 @@ pub async fn spelling_set(state: State<'_, AppState>, canadian: bool) -> Result<
             .map_err(|e| e.to_string())
     })
     .await
+}
+
+/// Makes old books' typo fixes again under the current rules, a little after start so the
+/// window is up first. The page is told at most every 5 seconds while it runs, and at the end.
+/// Then it looks now and then whether books wait again: the choice about Canadian spelling
+/// can change here or come with a sync.
+pub fn start_fix_refresh(app: AppHandle, lib: Arc<Library>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let cancel = AtomicBool::new(false);
+        let last = std::cell::Cell::new(None::<std::time::Instant>);
+        // How far the recheck is. `total` is 0 when none runs.
+        let show = |done: usize, total: usize| {
+            let _ = app.emit("recheck-progress", json!({ "done": done, "total": total }));
+        };
+        let tell = |done: usize, total: usize| {
+            show(done, total);
+            let due = last.get().is_none_or(|t| t.elapsed().as_secs() >= 5);
+            if due {
+                changed(&app);
+                last.set(Some(std::time::Instant::now()));
+            }
+        };
+        loop {
+            if lib.fixes_wait().unwrap_or(false) {
+                if let Err(e) = lib.refresh_fixes(&cancel, &tell) {
+                    eprintln!("Typo fixes could not be refreshed: {e}");
+                }
+                show(0, 0);
+                changed(&app);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+    });
 }

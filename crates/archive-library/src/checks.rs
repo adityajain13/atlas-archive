@@ -11,6 +11,7 @@ use crate::store;
 use crate::types::ImportOutcome;
 use crate::types::{FicStatus, ReadingStatus, Site};
 use crate::Library;
+use archive_core::dates::now_iso;
 use archive_core::epub::Epub;
 use archive_core::{Answers, Options};
 use rusqlite::{params, OptionalExtension};
@@ -600,7 +601,7 @@ impl Library {
             } else {
                 tx.execute(
                     "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 1)",
-                    params![id, sha, files::now_rfc3339()],
+                    params![id, sha, now_iso()],
                 )?;
             }
             // A check chose this copy, the same as a person choosing it.

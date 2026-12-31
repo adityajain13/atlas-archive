@@ -37,6 +37,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+pub use archive_core::dates;
 pub use error::{Error, Result};
 pub use sync::{AnswerState, ApplyReport, FandomState, FicState, LibraryState, Plan, Stamped};
 pub use types::*;

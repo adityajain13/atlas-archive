@@ -1,11 +1,12 @@
 //! Review: lists of pieces of text, saved answers, undo.
 
 use crate::error::{Error, Result};
-use crate::files::{format_unix, now_rfc3339, Layout};
+use crate::files::Layout;
 use crate::stamp;
 use crate::store::{self, StoredReport};
 use crate::types::{AnswerPick, Decision, ItemRef, PassageItem};
 use crate::Library;
+use archive_core::dates::{iso_time, now_iso};
 use archive_core::epub::Epub;
 use archive_core::report::{Category, Item, Outcome, Report};
 use regex::Regex;
@@ -326,7 +327,7 @@ impl Library {
                 [],
                 |r| r.get(0),
             )?;
-            let at = now_rfc3339();
+            let at = now_iso();
             let mut at_ms = stamp::next(&tx)?;
             let mut seen: HashSet<(i64, String)> = HashSet::new();
             for (i, (fic_id, key, word)) in rows.iter().enumerate() {
@@ -369,7 +370,7 @@ impl Library {
             };
             tx.execute("DELETE FROM answers WHERE batch = ?1", params![batch])?;
             let at_ms = stamp::next(&tx)?;
-            let at = format_unix(at_ms / 1000);
+            let at = iso_time(at_ms / 1000);
             let mut fics: Vec<i64> = Vec::new();
             for (fic_id, key) in &touched {
                 let before: Option<String> = tx

@@ -9,6 +9,7 @@ use crate::stamp;
 use crate::types::{ImportOutcome, ImportProgress, Site};
 use crate::wanted::pdf_sourced;
 use crate::Library;
+use archive_core::dates::now_iso;
 use archive_core::report::Outcome;
 use archive_core::{Answers, Options};
 use rusqlite::{params, OptionalExtension};
@@ -481,7 +482,7 @@ impl Library {
         let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 0)",
-            params![fic_id, sha, files::now_rfc3339()],
+            params![fic_id, sha, now_iso()],
         )?;
         tx.execute(
             "INSERT INTO pending_copies (token, fic_id, sha256) VALUES (?1, ?2, ?3)",
@@ -513,14 +514,14 @@ impl Library {
                     seed,
                     prepared.title,
                     prepared.author,
-                    files::now_rfc3339(),
+                    now_iso(),
                     stamp::random_hex()?
                 ],
             )?;
             let id = tx.last_insert_rowid();
             tx.execute(
                 "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 1)",
-                params![id, sha, files::now_rfc3339()],
+                params![id, sha, now_iso()],
             )?;
             tx.commit()?;
             id

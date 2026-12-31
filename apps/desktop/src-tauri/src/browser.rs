@@ -158,10 +158,7 @@ fn add(data: &Path, links: &[String], start: &dyn Fn() -> io::Result<()>) -> Ans
 fn leave_links(data: &Path, urls: &[String]) -> io::Result<()> {
     let dir = data.join(LINKS_DIR);
     std::fs::create_dir_all(&dir)?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = archive_library::dates::now_nanos();
     let name = format!("{nanos:024}-{}", std::process::id());
     let temp = dir.join(format!("{name}.part"));
     std::fs::write(&temp, urls.join("\n"))?;

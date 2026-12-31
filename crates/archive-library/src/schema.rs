@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn rfc3339_times_parse_to_the_same_instant_the_writer_uses() {
         let secs = 1_798_338_409_i64;
-        let text = crate::files::format_unix(secs);
+        let text = archive_core::dates::iso_time(secs);
         assert_eq!(stamp::parse_rfc3339_ms(&text), Some(secs * 1000), "{text}");
         assert_eq!(stamp::parse_rfc3339_ms("nope"), None);
     }

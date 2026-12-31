@@ -3,6 +3,7 @@
 use crate::error::Result;
 use crate::files::Layout;
 use crate::types::{FandomRef, FicStatus, FicSummary, ReadingStatus, Site};
+use archive_core::dates::iso_time;
 use archive_core::report::Report;
 use archive_core::{Answers, Decision as CoreDecision};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -289,7 +290,7 @@ pub fn summary(layout: &Layout, conn: &Connection, row: &FicRow) -> Result<FicSu
         cover,
         removed: row.removed,
         progress,
-        last_read_at: at.map(|ms| crate::files::format_unix(ms / 1000)),
+        last_read_at: at.map(|ms| iso_time(ms / 1000)),
         new_chapters,
         gone: gone != 0,
         typos_unsure: row.typos_unsure,

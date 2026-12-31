@@ -4,7 +4,6 @@
 //! place they point at is found again from the block text on every open.
 
 use crate::error::{Error, Result};
-use crate::files;
 use crate::reader_html::clean_chapter;
 use crate::reader_search::{self, BlockFold};
 use crate::source;
@@ -14,6 +13,7 @@ use crate::types::{
     Bookmark, ReaderBook, ReaderChapter, ReaderOpen, ReadingStatus, SearchHit, SearchResult, Spot,
 };
 use crate::Library;
+use archive_core::dates::now_iso;
 use archive_core::epub::{folder_of, resolve_href, Chapter, Epub};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -647,7 +647,7 @@ impl Library {
         self.with_book(id, |book| {
             let placed = book.place(spot)?;
             let bid = stamp::random_hex()?;
-            let created = files::now_rfc3339();
+            let created = now_iso();
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             let at = stamp::next(&tx)?;

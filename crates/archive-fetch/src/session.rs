@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 /// Largest page markup accepted. A long AO3 work is a few megabytes; this leaves plenty of room.
 pub const MAX_PAGE_BYTES: usize = 32 * 1024 * 1024;
@@ -39,10 +39,7 @@ impl Clock {
     pub fn now() -> Clock {
         Clock {
             at: Instant::now(),
-            unix: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0),
+            unix: archive_core::dates::now_secs() as u64,
         }
     }
 }
@@ -189,7 +186,7 @@ impl Fetcher {
     /// On failure the pages stay, so the fic can be tried again.
     fn finish(&mut self, saved: Saved, clock: Clock) -> Result<FetchStep, String> {
         let fic = fic_from_saved(&self.saved_root, &saved)?;
-        let bytes = epub::build(&fic, &epub::iso_time(clock.unix))?;
+        let bytes = epub::build(&fic, &archive_core::dates::iso_time(clock.unix as i64))?;
         let dir = self.out_root.join(job_name());
         fs::create_dir_all(&dir).map_err(|e| format!("The book could not be saved: {e}"))?;
         let path = dir.join(format!("{}.epub", file_stem(&fic)));
@@ -314,10 +311,7 @@ fn file_stem(fic: &Fic) -> String {
 }
 
 fn job_name() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = archive_core::dates::now_nanos();
     let n = JOB_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{JOB_PREFIX}{nanos}-{n}-{}", std::process::id())
 }

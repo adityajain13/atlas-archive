@@ -8,7 +8,6 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The folder the shell fills.
 const READY: &str = "ready";
@@ -101,10 +100,7 @@ fn job_dir_of(root: &Path, path: &Path) -> Option<PathBuf> {
 }
 
 fn job_name() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = archive_library::dates::now_nanos();
     let n = JOB_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{JOB_PREFIX}{nanos}-{n}-{}", std::process::id())
 }
@@ -118,10 +114,7 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str) -> Scratch {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
+            let nanos = archive_library::dates::now_nanos();
             let dir = std::env::temp_dir().join(format!(
                 "atlas-incoming-{name}-{}-{nanos}",
                 std::process::id()
