@@ -1,9 +1,10 @@
 import { useRef, useState, type RefObject } from 'react';
 import { api } from '../../api';
 import { wordsIn } from '../../components/reader/SelectionMenu';
-import { strikeText, type Selected, type SurfaceHandle } from '../../components/reader/Surface';
+import type { Selected, SurfaceHandle } from '../../components/reader/Surface';
 import { errorText } from '../errors';
 import { plural } from '../format';
+import { strikeText } from './highlight';
 import type { ShowNotice } from './useNotice';
 
 const UNDO_MS = 8000;

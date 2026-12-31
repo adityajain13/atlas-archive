@@ -12,7 +12,7 @@ use crate::Library;
 use archive_core::dates::now_iso;
 use archive_core::report::Outcome;
 use archive_core::{Answers, Options};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,6 +98,47 @@ pub(crate) fn seed_for(identity: &Identity, title: &str, author: &str) -> String
             sha256_hex(format!("{}|{}", title.to_lowercase(), author.to_lowercase()).as_bytes())
         }
     }
+}
+
+/// Stores a new book: its row, and its original file as the current one. Returns its id, which no
+/// other book ever had, a deleted one included.
+pub(crate) fn insert_book(
+    conn: &Connection,
+    prepared: &Prepared,
+    sha: &str,
+    added_at: &str,
+    uid: &str,
+) -> Result<i64> {
+    let identity = &prepared.identity;
+    conn.execute(
+        "INSERT INTO fics (id, site, site_number, seed, title, author, added_at, reading_status, uid) VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM (SELECT id FROM fics UNION SELECT fic_id FROM deleted)), ?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
+        params![
+            identity.site.as_str(),
+            identity.number,
+            seed_for(identity, &prepared.title, &prepared.author),
+            prepared.title,
+            prepared.author,
+            added_at,
+            uid
+        ],
+    )?;
+    let id = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 1)",
+        params![id, sha, now_iso()],
+    )?;
+    Ok(id)
+}
+
+/// The book a pending copy is for, and the copy's file.
+fn pending_copy(conn: &Connection, token: &str) -> Result<(i64, String)> {
+    conn.query_row(
+        "SELECT fic_id, sha256 FROM pending_copies WHERE token = ?1",
+        params![token],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()?
+    .ok_or(Error::NoPendingCopy)
 }
 
 impl Library {
@@ -502,27 +543,10 @@ impl Library {
         write_atomic(&self.layout.original(sha), bytes)?;
         let title = prepared.title.clone();
         let identity = prepared.identity.clone();
-        let seed = seed_for(&identity, &prepared.title, &prepared.author);
         let fic_id = {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
-            tx.execute(
-                "INSERT INTO fics (id, site, site_number, seed, title, author, added_at, reading_status, uid) VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM (SELECT id FROM fics UNION SELECT fic_id FROM deleted)), ?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
-                params![
-                    identity.site.as_str(),
-                    identity.number,
-                    seed,
-                    prepared.title,
-                    prepared.author,
-                    now_iso(),
-                    stamp::random_hex()?
-                ],
-            )?;
-            let id = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 1)",
-                params![id, sha, now_iso()],
-            )?;
+            let id = insert_book(&tx, &prepared, sha, &now_iso(), &stamp::random_hex()?)?;
             tx.commit()?;
             id
         };
@@ -548,14 +572,7 @@ impl Library {
         let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
         let fic_id = {
             let mut conn = self.conn();
-            let found: Option<(i64, String)> = conn
-                .query_row(
-                    "SELECT fic_id, sha256 FROM pending_copies WHERE token = ?1",
-                    params![token],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            let (fic_id, sha) = found.ok_or(Error::NoPendingCopy)?;
+            let (fic_id, sha) = pending_copy(&conn, token)?;
             let tx = conn.transaction()?;
             tx.execute(
                 "UPDATE originals SET current = 0 WHERE fic_id = ?1",
@@ -584,14 +601,7 @@ impl Library {
     pub fn discard_newer_copy(&self, token: &str) -> Result<()> {
         let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
         let mut conn = self.conn();
-        let found: Option<(i64, String)> = conn
-            .query_row(
-                "SELECT fic_id, sha256 FROM pending_copies WHERE token = ?1",
-                params![token],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let (fic_id, sha) = found.ok_or(Error::NoPendingCopy)?;
+        let (fic_id, sha) = pending_copy(&conn, token)?;
         let tx = conn.transaction()?;
         tx.execute(
             "DELETE FROM originals WHERE fic_id = ?1 AND sha256 = ?2 AND current = 0",

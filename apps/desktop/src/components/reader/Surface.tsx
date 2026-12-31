@@ -1,6 +1,7 @@
 // The text of one fic on screen. Scroll mode keeps a window of chapters around the reading line. Pages mode lays the
 // current chapter out in CSS columns and moves it by whole views. Both keep the spot through layout changes: the
 // block at the reading line is an anchor, and its place is put back after anything above it moves.
+import { clearHit, markHit } from '../../lib/reader/highlight';
 import { startsWithTitle } from '../../lib/reader/title';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type WheelEvent as RWheelEvent } from 'react';
 import { api } from '../../api';
@@ -19,7 +20,6 @@ const SLIDE_MS = 260;
 const PAGE_PAD_Y = 16;
 // Chapter text kept in memory at most.
 const CACHE_MAX = 7;
-const HIGHLIGHT = 'reader-hit';
 
 export interface Move {
   place: Place;
@@ -125,11 +125,6 @@ function listOf(r: { from: number; to: number }): number[] {
   return out;
 }
 
-const HIGHLIGHTS = (): { set(name: string, h: unknown): void; delete(name: string): void } | null => {
-  const css = (globalThis as unknown as { CSS?: { highlights?: { set(n: string, h: unknown): void; delete(n: string): void } } }).CSS;
-  return css?.highlights ?? null;
-};
-
 // A chapter's text. Lines made only of asterisks become centred breaks; the text itself is the cleaner's.
 function ChapterText({ html }: { html: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -141,49 +136,6 @@ function ChapterText({ html }: { html: string }) {
     }
   }, [html]);
   return <div ref={ref} className="reader-text" dangerouslySetInnerHTML={{ __html: html }} />;
-}
-
-function wrapInMarks(range: Range) {
-  const doc = document;
-  const walker = doc.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
-  const nodes: Text[] = [];
-  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-    if (range.intersectsNode(n)) nodes.push(n);
-  }
-  for (const n of nodes) {
-    let s = 0;
-    let e = n.data.length;
-    if (n === range.startContainer) s = range.startOffset;
-    if (n === range.endContainer) e = range.endOffset;
-    if (e <= s) continue;
-    let mid = n;
-    if (e < mid.data.length) mid.splitText(e);
-    if (s > 0) mid = mid.splitText(s);
-    const mark = doc.createElement('mark');
-    mark.className = HIGHLIGHT;
-    mid.parentNode?.insertBefore(mark, mid);
-    mark.appendChild(mid);
-  }
-}
-
-const GOING = 'reader-cut';
-// Draws a line through a text that is being deleted, until the chapter comes back without it. Returns what takes the
-// line off again.
-export function strikeText(range: Range): () => void {
-  const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
-  if (Ctor) HIGHLIGHTS()?.set(GOING, new Ctor(range));
-  return () => HIGHLIGHTS()?.delete(GOING);
-}
-
-function clearHighlight(root: HTMLElement) {
-  HIGHLIGHTS()?.delete(HIGHLIGHT);
-  for (const m of Array.from(root.querySelectorAll('mark.' + HIGHLIGHT))) {
-    const parent = m.parentNode;
-    if (!parent) continue;
-    while (m.firstChild) parent.insertBefore(m.firstChild, m);
-    parent.removeChild(m);
-    parent.normalize();
-  }
 }
 
 export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(props, ref) {
@@ -567,15 +519,12 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
   useLayoutEffect(() => {
     const root = wrapRef.current;
     if (!root) return;
-    clearHighlight(root);
+    clearHit(root);
     if (!hit) return;
     const block = findBlock(root, hit.spot.chapter, hit.spot.block);
     const range = block ? rangeInBlock(block, hit.spot.char, hit.len) : null;
     if (!range) return;
-    const highlights = HIGHLIGHTS();
-    const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
-    if (highlights && Ctor) highlights.set(HIGHLIGHT, new Ctor(range));
-    else wrapInMarks(range);
+    markHit(range);
   }, [hit, html, cur, range, pageAt, settingsKey, geoKey]);
 
   const turn = (dir: 1 | -1): boolean => {

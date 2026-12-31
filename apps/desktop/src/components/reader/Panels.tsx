@@ -3,7 +3,7 @@
 import { isSaveKey } from '../../lib/keys';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Bookmark, FontRow, SearchHit, Spot } from '../../api/types';
-import { focusables } from '../Dialog';
+import { trapFocus } from '../../lib/focusTrap';
 import { registerBack } from '../../lib/backStack';
 import { BUNDLED_FONTS, LINE_SPACING, SIZE_MAX, SIZE_MIN, type Margins, type Mode, type ProgressPref, type ReaderSettings, type Spacing, type SpreadPref, type ThemeId } from '../../lib/reader/settings';
 import { THEMES } from '../../lib/reader/themes';
@@ -44,39 +44,11 @@ export function PanelShell({
   }, [fit]);
 
   useEffect(() => {
-    const returnTo = document.activeElement as HTMLElement | null;
-    const root = panel.current;
-    const first = root?.querySelector<HTMLElement>('[data-autofocus]') ?? (root ? focusables(root)[0] : null);
-    first?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key !== 'Tab' || !root) return;
-      const items = focusables(root);
-      if (items.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const firstEl = items[0];
-      const lastEl = items[items.length - 1];
-      if (e.shiftKey && (document.activeElement === firstEl || !root.contains(document.activeElement))) {
-        e.preventDefault();
-        lastEl.focus();
-      } else if (!e.shiftKey && (document.activeElement === lastEl || !root.contains(document.activeElement))) {
-        e.preventDefault();
-        firstEl.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey, true);
+    const release = trapFocus(panel.current, () => onCloseRef.current());
     const unregister = registerBack(() => onCloseRef.current());
     return () => {
-      document.removeEventListener('keydown', onKey, true);
       unregister();
-      if (returnTo && document.contains(returnTo)) returnTo.focus();
+      release();
     };
   }, []);
 

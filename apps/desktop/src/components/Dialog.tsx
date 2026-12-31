@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { registerBack } from '../lib/backStack';
+import { trapFocus } from '../lib/focusTrap';
 
 // Nested dialogs share one scroll lock, so closing the inner one does not unlock the page under the outer one.
 let lockCount = 0;
@@ -15,12 +16,6 @@ function lockPage(): () => void {
     lockCount -= 1;
     if (lockCount === 0) document.body.style.overflow = savedOverflow;
   };
-}
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-export function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
 }
 
 interface DialogProps {
@@ -46,39 +41,11 @@ export function Dialog({ open, onClose, title, children, full = false, alert = f
 
   useLayoutEffect(() => {
     if (!open) return;
-    const returnTo = document.activeElement as HTMLElement | null;
     const unlock = lockPage();
-    const root = panel.current;
-    const first = root?.querySelector<HTMLElement>('[data-autofocus]') ?? (root ? focusables(root)[0] : null);
-    first?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && dismissable) {
-        e.preventDefault();
-        e.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (e.key !== 'Tab' || !root) return;
-      const items = focusables(root);
-      if (items.length === 0) {
-        e.preventDefault();
-        return;
-      }
-      const firstEl = items[0];
-      const lastEl = items[items.length - 1];
-      if (e.shiftKey && (document.activeElement === firstEl || !root.contains(document.activeElement))) {
-        e.preventDefault();
-        lastEl.focus();
-      } else if (!e.shiftKey && (document.activeElement === lastEl || !root.contains(document.activeElement))) {
-        e.preventDefault();
-        firstEl.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey, true);
+    const release = trapFocus(panel.current, dismissable ? () => onCloseRef.current() : null);
     return () => {
-      document.removeEventListener('keydown', onKey, true);
       unlock();
-      if (returnTo && document.contains(returnTo)) returnTo.focus();
+      release();
     };
   }, [open, dismissable]);
 

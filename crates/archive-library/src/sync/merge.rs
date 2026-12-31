@@ -122,27 +122,9 @@ impl Library {
             Ok(p) => p,
             Err(_) => return Ok(None),
         };
-        let identity = prepared.identity.clone();
-        let seed = seed_for(&identity, &prepared.title, &prepared.author);
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO fics (id, site, site_number, seed, title, author, added_at, reading_status, uid) VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM (SELECT id FROM fics UNION SELECT fic_id FROM deleted)), ?1, ?2, ?3, ?4, ?5, ?6, 'to_read', ?7)",
-            params![
-                identity.site.as_str(),
-                identity.number,
-                seed,
-                prepared.title,
-                prepared.author,
-                rf.added_at,
-                rf.uid
-            ],
-        )?;
-        let id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO originals (fic_id, sha256, added_at, current) VALUES (?1, ?2, ?3, 1)",
-            params![id, rf.current, now_iso()],
-        )?;
+        let id = insert_book(&tx, &prepared, &rf.current, &rf.added_at, &rf.uid)?;
         if rf.current_at > 0 {
             stamp::set(&tx, id, "original", rf.current_at)?;
         }

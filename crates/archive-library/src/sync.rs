@@ -10,7 +10,7 @@ use crate::build::{self, NO_AUTHOR, NO_TITLE};
 use crate::colour;
 use crate::error::{Error, Result};
 use crate::files::{self, sha256_hex, write_atomic};
-use crate::import::{seed_for, MAX_BYTES};
+use crate::import::{insert_book, MAX_BYTES};
 use crate::stamp;
 use crate::store::{self, FicRow};
 use crate::types::{FicStatus, ReadingStatus, RemovalAsk, Site};
