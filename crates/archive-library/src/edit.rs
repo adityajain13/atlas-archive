@@ -5,7 +5,7 @@ use crate::error::{Error, Result};
 use crate::source;
 use crate::stamp;
 use crate::store;
-use crate::types::{FandomRow, FicDetail, FicPatch, ReadingStatus, Site};
+use crate::types::{FandomRow, FicDetail, FicPatch, ReadingStatus, SeriesPart, Site};
 use crate::Library;
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashSet;
@@ -134,6 +134,21 @@ impl Library {
                 };
                 store::set_source(&tx, id, site, link.as_deref())?;
                 edited.push("source");
+            }
+            if let Some(list) = &patch.series {
+                let list: Vec<SeriesPart> = list
+                    .iter()
+                    .map(|s| SeriesPart {
+                        name: source::tidy_title(&s.name),
+                        ..s.clone()
+                    })
+                    .filter(|s| !s.name.is_empty())
+                    .collect();
+                tx.execute(
+                    "UPDATE fics SET series = ?2 WHERE id = ?1",
+                    params![id, serde_json::to_string(&list)?],
+                )?;
+                edited.push("series");
             }
             if let Some(r) = patch.reading_status {
                 tx.execute(

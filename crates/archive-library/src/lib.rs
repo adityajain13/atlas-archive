@@ -6,6 +6,7 @@
 //! short reads and commits, so long work (cleaning, rendering, reading files)
 //! never blocks reads from the UI.
 
+mod backup;
 mod build;
 pub mod checks;
 mod colour;
@@ -22,6 +23,7 @@ mod reader_search;
 mod rebuild;
 mod review;
 mod schema;
+mod shelves;
 mod source;
 mod stamp;
 mod store;
@@ -38,6 +40,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 pub use archive_core::dates;
+pub use backup::{finish_restore, BackupInfo};
 pub use error::{Error, Result};
 pub use sync::{AnswerState, ApplyReport, FandomState, FicState, LibraryState, Plan, Stamped};
 pub use types::*;

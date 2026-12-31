@@ -3,6 +3,8 @@
 //! progress with `import-progress` and ends with `library-changed`.
 
 #[cfg(desktop)]
+mod backup;
+#[cfg(desktop)]
 pub mod browser;
 mod checking;
 mod fandoms;
@@ -14,6 +16,7 @@ mod incoming;
 mod kobo;
 mod reader;
 mod review;
+mod search;
 mod site;
 mod syncing;
 mod typos;
@@ -37,6 +40,10 @@ pub struct AppState {
     fetcher: Arc<Mutex<archive_fetch::Fetcher>>,
     /// Checks of fics already in the library, kept current.
     checks: checking::Shared,
+    /// The number of the library search that runs. Another number ends it.
+    searching: Arc<AtomicU64>,
+    #[cfg(desktop)]
+    backup: Arc<backup::Shared>,
     /// The Kobo watch and copy state. The Kobo is a PC feature only.
     #[cfg(desktop)]
     kobo: Arc<kobo::Shared>,
@@ -95,6 +102,11 @@ pub fn run() {
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let incoming_root = app.path().app_cache_dir()?.join("incoming");
+            // A backup that was checked takes the library's place before it is opened.
+            #[cfg(desktop)]
+            if let Err(e) = archive_library::finish_restore(&data.join("library")) {
+                eprintln!("The backup could not be put in place: {e}");
+            }
             let lib = match syncing::open_library(&data.join("library")) {
                 Ok(lib) => lib,
                 Err(e) => {
@@ -142,6 +154,10 @@ pub fn run() {
             let kobo = kobo::Shared::new();
             #[cfg(desktop)]
             kobo::start_watch(app.handle().clone(), lib.clone(), kobo.clone());
+            #[cfg(desktop)]
+            let backup = backup::Shared::new(data.join("backup.json"));
+            #[cfg(desktop)]
+            backup::start_clock(app.handle().clone(), lib.clone(), backup.clone());
             typos::start_fix_refresh(app.handle().clone(), lib.clone());
             app.manage(AppState {
                 lib,
@@ -150,6 +166,9 @@ pub fn run() {
                 queue: Mutex::new(queue),
                 fetcher: Arc::new(Mutex::new(fetcher)),
                 checks,
+                searching: Arc::new(AtomicU64::new(0)),
+                #[cfg(desktop)]
+                backup,
                 #[cfg(desktop)]
                 kobo,
             });
@@ -184,6 +203,9 @@ pub fn run() {
             fics::remove_fic,
             fics::put_back_fic,
             fics::delete_fic,
+            fics::shelve,
+            fics::rename_shelf,
+            search::search_all,
             review::list_review,
             review::list_cuts,
             review::answer,
@@ -264,6 +286,20 @@ pub fn run() {
             typos::spelling,
             typos::spelling_set,
             #[cfg(desktop)]
+            backup::backup_state,
+            #[cfg(desktop)]
+            backup::backup_now,
+            #[cfg(desktop)]
+            backup::backup_pick_folder,
+            #[cfg(desktop)]
+            backup::backup_off,
+            #[cfg(desktop)]
+            backup::restore_pick,
+            #[cfg(desktop)]
+            backup::restore_start,
+            #[cfg(desktop)]
+            backup::restore_drop,
+            #[cfg(desktop)]
             kobo::kobo_state,
             #[cfg(desktop)]
             kobo::kobo_sync,
@@ -276,7 +312,9 @@ pub fn run() {
             // Exit asks a running Kobo copy to stop before its next book.
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = event {
-                app.state::<AppState>().kobo.cancel();
+                let state = app.state::<AppState>();
+                state.kobo.cancel();
+                state.backup.cancel();
             }
             #[cfg(not(desktop))]
             let _ = (app, event);

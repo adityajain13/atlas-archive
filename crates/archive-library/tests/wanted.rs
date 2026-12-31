@@ -4,7 +4,7 @@
 mod support;
 
 use archive_library::types::{ImportOutcome, ImportProgress};
-use archive_library::{Library, Site};
+use archive_library::{Library, ReadingStatus, Site};
 use lopdf::{dictionary, Dictionary, Document, Object, Stream, StringFormat};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -302,8 +302,12 @@ fn fics_chosen_from_a_list_wait_under_their_own_names() {
         ("https://www.fanfiction.net/s/62/1/", "Quay Ledger"),
     ]
     .map(|(u, t)| (u.to_string(), t.to_string()));
-    assert_eq!(lib.wanted_add_many(&list).unwrap(), 2);
-    assert_eq!(lib.wanted_add_many(&list).unwrap(), 0, "they wait already");
+    assert_eq!(lib.wanted_add_many(&list, false).unwrap(), 2);
+    assert_eq!(
+        lib.wanted_add_many(&list, false).unwrap(),
+        0,
+        "they wait already"
+    );
     let titles: Vec<String> = lib
         .wanted_list()
         .unwrap()
@@ -312,6 +316,28 @@ fn fics_chosen_from_a_list_wait_under_their_own_names() {
         .collect();
     assert_eq!(titles, ["Lamp Count", "Quay Ledger"]);
     assert!(lib
-        .wanted_add_many(&[("https://example.com/1".into(), "No".into())])
+        .wanted_add_many(&[("https://example.com/1".into(), "No".into())], false)
         .is_err());
+}
+
+#[test]
+fn a_fic_chosen_as_read_arrives_as_read() {
+    let dir = TempDir::new("wanted-read");
+    let lib = Library::open(dir.path()).unwrap();
+    let link = |n: u32| {
+        (
+            format!("https://archiveofourown.org/works/{n}"),
+            "Lamp".to_string(),
+        )
+    };
+    lib.wanted_add_many(&[link(71)], true).unwrap();
+    lib.wanted_add_many(&[link(72)], false).unwrap();
+    for (n, want) in [(71, ReadingStatus::Read), (72, ReadingStatus::ToRead)] {
+        let book = ao3_book(n, &format!("Lamp {n}"), "Ada Quill", "1/1");
+        let id = fic_id(&import_one(
+            &lib,
+            &write(dir.path(), &format!("{n}.epub"), &book),
+        ));
+        assert_eq!(lib.get_fic(id).unwrap().fic.reading_status, want);
+    }
 }

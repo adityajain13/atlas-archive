@@ -491,6 +491,14 @@ impl Library {
                 prepared.updated.clone(),
             );
             let changed = self.fill_locked(id, &fill)?;
+            if let Some(number) = &prepared.identity.number {
+                let found: Vec<_> = prepared
+                    .series
+                    .iter()
+                    .map(|s| (number.clone(), s.clone()))
+                    .collect();
+                self.series_found(&found)?;
+            }
             return Ok((
                 if changed {
                     CheckResult::Filled

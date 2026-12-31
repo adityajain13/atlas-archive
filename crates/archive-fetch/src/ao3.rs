@@ -157,6 +157,10 @@ fn read_facts(dl: &ElementRef<'_>, facts: &mut Facts) {
             }
             "dd" => {
                 let Some(k) = key.take() else { continue };
+                if k == "series" {
+                    facts.series = archive_core::details::series_in(&child.inner_html());
+                    continue;
+                }
                 let links: Vec<String> = child
                     .select(&sel("a"))
                     .map(|a| text_of(&a))

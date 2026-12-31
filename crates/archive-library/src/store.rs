@@ -4,6 +4,7 @@ use crate::error::Result;
 use crate::files::Layout;
 use crate::types::{FandomRef, FicStatus, FicSummary, ReadingStatus, Site};
 use archive_core::dates::iso_time;
+use archive_core::details::SeriesPart;
 use archive_core::report::Report;
 use archive_core::{Answers, Decision as CoreDecision};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -112,9 +113,11 @@ pub struct FicRow {
     pub translation_count: i64,
     pub typos_unsure: i64,
     pub typos_new: i64,
+    pub shelves: Vec<String>,
+    pub series: Vec<SeriesPart>,
 }
 
-const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count, uid, typos_unsure, typos_new";
+const FIC_COLUMNS: &str = "id, site, site_number, seed, title, author, pairing, words, chapters, reading_status, fic_status, summary, source_url, rating, language, characters, tags, published, updated, added_at, removed, cover_version, review_count, cut_count, translation_count, uid, typos_unsure, typos_new, shelves, series";
 
 fn row_to_fic(r: &Row<'_>) -> rusqlite::Result<FicRow> {
     let json_list = |s: String| -> Vec<String> { serde_json::from_str(&s).unwrap_or_default() };
@@ -148,6 +151,8 @@ fn row_to_fic(r: &Row<'_>) -> rusqlite::Result<FicRow> {
         translation_count: r.get(24)?,
         typos_unsure: r.get(26)?,
         typos_new: r.get(27)?,
+        shelves: json_list(r.get(28)?),
+        series: serde_json::from_str(&r.get::<_, String>(29)?).unwrap_or_default(),
     })
 }
 
@@ -295,6 +300,8 @@ pub fn summary(layout: &Layout, conn: &Connection, row: &FicRow) -> Result<FicSu
         gone: gone != 0,
         typos_unsure: row.typos_unsure,
         typos_new: row.typos_new,
+        shelves: row.shelves.clone(),
+        series: row.series.clone(),
     })
 }
 

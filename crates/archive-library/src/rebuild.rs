@@ -120,6 +120,12 @@ impl Library {
         } else {
             prepared.pairing.clone()
         };
+        // A series page can have named the series of a book whose own page did not.
+        let series = if edits.contains("series") || prepared.series.is_empty() {
+            snap.row.series.clone()
+        } else {
+            prepared.series.clone()
+        };
         // A value filled in by a check stays while the original still has nothing for it.
         let filled = self.filled_fields(id)?;
         let summary = if edits.contains("summary")
@@ -311,7 +317,7 @@ impl Library {
             }
             let version_now = version.clone();
             tx.execute(
-                "UPDATE fics SET title = ?2, author = ?3, pairing = ?4, words = ?5, chapters = ?6, fic_status = ?7, summary = ?8, source_url = ?9, rating = ?10, language = ?11, characters = ?12, tags = ?13, published = ?14, updated = ?15, cover_version = ?16, review_count = ?17, cut_count = ?18, translation_count = ?19, typos_unsure = ?20, typos_new = ?21, typo_rules = ?22, text_version = ?23 WHERE id = ?1",
+                "UPDATE fics SET title = ?2, author = ?3, pairing = ?4, words = ?5, chapters = ?6, fic_status = ?7, summary = ?8, source_url = ?9, rating = ?10, language = ?11, characters = ?12, tags = ?13, published = ?14, updated = ?15, cover_version = ?16, review_count = ?17, cut_count = ?18, translation_count = ?19, typos_unsure = ?20, typos_new = ?21, typo_rules = ?22, text_version = ?23, series = ?24 WHERE id = ?1",
                 params![
                     id,
                     title,
@@ -336,6 +342,7 @@ impl Library {
                     typo.typos_new,
                     typos::RULES,
                     typo.text_version,
+                    serde_json::to_string(&series)?,
                 ],
             )?;
             // A copy from another site was taken: the book lives there now, and is looked for there.

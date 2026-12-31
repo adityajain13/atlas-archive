@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shelve"
+description = "Enables the shelve command without any pre-configured scope."
+commands.allow = ["shelve"]
+
+[[permission]]
+identifier = "deny-shelve"
+description = "Denies the shelve command without any pre-configured scope."
+commands.deny = ["shelve"]

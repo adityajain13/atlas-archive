@@ -61,6 +61,18 @@ pub fn page(fic: &Fic) -> String {
         }
         body.push_str("</dd>");
     }
+    if !fic.facts.series.is_empty() {
+        body.push_str("<dt class=\"series\">Series:</dt><dd>");
+        for s in &fic.facts.series {
+            body.push_str(&format!(
+                "Part {} of <a href=\"https://archiveofourown.org/series/{}\">{}</a> ",
+                s.part,
+                s.number.as_deref().unwrap_or_default(),
+                escape(&s.name)
+            ));
+        }
+        body.push_str("</dd>");
+    }
     body.push_str("</dl>");
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\"><head><meta charset=\"utf-8\"/><title>About this book</title></head><body><h1>About this book</h1>{body}</body></html>"

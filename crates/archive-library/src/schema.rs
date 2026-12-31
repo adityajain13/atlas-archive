@@ -245,6 +245,18 @@ const V8_SQL: &str = r#"
 ALTER TABLE text_edits ADD COLUMN context TEXT;
 "#;
 
+/// The version this app writes.
+pub const VERSION: i64 = 9;
+
+/// Version 9: the person's own shelves and the series of a book, each a JSON list.
+const V9_SQL: &str = r#"
+ALTER TABLE fics ADD COLUMN shelves TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE fics ADD COLUMN series TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE wanted ADD COLUMN as_read INTEGER NOT NULL DEFAULT 0;
+-- Books from AO3 can name their series in the page that came with them, so they are read again.
+UPDATE fics SET typo_rules = 0 WHERE site = 'ao3';
+"#;
+
 /// Fills what version 2 needs from the rows already here. Runs in the same transaction
 /// as `V2_SQL`, so a failure leaves the library exactly as it was.
 fn migrate_v2_rows(conn: &Connection) -> Result<()> {
@@ -356,6 +368,12 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         tx.pragma_update(None, "user_version", 8)?;
         tx.commit()?;
     }
+    if version < 9 {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(V9_SQL)?;
+        tx.pragma_update(None, "user_version", VERSION)?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -394,7 +412,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, VERSION);
         let fics: i64 = conn
             .query_row("SELECT COUNT(*) FROM fics", [], |r| r.get(0))
             .unwrap();
@@ -489,7 +507,8 @@ mod tests {
             "DROP TABLE moves; DROP TABLE deleted; DROP TABLE pdf_sources; DROP TABLE wanted; DROP TABLE checks; DROP TABLE opened; DROP TABLE bookmarks; DROP TABLE spots;
              DROP TABLE text_edits; DROP TABLE fandom_merges;
              ALTER TABLE fics DROP COLUMN typos_unsure; ALTER TABLE fics DROP COLUMN typos_new;
-             ALTER TABLE fics DROP COLUMN typo_rules; ALTER TABLE fics DROP COLUMN text_version;",
+             ALTER TABLE fics DROP COLUMN typo_rules; ALTER TABLE fics DROP COLUMN text_version;
+             ALTER TABLE fics DROP COLUMN shelves; ALTER TABLE fics DROP COLUMN series;",
         )
         .unwrap();
 
@@ -497,7 +516,7 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, VERSION);
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM answers", [], |r| r.get(0))
             .unwrap();

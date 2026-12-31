@@ -137,6 +137,8 @@ impl Library {
             summary: stamped("summary", row.summary.clone().unwrap_or_default())?,
             fic_status: stamped("fic_status", row.fic_status.as_str().to_string())?,
             reading_status: stamped("reading_status", row.reading_status.as_str().to_string())?,
+            shelves: stamped("shelves", serde_json::to_string(&row.shelves)?)?,
+            series: stamped("series", serde_json::to_string(&row.series)?)?,
             source: {
                 let mut s = stamped(
                     "source",

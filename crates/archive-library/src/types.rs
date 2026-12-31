@@ -1,6 +1,7 @@
 //! Wire types from the shared contract. Serde names are snake_case, the same as
 //! the TypeScript types in `apps/desktop/src/api/types.ts`.
 
+pub use archive_core::details::SeriesPart;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +121,9 @@ pub struct FicSummary {
     pub typos_unsure: i64,
     /// Typo fixes applied without asking that the person has not looked at yet.
     pub typos_new: i64,
+    /// The person's own shelves the book stands on, by name.
+    pub shelves: Vec<String>,
+    pub series: Vec<SeriesPart>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +224,8 @@ pub struct FicPatch {
     pub summary: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<SourcePatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series: Option<Vec<SeriesPart>>,
 }
 
 /// Where a person says a book is from. A link names its site itself; with no link, `site` is
@@ -388,6 +394,16 @@ pub struct SearchHit {
 pub struct SearchResult {
     pub hits: Vec<SearchHit>,
     pub more: bool,
+}
+
+/// What a search of the whole library found in one book: how many places, and the first few,
+/// each with the title of its chapter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundIn {
+    pub fic_id: i64,
+    pub count: usize,
+    pub hits: Vec<SearchHit>,
+    pub titles: Vec<String>,
 }
 
 /// A font the person added. `path` is the file on disk, for `assetUrl()`.

@@ -10,7 +10,8 @@ use crate::source;
 use crate::stamp;
 use crate::store::{self, StoredReport};
 use crate::types::{
-    Bookmark, ReaderBook, ReaderChapter, ReaderOpen, ReadingStatus, SearchHit, SearchResult, Spot,
+    Bookmark, FoundIn, ReaderBook, ReaderChapter, ReaderOpen, ReadingStatus, SearchHit,
+    SearchResult, Spot,
 };
 use crate::Library;
 use archive_core::dates::now_iso;
@@ -18,6 +19,7 @@ use archive_core::epub::{folder_of, resolve_href, Chapter, Epub};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::fs;
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 /// Most hits one search returns.
@@ -31,6 +33,9 @@ const NOTE_MAX: usize = 2000;
 /// How far a spot may move to another chapter when its text is not found where it was.
 const CHAPTER_REACH: usize = 3;
 
+/// Places shown for each book when the whole library is searched.
+const HITS_SHOWN: usize = 3;
+
 /// Identifies the clean copy a cached book was read from.
 #[derive(Debug, Clone, PartialEq)]
 struct Fingerprint {
@@ -38,6 +43,18 @@ struct Fingerprint {
     modified: Option<SystemTime>,
     cover_version: String,
     builds: u64,
+}
+
+impl Fingerprint {
+    /// For a book that is opened once and not kept.
+    fn none() -> Fingerprint {
+        Fingerprint {
+            len: 0,
+            modified: None,
+            cover_version: String::new(),
+            builds: 0,
+        }
+    }
 }
 
 /// One chapter of the reader, with the path of its document in the clean copy.
@@ -324,20 +341,48 @@ impl OpenBook {
                         out.more = true;
                         return Ok(out);
                     }
-                    let (before, hit, after) = reader_search::context(&chars, f);
-                    out.hits.push(SearchHit {
-                        chapter: c as i64,
-                        block: b as i64,
-                        ch: f.start as i64,
-                        len: (f.end - f.start) as i64,
-                        before,
-                        hit,
-                        after,
-                    });
+                    out.hits.push(hit_at(c, b, &chars, f));
                 }
             }
         }
         Ok(out)
+    }
+
+    /// Every place with `needle`, counted, and the first few of them. Nothing is kept, so a
+    /// whole library can be gone through.
+    fn scan(&self, needle: &[char], show: usize) -> (usize, Vec<SearchHit>) {
+        let (mut count, mut hits) = (0, Vec::new());
+        for (c, slot) in self.chapters.iter().enumerate() {
+            let Some(entry) = self.epub.entry(&slot.path) else {
+                continue;
+            };
+            let page = clean_chapter(&String::from_utf8_lossy(&entry.data), &|_: &str| None);
+            for (b, text) in page.blocks.iter().enumerate() {
+                let found = reader_search::find_all(&reader_search::fold_block(text), needle);
+                if found.is_empty() {
+                    continue;
+                }
+                count += found.len();
+                let chars: Vec<char> = text.chars().collect();
+                for f in found.into_iter().take(show - hits.len()) {
+                    hits.push(hit_at(c, b, &chars, f));
+                }
+            }
+        }
+        (count, hits)
+    }
+}
+
+fn hit_at(c: usize, b: usize, chars: &[char], f: reader_search::Found) -> SearchHit {
+    let (before, hit, after) = reader_search::context(chars, f);
+    SearchHit {
+        chapter: c as i64,
+        block: b as i64,
+        ch: f.start as i64,
+        len: (f.end - f.start) as i64,
+        before,
+        hit,
+        after,
     }
 }
 
@@ -382,7 +427,7 @@ fn load_bookmarks(conn: &Connection, fic: i64) -> Result<Vec<Bookmark>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-fn set_status(tx: &Transaction, fic: i64, status: ReadingStatus) -> Result<()> {
+pub(crate) fn set_status(tx: &Transaction, fic: i64, status: ReadingStatus) -> Result<()> {
     tx.execute(
         "UPDATE fics SET reading_status = ?2 WHERE id = ?1",
         params![fic, status.as_str()],
@@ -433,6 +478,75 @@ impl OpenBook {
 }
 
 impl Library {
+    /// Opens the clean copy of a book, with nothing cleaned yet.
+    fn load_book(&self, id: i64, fingerprint: Fingerprint) -> Result<OpenBook> {
+        let epub = Epub::open(&fs::read(self.layout.clean(id))?)?;
+        let report = {
+            let conn = self.conn();
+            store::report(&conn, id)?
+        };
+        let chapters = chapter_slots(report.as_ref(), &epub);
+        let texts = (0..chapters.len()).map(|_| None).collect();
+        Ok(OpenBook {
+            fic_id: id,
+            fingerprint,
+            epub,
+            chapters,
+            texts,
+        })
+    }
+
+    /// Looks for `query` in every book, a few at a time. `found` hears of each book that is done,
+    /// with what was found in it, and answers whether to go on.
+    pub fn search_all(
+        &self,
+        query: &str,
+        found: &(dyn Fn(Option<FoundIn>) -> bool + Sync),
+    ) -> Result<()> {
+        let needle = reader_search::fold_block(query.trim()).chars;
+        if needle.is_empty() {
+            return Ok(());
+        }
+        let mut ids: Vec<i64> = {
+            let conn = self.conn();
+            let rows = store::all_fics(&conn)?;
+            rows.iter().filter(|r| !r.removed).map(|r| r.id).collect()
+        };
+        ids.reverse();
+        let left = Mutex::new(ids);
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1));
+        std::thread::scope(|s| {
+            for _ in 0..threads.clamp(1, 6) {
+                s.spawn(|| loop {
+                    let Some(id) = left.lock().unwrap_or_else(|e| e.into_inner()).pop() else {
+                        return;
+                    };
+                    // A book that cannot be read has nothing to show here; its own page says why.
+                    let hit = self
+                        .load_book(id, Fingerprint::none())
+                        .ok()
+                        .and_then(|book| {
+                            let (count, hits) = book.scan(&needle, HITS_SHOWN);
+                            let titles = hits
+                                .iter()
+                                .map(|h| book.chapters[h.chapter as usize].title.clone())
+                                .collect();
+                            (count > 0).then_some(FoundIn {
+                                fic_id: id,
+                                count,
+                                hits,
+                                titles,
+                            })
+                        });
+                    if !found(hit) {
+                        left.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    }
+                });
+            }
+        });
+        Ok(())
+    }
+
     /// Runs `f` on the open book, opening it first when it is not the one kept or when its
     /// clean copy has changed.
     pub(crate) fn with_book<T>(
@@ -463,21 +577,7 @@ impl Library {
             .is_some_and(|b| b.fic_id == id && b.fingerprint == fingerprint);
         if !fresh {
             *slot = None;
-            let bytes = fs::read(&clean)?;
-            let epub = Epub::open(&bytes)?;
-            let report = {
-                let conn = self.conn();
-                store::report(&conn, id)?
-            };
-            let chapters = chapter_slots(report.as_ref(), &epub);
-            let texts: Vec<Option<ChapterText>> = (0..chapters.len()).map(|_| None).collect();
-            *slot = Some(OpenBook {
-                fic_id: id,
-                fingerprint,
-                epub,
-                chapters,
-                texts,
-            });
+            *slot = Some(self.load_book(id, fingerprint)?);
         }
         let book = slot
             .as_mut()

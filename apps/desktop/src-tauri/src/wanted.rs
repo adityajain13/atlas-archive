@@ -31,17 +31,18 @@ pub struct Chosen {
 }
 
 /// Puts the chosen fics at the end of the list, under their own names. They are fetched one at a
-/// time like any other. Returns how many joined it.
+/// time like any other, and with `read` they arrive as read. Returns how many joined it.
 #[tauri::command]
 pub async fn wanted_add(
     app: AppHandle,
     state: State<'_, AppState>,
     fics: Vec<Chosen>,
+    read: bool,
 ) -> Result<usize, String> {
     let lib = state.lib.clone();
     let added = blocking(move || {
         let list: Vec<(String, String)> = fics.into_iter().map(|f| (f.url, f.title)).collect();
-        lib.wanted_add_many(&list).map_err(|e| e.to_string())
+        lib.wanted_add_many(&list, read).map_err(|e| e.to_string())
     })
     .await?;
     tell(&app);

@@ -77,6 +77,18 @@ fn get_row(conn: &Connection, key: &str) -> Result<Option<Row>> {
     Ok(conn.query_row(&sql, params![key], row_of).optional()?)
 }
 
+/// Whether the person asked for this fic to come in as one they have read.
+pub(crate) fn as_read(conn: &Connection, key: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT as_read FROM wanted WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
 /// The first 16 hex characters of the PDF's hash. Names a PDF that has no link.
 pub(crate) fn token_for(sha: &str) -> String {
     sha.chars().take(16).collect()
@@ -167,8 +179,9 @@ impl Library {
     }
 
     /// Adds fics chosen from a person's list on a site, each a link and its title, in one go.
+    /// With `read` they are marked as read when they arrive.
     /// Returns how many are waiting now that were not before.
-    pub fn wanted_add_many(&self, fics: &[(String, String)]) -> Result<usize> {
+    pub fn wanted_add_many(&self, fics: &[(String, String)], read: bool) -> Result<usize> {
         let mut fresh = Vec::new();
         for (url, title) in fics {
             let link =
@@ -181,7 +194,12 @@ impl Library {
         let tx = conn.transaction()?;
         let mut added = 0;
         for (link, url, title) in fresh {
-            added += self.add_waiting(&tx, &key_for(&link), url, link.site.as_str(), &title)?;
+            let key = key_for(&link);
+            added += self.add_waiting(&tx, &key, url, link.site.as_str(), &title)?;
+            tx.execute(
+                "UPDATE wanted SET as_read = ?2 WHERE key = ?1",
+                params![key, read],
+            )?;
         }
         tx.commit()?;
         Ok(added)

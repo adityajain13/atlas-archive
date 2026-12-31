@@ -19,6 +19,7 @@ pub const NO_AUTHOR: &str = "Unknown author";
 pub struct Prepared {
     pub clean: Vec<u8>,
     pub report: Report,
+    pub series: Vec<archive_core::details::SeriesPart>,
     pub identity: Identity,
     pub title: String,
     pub author: String,
@@ -120,6 +121,18 @@ pub fn prepare(original: &[u8], options: &Options, answers: &Answers) -> Result<
     };
     let fic_status = source::fic_status(ao3_chapters, details.status.as_deref());
 
+    // AO3's own EPUB has no details page as such: its first pages name the series.
+    let mut series = details.series.clone();
+    if series.is_empty() && identity.site == Site::Ao3 {
+        series = book
+            .chapters
+            .iter()
+            .take(2)
+            .filter_map(|ch| book.entry(&ch.path))
+            .flat_map(|e| archive_core::details::series_in(&String::from_utf8_lossy(&e.data)))
+            .collect();
+    }
+
     // Words and chapters come from the clean story text.
     let clean_book = Epub::open(&cleaned.epub)?;
     let mut chapter_words = BTreeMap::new();
@@ -150,6 +163,7 @@ pub fn prepare(original: &[u8], options: &Options, answers: &Answers) -> Result<
 
     Ok(Prepared {
         clean: cleaned.epub,
+        series,
         identity,
         title,
         author,

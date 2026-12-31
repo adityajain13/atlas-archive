@@ -13,7 +13,7 @@ use crate::files::{self, sha256_hex, write_atomic};
 use crate::import::{insert_book, MAX_BYTES};
 use crate::stamp;
 use crate::store::{self, FicRow};
-use crate::types::{FicStatus, ReadingStatus, RemovalAsk, Site};
+use crate::types::{FicStatus, ReadingStatus, RemovalAsk, SeriesPart, Site};
 use crate::Library;
 use archive_core::dates::{iso_time, now_iso};
 use archive_core::{Answers, Options};
@@ -102,6 +102,11 @@ pub struct FicState {
     /// versions do not send it.
     #[serde(default)]
     pub source: Stamped,
+    /// JSON lists: the person's shelves, and the series. Older versions do not send them.
+    #[serde(default)]
+    pub shelves: Stamped,
+    #[serde(default)]
+    pub series: Stamped,
     /// JSON array of fandom names, in order.
     pub fandoms: Stamped,
     pub answers: BTreeMap<String, AnswerState>,

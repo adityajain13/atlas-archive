@@ -136,13 +136,14 @@ pub struct ListedFic {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ListView {
+    name: Option<String>,
     items: Vec<ListedFic>,
     next: Option<String>,
     total: Option<u32>,
     others: u32,
 }
 
-/// Reads one page of a person's bookmarks or favourites that the site window showed.
+/// Reads one page of a person's bookmarks or favourites, or of a series, that the site window showed.
 #[tauri::command]
 pub async fn read_list(
     state: State<'_, AppState>,
@@ -153,12 +154,17 @@ pub async fn read_list(
     blocking(move || {
         let page = archive_fetch::read_list(&html, &page_url);
         let mut items = Vec::with_capacity(page.items.len());
+        let mut found = Vec::new();
         for item in page.items {
             let link = archive_fetch::parse_link(&item.url).map_err(String::from)?;
+            found.extend(item.series.iter().map(|s| (link.number.clone(), s.clone())));
             let known = known(&lib, link.site, &link.number)?;
             items.push(ListedFic { item, known });
         }
+        // The list also says which series the fics in the library are part of.
+        lib.series_found(&found).map_err(|e| e.to_string())?;
         Ok(ListView {
+            name: page.name,
             items,
             next: page.next,
             total: page.total,

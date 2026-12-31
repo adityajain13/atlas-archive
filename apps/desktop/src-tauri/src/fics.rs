@@ -46,6 +46,35 @@ pub async fn set_reading_status(
     Ok(())
 }
 
+/// Puts fics on one of the person's shelves, or takes them off it.
+#[tauri::command]
+pub async fn shelve(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<i64>,
+    shelf: String,
+    on: bool,
+) -> Result<(), String> {
+    let lib = state.lib.clone();
+    blocking(move || lib.shelve(&ids, &shelf, on).map_err(err)).await?;
+    changed(&app);
+    Ok(())
+}
+
+/// Gives a shelf another name, or with none takes it away. Its fics stay in the library.
+#[tauri::command]
+pub async fn rename_shelf(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    from: String,
+    to: Option<String>,
+) -> Result<(), String> {
+    let lib = state.lib.clone();
+    blocking(move || lib.rename_shelf(&from, to.as_deref()).map_err(err)).await?;
+    changed(&app);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn remove_fic(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
     let lib = state.lib.clone();

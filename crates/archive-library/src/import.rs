@@ -547,6 +547,12 @@ impl Library {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
             let id = insert_book(&tx, &prepared, sha, &now_iso(), &stamp::random_hex()?)?;
+            if let Some(number) = &identity.number {
+                let key = format!("{}-{number}", identity.site.as_str());
+                if crate::wanted::as_read(&tx, &key)? {
+                    crate::reader::set_status(&tx, id, crate::types::ReadingStatus::Read)?;
+                }
+            }
             tx.commit()?;
             id
         };

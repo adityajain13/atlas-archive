@@ -33,6 +33,39 @@ pub struct Details {
     pub favourites: Option<String>,
     pub follows: Option<String>,
     pub hits: Option<String>,
+    /// The series the work is part of, in the page's order. Older reports have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<SeriesPart>,
+}
+
+/// A work's place in a series.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeriesPart {
+    /// AO3's number of the series; none for one the person named.
+    #[serde(default)]
+    pub number: Option<String>,
+    pub name: String,
+    pub part: u32,
+}
+
+/// Every "Part 2 of <a href="/series/12">Name</a>" in some AO3 markup.
+pub fn series_in(src: &str) -> Vec<SeriesPart> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r#"(?s)\bPart\s+(?:<[^>]*>\s*)*(\d{1,4})\s*(?:<[^>]*>\s*)*\s+of\s*<a\b[^>]*href="[^"]*/series/(\d+)[^"]*"[^>]*>(.*?)</a>"#)
+            .expect("valid pattern")
+    });
+    let mut out: Vec<SeriesPart> = Vec::new();
+    for c in re.captures_iter(src) {
+        let (Ok(part), name) = (c[1].parse(), text_of(&c[3])) else {
+            continue;
+        };
+        let number = Some(c[2].to_string());
+        if !name.is_empty() && !out.iter().any(|s| s.number == number) {
+            out.push(SeriesPart { number, name, part });
+        }
+    }
+    out
 }
 
 /// Plain text of a details page, used as the item text.
@@ -71,6 +104,7 @@ fn non_empty_list(v: Vec<String>) -> Option<Vec<String>> {
 pub fn read(src: &str, meta: &Metadata) -> Details {
     let mut d = Details {
         source_url: source_link(src),
+        series: series_in(src),
         ..Details::default()
     };
     read_ao3_fields(src, &mut d);

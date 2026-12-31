@@ -26,6 +26,9 @@ pub struct Facts {
     pub words: Option<String>,
     /// AO3 "3/3" or "2/?", FF.net chapter count.
     pub chapters: Option<String>,
+    /// The series the work is part of (AO3).
+    #[serde(default)]
+    pub series: Vec<archive_core::details::SeriesPart>,
 }
 
 /// One chapter of the book, as it goes into the EPUB.

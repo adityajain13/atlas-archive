@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-shelf"
+description = "Enables the rename_shelf command without any pre-configured scope."
+commands.allow = ["rename_shelf"]
+
+[[permission]]
+identifier = "deny-rename-shelf"
+description = "Denies the rename_shelf command without any pre-configured scope."
+commands.deny = ["rename_shelf"]

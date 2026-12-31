@@ -5,8 +5,8 @@ mod support;
 
 use archive_library::checks::{CheckResult, Fill};
 use archive_library::{
-    Decision, FicPatch, ImportOutcome, ItemRef, Library, LibraryState, ReadingStatus, Site,
-    SourcePatch, Spot,
+    Decision, FicPatch, ImportOutcome, ItemRef, Library, LibraryState, ReadingStatus, SeriesPart,
+    Site, SourcePatch, Spot,
 };
 use support::*;
 
@@ -81,6 +81,29 @@ fn random_op(rng: &mut Rng, lib: &Library, dir: &TempDir, tpl: &[Vec<u8>]) {
                     ..Default::default()
                 };
                 let _ = lib.update_fic(id, patch);
+                match rng.pick(4) {
+                    0 => lib
+                        .shelve(&[id], ["Comfort", "Plane"][rng.pick(2)], rng.pick(3) > 0)
+                        .unwrap(),
+                    1 => lib
+                        .rename_shelf("Plane", [None, Some("Trips")][rng.pick(2)])
+                        .unwrap(),
+                    2 => {
+                        let series = vec![SeriesPart {
+                            number: None,
+                            name: "Tides".into(),
+                            part: 1 + rng.pick(4) as u32,
+                        }];
+                        let _ = lib.update_fic(
+                            id,
+                            FicPatch {
+                                series: Some(series),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    _ => {}
+                }
             }
         }
         2 => {

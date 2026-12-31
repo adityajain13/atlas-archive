@@ -334,6 +334,35 @@ impl Library {
             changed = true;
         }
 
+        for (field, l, r) in [
+            ("shelves", &local.shelves, &rf.shelves),
+            ("series", &local.series, &rf.series),
+        ] {
+            // Only a list as this version writes it is taken.
+            let fine = if field == "shelves" {
+                serde_json::from_str::<Vec<String>>(&r.value).is_ok()
+            } else {
+                serde_json::from_str::<Vec<SeriesPart>>(&r.value).is_ok()
+            };
+            if !fine || !stamped_wins(l, r) {
+                continue;
+            }
+            tx.execute(
+                &format!("UPDATE fics SET {field} = ?2 WHERE id = ?1"),
+                params![id, r.value],
+            )?;
+            if r.at > 0 {
+                stamp::set(&tx, id, field, r.at)?;
+                if field == "series" {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO edits (fic_id, field) VALUES (?1, 'series')",
+                        params![id],
+                    )?;
+                }
+            }
+            changed = true;
+        }
+
         if stamped_wins(&local.source, &rf.source) {
             if let Some((site, url)) = rf.source.value.split_once('|') {
                 let url = Some(url).filter(|u| crate::source::parse_source_url(u).is_some());

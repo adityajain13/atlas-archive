@@ -1,10 +1,11 @@
-//! A person's own list on a site: the bookmarks on AO3, the favourites on FF.net. The person
-//! signs in on the site's own page; the app only reads the lists that page then shows, one page
-//! at a time.
+//! A list on a site: the person's bookmarks on AO3, their favourites on FF.net, or a series on
+//! AO3. For their own lists the person signs in on the site's own page; the app only reads the
+//! lists that page then shows, one page at a time.
 
 use crate::links::{ao3_host, ffnet_host, is_digits, parse_link};
 use crate::xhtml::tidy;
 use crate::Site;
+use archive_core::details::{series_in, SeriesPart};
 use scraper::{ElementRef, Html, Selector};
 use serde::Serialize;
 use url::Url;
@@ -25,10 +26,14 @@ pub struct ListItem {
     pub fandoms: Vec<String>,
     pub pairing: Option<String>,
     pub words: Option<u32>,
+    /// The series the list says the work is part of (AO3).
+    pub series: Vec<SeriesPart>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ListPage {
+    /// The name of a series.
+    pub name: Option<String>,
     pub items: Vec<ListItem>,
     /// The page after this one.
     pub next: Option<String>,
@@ -65,6 +70,13 @@ pub fn list_page(input: &str) -> Option<String> {
                     None => at,
                 })
             }
+            ["series", n] if is_digits(n) => {
+                let at = format!("https://archiveofourown.org/series/{n}");
+                Some(match page("page") {
+                    Some(n) => format!("{at}?page={n}"),
+                    None => at,
+                })
+            }
             _ => None,
         };
     }
@@ -90,7 +102,12 @@ pub fn read_list(html: &str, page_url: &str) -> ListPage {
     let doc = Html::parse_fragment(html);
     let base = Url::parse(page_url).ok();
     let ao3 = base.as_ref().and_then(Url::host_str).is_some_and(ao3_host);
-    let mut page = if ao3 {
+    let series = base
+        .as_ref()
+        .is_some_and(|u| u.path().starts_with("/series/"));
+    let mut page = if ao3 && series {
+        series_works(&doc)
+    } else if ao3 {
         bookmarks(&doc)
     } else {
         favourites(&doc)
@@ -107,37 +124,9 @@ pub fn read_list(html: &str, page_url: &str) -> ListPage {
 fn bookmarks(doc: &Html) -> ListPage {
     let mut page = ListPage::default();
     for li in doc.select(&sel("li.bookmark")) {
-        let heading = li.select(&sel(".heading a[href*=\"/works/\"]")).next();
-        let Some((title, item)) = heading.and_then(|a| Some((a, item_of(Site::Ao3, a)?))) else {
-            page.others += 1;
-            continue;
-        };
-        let authors: Vec<String> = all(li, ".heading a[rel=\"author\"]");
-        let pairings = all(li, "li.relationships a.tag");
-        page.items.push(ListItem {
-            title: text(title),
-            author: if authors.is_empty() {
-                "Anonymous".into()
-            } else {
-                authors.join(", ")
-            },
-            fandoms: all(li, ".fandoms a.tag"),
-            // The library shows the first pairing of a fic too.
-            pairing: pairings.into_iter().find(|p| p.contains('/')),
-            words: li
-                .select(&sel("dd.words"))
-                .next()
-                .and_then(|d| number(&text(d))),
-            ..item
-        });
+        add_blurb(&mut page, li);
     }
-    page.next = doc
-        .select(&sel(
-            ".pagination li.next a[href], .pagination a[rel=\"next\"]",
-        ))
-        .next()
-        .and_then(|a| a.value().attr("href"))
-        .map(str::to_string);
+    page.next = next_page(doc);
     // "1 - 20 of 345 Bookmarks by quay", or "3 Bookmarks by quay".
     page.total = doc.select(&sel("h2.heading")).find_map(|h| {
         let t = text(h);
@@ -145,6 +134,61 @@ fn bookmarks(doc: &Html) -> ListPage {
         number(before.rsplit("of").next().unwrap_or(before))
     });
     page
+}
+
+/// The works of a series, in its order.
+fn series_works(doc: &Html) -> ListPage {
+    let mut page = ListPage::default();
+    for li in doc.select(&sel("li.work")) {
+        add_blurb(&mut page, li);
+    }
+    page.next = next_page(doc);
+    page.name = doc.select(&sel("h2.heading")).next().map(text);
+    page.total = doc
+        .select(&sel("dd.works"))
+        .next()
+        .and_then(|d| number(&text(d)));
+    page
+}
+
+fn next_page(doc: &Html) -> Option<String> {
+    doc.select(&sel(
+        ".pagination li.next a[href], .pagination a[rel=\"next\"]",
+    ))
+    .next()
+    .and_then(|a| a.value().attr("href"))
+    .map(str::to_string)
+}
+
+/// One entry of an AO3 list. One that is no work the app can get is only counted.
+fn add_blurb(page: &mut ListPage, li: ElementRef<'_>) {
+    let heading = li.select(&sel(".heading a[href*=\"/works/\"]")).next();
+    let Some((title, item)) = heading.and_then(|a| Some((a, item_of(Site::Ao3, a)?))) else {
+        page.others += 1;
+        return;
+    };
+    let authors: Vec<String> = all(li, ".heading a[rel=\"author\"]");
+    let pairings = all(li, "li.relationships a.tag");
+    page.items.push(ListItem {
+        title: text(title),
+        author: if authors.is_empty() {
+            "Anonymous".into()
+        } else {
+            authors.join(", ")
+        },
+        fandoms: all(li, ".fandoms a.tag"),
+        // The library shows the first pairing of a fic too.
+        pairing: pairings.into_iter().find(|p| p.contains('/')),
+        words: li
+            .select(&sel("dd.words"))
+            .next()
+            .and_then(|d| number(&text(d))),
+        series: li
+            .select(&sel("ul.series"))
+            .flat_map(|u| series_in(&u.html()))
+            .collect(),
+        ..item
+    });
 }
 
 fn favourites(doc: &Html) -> ListPage {
@@ -275,6 +319,7 @@ mod tests {
                 fandoms: vec!["Tidewatch".into(), "Saltroad & Co".into()],
                 pairing: Some("Ines/Marlow".into()),
                 words: Some(12345),
+                series: vec![],
             }
         );
         assert_eq!(
@@ -286,6 +331,37 @@ mod tests {
             HOME,
         );
         assert_eq!((last.total, last.next), (Some(3), None));
+    }
+
+    #[test]
+    fn a_series_gives_its_works_in_order_with_their_parts() {
+        let html = r##"<h2 class="heading">Harbour Lights</h2><dl class="series meta group"><dt>Stats:</dt><dd><dl class="stats"><dt class="works">Works:</dt><dd class="works">2</dd></dl></dd></dl>
+        <ul class="series work index group">
+          <li id="work_12" class="work blurb group"><h4 class="heading"><a href="/works/12">First Bell</a> by <a rel="author" href="/users/ada">ada</a></h4>
+            <ul class="series"><li>Part <strong>1</strong> of <a href="/series/77">Harbour Lights</a></li><li>Part <strong>3</strong> of <a href="/series/78">Side &amp; Back</a></li></ul>
+            <dl class="stats"><dd class="words">900</dd></dl></li>
+          <li id="work_13" class="work blurb group"><h4 class="heading"><a href="/works/13">Second Bell</a> by <a rel="author" href="/users/ada">ada</a></h4>
+            <ul class="series"><li>Part <strong>2</strong> of <a href="/series/77">Harbour Lights</a></li></ul></li></ul>"##;
+        let p = read_list(html, "https://archiveofourown.org/series/77");
+        assert_eq!(p.name.as_deref(), Some("Harbour Lights"));
+        assert_eq!((p.total, p.others, p.next), (Some(2), 0, None));
+        let parts: Vec<_> = p
+            .items
+            .iter()
+            .flat_map(|i| {
+                i.series
+                    .iter()
+                    .map(|s| (i.key.as_str(), s.name.as_str(), s.part))
+            })
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                ("ao3-12", "Harbour Lights", 1),
+                ("ao3-12", "Side & Back", 3),
+                ("ao3-13", "Harbour Lights", 2)
+            ]
+        );
     }
 
     #[test]
@@ -318,6 +394,7 @@ mod tests {
     fn only_the_pages_of_a_list_may_open() {
         for good in [
             "https://archiveofourown.org/users/login",
+            "https://archiveofourown.org/series/77?page=2",
             "https://archiveofourown.org/users/quay_reader/bookmarks?page=12",
             "https://www.fanfiction.net/favorites/story.php?p=2",
         ] {
@@ -326,6 +403,7 @@ mod tests {
         for bad in [
             "http://archiveofourown.org/users/login",
             "https://archiveofourown.org/users/quay/edit",
+            "https://archiveofourown.org/series/77/edit",
             "https://archiveofourown.org/users/logout",
             "https://archiveofourown.org.evil.com/users/login",
             "https://www.fanfiction.net/account/settings.php",

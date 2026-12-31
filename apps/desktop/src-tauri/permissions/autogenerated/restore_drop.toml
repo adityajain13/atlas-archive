@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-drop"
+description = "Enables the restore_drop command without any pre-configured scope."
+commands.allow = ["restore_drop"]
+
+[[permission]]
+identifier = "deny-restore-drop"
+description = "Denies the restore_drop command without any pre-configured scope."
+commands.deny = ["restore_drop"]

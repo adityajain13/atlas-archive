@@ -76,6 +76,7 @@ pub fn ao3_book(work: u32, title: &str, author: &str, status_chapters: &str) -> 
          <dt class=\"language\">Language:</dt><dd>English</dd>\
          <dt class=\"chapters\">Chapters:</dt><dd>{status_chapters}</dd>\
          <dt class=\"words\">Words:</dt><dd>1200</dd>\
+         <dt class=\"series\">Series:</dt><dd class=\"series\"><span class=\"position\">Part 2 of <a href=\"/series/77\">Harbour Lights</a></span></dd>\
          </dl></div>"
     );
     let start_note = "<div class=\"notes module\" role=\"complementary\"><h3 class=\"heading\">Notes:</h3>\
