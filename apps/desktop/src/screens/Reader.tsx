@@ -24,20 +24,11 @@ import { useReaderFonts } from '../lib/reader/useReaderFonts';
 import { useReaderKeys } from '../lib/reader/useReaderKeys';
 import { useSelectedText } from '../lib/reader/useSelectedText';
 import { nextInSeries } from '../lib/series';
+import { useWindowWidth } from '../lib/useWindowWidth';
 import { useIsDesktop } from '../lib/useIsDesktop';
 import { useLibrary } from '../state/LibraryContext';
 
 type Panel = 'contents' | 'search' | 'settings';
-
-function useWindowWidth(): number {
-  const [w, setW] = useState(() => (typeof window === 'undefined' ? 0 : window.innerWidth));
-  useEffect(() => {
-    const onResize = () => setW(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-  return w;
-}
 
 // The reader route. Keyed by fic, so opening another fic starts with fresh state.
 export function Reader() {
