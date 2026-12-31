@@ -80,6 +80,8 @@ export interface FicPatch {
   reading_status?: ReadingStatus;
   fic_status?: FicStatus;
   summary?: string | null;
+  // A link says its site itself. With no link, only the site is known.
+  source?: { site: Site; url: string | null };
 }
 export interface FandomRow extends FandomRef {
   fics: number;
@@ -272,6 +274,11 @@ export interface SpotPlace {
   chapter: number;
   block: number;
   char: number;
+}
+// A text selected in the reader, within one chapter.
+export interface TextSpan extends SpotPlace {
+  end_block: number;
+  end_char: number;
 }
 export interface SentenceAt {
   sentence: string;

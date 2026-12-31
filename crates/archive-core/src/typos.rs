@@ -70,6 +70,7 @@ pub struct Fix {
 ///
 /// When `everywhere` is set, `old` and `new` are a word or a few words, changed as
 /// whole words, case-sensitive, in the whole book. Otherwise they are a sentence in one block.
+/// With nothing in `new` it is a deletion, and `old` can be of any length.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edit {
     pub id: String,
@@ -286,6 +287,9 @@ pub fn run_spelt(
 }
 
 fn apply_edit(cur: &mut [Option<String>], edit: &Edit, problems: &mut Vec<String>) -> usize {
+    if edit.new.is_empty() && !edit.everywhere {
+        return crate::cut_text::apply_cut(cur, edit, problems);
+    }
     let old = normalize_query(&edit.old);
     if old.is_empty() || edit.old == edit.new {
         0
@@ -506,24 +510,27 @@ const PREFIXES: &[&str] = &[
 /// One visible character. `ch` is ' ' for any run of whitespace and '\n' for a `<br>`
 /// (a boundary that no rule crosses; its own source range is empty).
 #[derive(Debug, Clone, Copy)]
-struct Vis {
-    ch: char,
-    start: usize,
-    end: usize,
+pub(crate) struct Vis {
+    pub(crate) ch: char,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
     italic: bool,
     /// Inside a link, preformatted text or code, or part of a URL or address.
     skip: bool,
 }
 
-struct BlockVis {
-    vis: Vec<Vis>,
+pub(crate) struct BlockVis {
+    pub(crate) vis: Vec<Vis>,
     heading: bool,
-    divider: bool,
+    pub(crate) divider: bool,
+    /// The bytes it takes in the source, and whether that is only a part of an element.
+    pub(crate) span: (usize, usize),
+    pub(crate) run: bool,
 }
 
 const VOID_BREAK: &str = "br";
 
-fn block_vis(src: &str) -> Vec<BlockVis> {
+pub(crate) fn block_vis(src: &str) -> Vec<BlockVis> {
     let doc = blocks::parse(src);
     let spans: Vec<(usize, usize)> = doc.blocks.iter().map(|b| (b.start, b.end)).collect();
     let mut out: Vec<BlockVis> = doc
@@ -533,6 +540,8 @@ fn block_vis(src: &str) -> Vec<BlockVis> {
             vis: Vec::new(),
             heading: b.is_heading,
             divider: b.is_divider,
+            span: (b.start, b.end),
+            run: b.is_run,
         })
         .collect();
     let mut open: Vec<String> = Vec::new();
@@ -762,7 +771,7 @@ fn word_counts(sources: &[Option<String>]) -> HashMap<String, u32> {
 }
 
 /// Reads one chapter's text. A chapter that is missing or not UTF-8 gives `None`.
-fn chapter_text(book: &Epub, path: &str, problems: &mut Vec<String>) -> Option<String> {
+pub(crate) fn chapter_text(book: &Epub, path: &str, problems: &mut Vec<String>) -> Option<String> {
     let entry = book.entry(path)?;
     match String::from_utf8(entry.data.clone()) {
         Ok(text) => Some(text),

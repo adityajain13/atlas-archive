@@ -13,7 +13,7 @@ use crate::files::{self, format_unix, sha256_hex, write_atomic};
 use crate::import::{seed_for, MAX_BYTES};
 use crate::stamp;
 use crate::store::{self, FicRow};
-use crate::types::{FicStatus, ReadingStatus, RemovalAsk};
+use crate::types::{FicStatus, ReadingStatus, RemovalAsk, Site};
 use crate::Library;
 use archive_core::{Answers, Options};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -87,6 +87,10 @@ pub struct FicState {
     pub summary: Stamped,
     pub fic_status: Stamped,
     pub reading_status: Stamped,
+    /// Where the person says the book is from, as `site|link`; empty when they never said. Older
+    /// versions do not send it.
+    #[serde(default)]
+    pub source: Stamped,
     /// JSON array of fandom names, in order.
     pub fandoms: Stamped,
     pub answers: BTreeMap<String, AnswerState>,
@@ -544,6 +548,20 @@ impl Library {
             summary: stamped("summary", row.summary.clone().unwrap_or_default())?,
             fic_status: stamped("fic_status", row.fic_status.as_str().to_string())?,
             reading_status: stamped("reading_status", row.reading_status.as_str().to_string())?,
+            source: {
+                let mut s = stamped(
+                    "source",
+                    format!(
+                        "{}|{}",
+                        row.site.as_str(),
+                        row.source_url.as_deref().unwrap_or("")
+                    ),
+                )?;
+                if s.at == 0 {
+                    s.value.clear();
+                }
+                s
+            },
             fandoms: stamped("fandoms", serde_json::to_string(&names)?)?,
             answers,
             spot,
@@ -1260,6 +1278,19 @@ impl Library {
                 stamp::clear(&tx, id, field)?;
             }
             changed = true;
+        }
+
+        if stamped_wins(&local.source, &rf.source) {
+            if let Some((site, url)) = rf.source.value.split_once('|') {
+                let url = Some(url).filter(|u| crate::source::parse_source_url(u).is_some());
+                store::set_source(&tx, id, Site::parse(site), url)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO edits (fic_id, field) VALUES (?1, 'source')",
+                    params![id],
+                )?;
+                stamp::set(&tx, id, "source", rf.source.at)?;
+                changed = true;
+            }
         }
 
         let same_names = local.fandoms.at == rf.fandoms.at

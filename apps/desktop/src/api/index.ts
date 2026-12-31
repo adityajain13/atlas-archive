@@ -56,6 +56,7 @@ export const api: Backend & {
   editSentenceAt: async (ficId, spot) => (await load()).editSentenceAt(ficId, spot),
   editSave: async (ficId, spot, old, next) => (await load()).editSave(ficId, spot, old, next),
   editEverywhere: async (ficId, old, next) => (await load()).editEverywhere(ficId, old, next),
+  editCut: async (ficId, span) => (await load()).editCut(ficId, span),
   editRemove: async (ficId, id) => (await load()).editRemove(ficId, id),
   fixEdit: async (ficId, key, line, text) => (await load()).fixEdit(ficId, key, line, text),
   spelling: async () => (await load()).spelling(),

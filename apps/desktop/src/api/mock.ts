@@ -1,4 +1,5 @@
 // In-memory library for the browser and tests. Every title, name, author and passage here is invented.
+import { siteOfLink } from '../lib/filters';
 import type { Backend, DropEvent, SiteWindow } from './backend';
 import { findLinks } from '../lib/links';
 import { createMockSync } from './mockSync';
@@ -455,7 +456,8 @@ export function createMockBackend(): Backend {
       if (e.everywhere) {
         out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(e.old)}(?![\\p{L}\\p{N}])`, 'gu'), e.new);
       } else {
-        out = out.replace(e.old, e.new);
+        // A deletion can be several paragraphs.
+        for (const line of e.old.split('\n')) out = out.replace(line, e.new);
       }
     }
     return out;
@@ -637,6 +639,10 @@ export function createMockBackend(): Backend {
       if (patch.reading_status !== undefined) s.summary.reading_status = s.detail.reading_status = patch.reading_status;
       if (patch.fic_status !== undefined) s.summary.fic_status = s.detail.fic_status = patch.fic_status;
       if (patch.summary !== undefined) s.detail.summary = patch.summary;
+      if (patch.source) {
+        s.summary.site = s.detail.site = siteOfLink(patch.source.url ?? '') ?? patch.source.site;
+        s.detail.source_url = patch.source.url;
+      }
       if (patch.fandoms !== undefined) {
         for (const name of patch.fandoms) {
           if (!fandoms.some((f) => f.name.toLowerCase() === name.toLowerCase())) fandoms.push({ id: Math.max(...fandoms.map((f) => f.id), 100) + 1, name, colour: '#35424f' });
@@ -760,6 +766,20 @@ export function createMockBackend(): Backend {
       f.answered = true;
       f.state = f.state === 'fixed' ? 'fixed' : 'undone';
       const edit = { ...mockEdit(ficId, false, line, text, 1), answered: true };
+      edits.push(edit);
+      emitLibrary();
+      return edit.key;
+    },
+    async editCut(ficId, span) {
+      const doc = new DOMParser().parseFromString(editedText(ficId, await reader.readerChapter(ficId, span.chapter)), 'text/html');
+      const parts: string[] = [];
+      for (let b = span.block; b <= span.end_block; b += 1) {
+        const cps = Array.from(doc.querySelector(`[data-b="${b}"]`)?.textContent ?? '');
+        const part = cps.slice(b === span.block ? span.char : 0, b === span.end_block ? span.end_char : undefined).join('');
+        if (part.trim()) parts.push(part.trim());
+      }
+      if (parts.length === 0) throw new Error('There is no text to delete there.');
+      const edit = mockEdit(ficId, false, parts.join('\n'), '', 1);
       edits.push(edit);
       emitLibrary();
       return edit.key;

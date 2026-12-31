@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-cut"
+description = "Enables the edit_cut command without any pre-configured scope."
+commands.allow = ["edit_cut"]
+
+[[permission]]
+identifier = "deny-edit-cut"
+description = "Denies the edit_cut command without any pre-configured scope."
+commands.deny = ["edit_cut"]

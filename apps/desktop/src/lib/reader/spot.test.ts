@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { blocksInBox, charAtPoint, codePointCount, firstBlockAtY, rangeFor, spotTextOf, type RectOf } from './spot';
+import { blocksInBox, charAtPoint, codePointCount, firstBlockAtY, rangeFor, selectedSpan, spotTextOf, type RectOf } from './spot';
 
 // Blocks laid out one under the other, 30 px each, with a 10 px gap in one place for a chapter gap.
 function mount(html: string): HTMLElement {
@@ -89,5 +89,19 @@ describe('spot maths', () => {
 
   it('returns null for a block that is not mounted', () => {
     expect(rangeFor(root, { chapter: 5, block: 0, char: 0, text: '' })).toBeNull();
+  });
+
+  it('a selection becomes a place in code points, without the empty start of the next paragraph', () => {
+    const block = (c: number, b: number) => root.querySelector(`[data-chapter="${c}"] [data-b="${b}"]`) as HTMLElement;
+    const r = document.createRange();
+    r.setStart(block(0, 0).firstChild as Text, 8);
+    r.setEnd(block(0, 1), 0);
+    const one = selectedSpan(root, r);
+    const text = block(0, 0).textContent as string;
+    expect(one).toEqual({ span: { chapter: 0, block: 0, char: 8, end_block: 0, end_char: Array.from(text).length }, text: text.slice(8).trim() });
+    r.setEnd(block(1, 0), 1);
+    expect(selectedSpan(root, r)).toBe('chapters');
+    r.collapse(true);
+    expect(selectedSpan(root, r)).toBeNull();
   });
 });

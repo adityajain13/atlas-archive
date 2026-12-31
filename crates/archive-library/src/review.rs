@@ -95,41 +95,51 @@ impl Context {
 
     /// The last lines before the item, up to `CONTEXT_CHARS`, cut at a word.
     pub(crate) fn before(&self, item: &Item) -> Option<String> {
-        let head = self.source(item.chapter_index)?.get(..item.start)?;
-        // The head of the file holds its title and styles, which are not story text.
-        let head = head
-            .find("<body")
-            .and_then(|i| head[i..].find('>').map(|j| &head[i + j + 1..]))
-            .unwrap_or(head);
-        let text = plain_lines(head).join("\n");
-        let over = text.chars().count().saturating_sub(CONTEXT_CHARS);
-        let out = if over == 0 {
-            text
-        } else {
-            let tail: String = text.chars().skip(over).collect();
-            match tail.find(char::is_whitespace) {
-                Some(i) => format!("…{}", tail[i..].trim_start()),
-                None => tail,
-            }
-        };
-        (!out.is_empty()).then_some(out)
+        lines_before(self.source(item.chapter_index)?, item.start)
     }
 
     /// The first lines after the item, up to `CONTEXT_CHARS`, cut at a word.
     pub(crate) fn after(&self, item: &Item) -> Option<String> {
-        let tail = self.source(item.chapter_index)?.get(item.end..)?;
-        let text = plain_lines(tail).join("\n");
-        let out = if text.chars().count() <= CONTEXT_CHARS {
-            text
-        } else {
-            let head: String = text.chars().take(CONTEXT_CHARS).collect();
-            match head.rfind(char::is_whitespace) {
-                Some(i) => format!("{}…", head[..i].trim_end()),
-                None => head,
-            }
-        };
-        (!out.is_empty()).then_some(out)
+        lines_after(self.source(item.chapter_index)?, item.end)
     }
+}
+
+/// The last lines of a chapter's source before a place, as plain text.
+pub(crate) fn lines_before(source: &str, at: usize) -> Option<String> {
+    let head = source.get(..at)?;
+    // The head of the file holds its title and styles, which are not story text.
+    let head = head
+        .find("<body")
+        .and_then(|i| head[i..].find('>').map(|j| &head[i + j + 1..]))
+        .unwrap_or(head);
+    let text = plain_lines(head).join("\n");
+    let over = text.chars().count().saturating_sub(CONTEXT_CHARS);
+    let out = if over == 0 {
+        text
+    } else {
+        let tail: String = text.chars().skip(over).collect();
+        match tail.find(char::is_whitespace) {
+            Some(i) => format!("…{}", tail[i..].trim_start()),
+            None => tail,
+        }
+    };
+    (!out.is_empty()).then_some(out)
+}
+
+/// The first lines of a chapter's source after a place, as plain text.
+pub(crate) fn lines_after(source: &str, at: usize) -> Option<String> {
+    let tail = source.get(at..)?;
+    let text = plain_lines(tail).join("\n");
+    let out = if text.chars().count() <= CONTEXT_CHARS {
+        text
+    } else {
+        let head: String = text.chars().take(CONTEXT_CHARS).collect();
+        match head.rfind(char::is_whitespace) {
+            Some(i) => format!("{}…", head[..i].trim_end()),
+            None => head,
+        }
+    };
+    (!out.is_empty()).then_some(out)
 }
 
 fn passage(

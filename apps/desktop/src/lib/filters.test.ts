@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilters, lengthBucket, pairingsIn, parseFilters, serializeFilters, hasActiveFilter } from './filters';
+import { applyFilters, lengthBucket, siteOfLink, pairingsIn, parseFilters, serializeFilters, hasActiveFilter } from './filters';
 import { FIXTURE_FICS } from './fixtures';
 import type { FicSummary } from '../api/types';
 
@@ -75,15 +75,16 @@ describe('applying filters', () => {
     expect(serializeFilters(parseFilters(params('site=ffnet&site=ao3&site=ao3'))).toString()).toBe('site=ao3&site=ffnet');
   });
 
+  it('knows the site of a story link', () => {
+    expect(siteOfLink('https://archiveofourown.org/works/12/chapters/3')).toBe('ao3');
+    expect(siteOfLink(' m.fanfiction.net/s/45/1/A-Story ')).toBe('ffnet');
+    expect(siteOfLink('https://www.fanfiction.net/u/45')).toBeNull();
+    expect(siteOfLink('https://example.com/works/12')).toBeNull();
+  });
+
   it('filters by length buckets with the stated edges', () => {
-    expect(lengthBucket(9_999)).toBe('under10');
-    expect(lengthBucket(10_000)).toBe('10to50');
-    expect(lengthBucket(49_999)).toBe('10to50');
-    expect(lengthBucket(50_000)).toBe('50to100');
-    expect(lengthBucket(99_999)).toBe('50to100');
-    expect(lengthBucket(100_000)).toBe('100to200');
-    expect(lengthBucket(199_999)).toBe('100to200');
-    expect(lengthBucket(200_000)).toBe('over200');
+    const edges = [[0, 'under1'], [999, 'under1'], [1_000, '1to5'], [4_999, '1to5'], [5_000, '5to10'], [9_999, '5to10'], [10_000, '10to25'], [24_999, '10to25'], [25_000, '25to50'], [49_999, '25to50'], [50_000, '50to100'], [99_999, '50to100'], [100_000, '100to200'], [199_999, '100to200'], [200_000, 'over200']] as const;
+    for (const [words, bucket] of edges) expect(lengthBucket(words), String(words)).toBe(bucket);
     expect(run('length=over200')).toEqual([5]);
     expect(run('length=50to100').sort()).toEqual([4, 6, 9]);
   });

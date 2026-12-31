@@ -50,7 +50,7 @@ interface Place {
 
 const GAP = 6;
 const EDGE = 8;
-const TALLEST = 360;
+const TALLEST = 440;
 
 // Where the list goes: under the button, or above it when there is more room there.
 function placeFor(button: HTMLElement): Place {

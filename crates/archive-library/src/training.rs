@@ -27,6 +27,7 @@ impl Library {
             Option<String>,
             StoredReport,
             HashMap<String, String>,
+            Vec<(String, Option<String>)>,
         );
         let jobs: Vec<Job> = {
             let conn = self.conn();
@@ -41,13 +42,14 @@ impl Library {
                     .map(|(k, d, _)| (k, d))
                     .collect();
                 let sha = store::current_sha(&conn, row.id)?;
-                jobs.push((row, sha, stored, answers));
+                let deleted = store::deletions_of(&conn, row.id)?;
+                jobs.push((row, sha, stored, answers, deleted));
             }
             jobs
         };
         let mut answered = 0;
         let mut fics: Vec<Value> = Vec::new();
-        for (row, sha, stored, answers) in jobs {
+        for (row, sha, stored, answers, gone) in jobs {
             let ctx = Context::load(&self.layout, sha.as_deref(), &stored.report);
             let mut notes = Vec::new();
             for i in &stored.report.items {
@@ -74,6 +76,23 @@ impl Library {
                     "after": ctx.after(i),
                 }));
             }
+            // What the person deleted in the reader: notes that the rules missed, most of them.
+            let mut deleted = Vec::new();
+            for (text, context) in gone {
+                answered += 1;
+                let mut one = context
+                    .and_then(|c| serde_json::from_str::<Value>(&c).ok())
+                    .unwrap_or_else(|| json!({ "text": text }));
+                for key in ["text", "html"] {
+                    if let Some(t) = one[key].as_str().map(short) {
+                        one[key] = t.into();
+                    }
+                }
+                if let Some(c) = one["chapter"].as_u64() {
+                    one["chapter_title"] = json!(stored.chapter_labels.get(c as usize));
+                }
+                deleted.push(one);
+            }
             fics.push(json!({
                 "id": row.id,
                 "title": row.title,
@@ -81,13 +100,14 @@ impl Library {
                 "layout": stored.report.layout,
                 "chapters": stored.report.chapters.len(),
                 "notes": notes,
+                "deleted": deleted,
             }));
         }
         let mut typos = self.fixes_list(None)?;
-        typos.retain(|t| t.kind != "canadian");
+        typos.retain(|t| t.kind != "canadian" && !(t.kind == "mine" && t.new.is_empty()));
         answered += typos.iter().filter(|t| t.answered).count();
         let all = json!({
-            "format": 1,
+            "format": 2,
             "typo_rules": archive_core::typos::RULES,
             "fics": fics,
             "typos": typos,

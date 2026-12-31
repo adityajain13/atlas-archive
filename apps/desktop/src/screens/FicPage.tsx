@@ -1,3 +1,4 @@
+import { SITES, siteOfLink } from '../lib/filters';
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -618,6 +619,8 @@ function EditSheet({
   const { fics } = useLibrary();
   const knownPairings = useMemo(() => [...new Set((fics ?? []).flatMap((f) => splitPairings(f.pairing)))].sort((a, b) => a.localeCompare(b)), [fics]);
   const [status, setStatus] = useState(detail.fic_status);
+  const [site, setSite] = useState(detail.site);
+  const [link, setLink] = useState(detail.source_url ?? '');
   const [summary, setSummary] = useState(detail.summary ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -632,6 +635,8 @@ function EditSheet({
     setPairings(splitPairings(detail.pairing));
     setPairingInput('');
     setStatus(detail.fic_status);
+    setSite(detail.site);
+    setLink(detail.source_url ?? '');
     setSummary(detail.summary ?? '');
     setError(null);
     api
@@ -645,6 +650,12 @@ function EditSheet({
       setError('A fic needs a title.');
       return;
     }
+    const url = link.trim();
+    const moved = site !== detail.site || url !== (detail.source_url ?? '');
+    if (moved && url && !siteOfLink(url)) {
+      setError('The link must be a story on AO3 or FF.net.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -655,6 +666,7 @@ function EditSheet({
         pairing: joinPairings(withTyped(pairings, pairingInput, tidyPairing)),
         fic_status: status,
         summary: summary.trim() || null,
+        ...(moved ? { source: { site, url: url || null } } : {}),
       });
       await onSaved('Details saved.');
     } catch (e) {
@@ -708,6 +720,39 @@ function EditSheet({
             onChange={setStatus}
             choices={(['finished', 'ongoing', 'abandoned', 'unknown'] as const).map((s) => ({ value: s, label: FIC_STATUS_LABEL[s] }))}
             className="w-full !rounded-lg !px-3"
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-site" className="text-sm text-muted lg:text-base">
+            Source
+          </label>
+          <Picker
+            id="ed-site"
+            value={site}
+            onChange={(next) => {
+              setSite(next);
+              // A link to the other site no longer says where the fic is from.
+              if (link && siteOfLink(link) !== next) setLink('');
+            }}
+            choices={SITES}
+            className="w-full !rounded-lg !px-3"
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="ed-link" className="text-sm text-muted lg:text-base">
+            Story link
+          </label>
+          <input
+            id="ed-link"
+            type="url"
+            inputMode="url"
+            value={link}
+            placeholder="AO3 or FF.net link, if it has one"
+            onChange={(e) => {
+              setLink(e.target.value);
+              setSite(siteOfLink(e.target.value) ?? site);
+            }}
+            className={fieldCls}
           />
         </div>
         <div className="flex flex-col gap-2">

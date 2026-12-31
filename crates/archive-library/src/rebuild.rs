@@ -141,6 +141,25 @@ impl Library {
         } else {
             prepared.updated.clone()
         };
+        // Where the person says the book is from stays, until a copy taken later came from another
+        // story page.
+        let found = &prepared.identity;
+        let (said_at, copy_at) = {
+            let conn = self.conn();
+            (
+                crate::stamp::get(&conn, id, "source")?,
+                crate::stamp::get(&conn, id, "original")?,
+            )
+        };
+        let elsewhere = found.site != Site::Other
+            && found.number.is_some()
+            && (found.site != snap.row.site || found.number != snap.row.site_number);
+        let said = edits.contains("source") && !(elsewhere && copy_at > said_at);
+        let source_url = if said {
+            snap.row.source_url.clone()
+        } else {
+            found.source_url.clone()
+        };
         // A section of a site was taken for a fandom before.
         let kept: Vec<String> = snap
             .fandom_names
@@ -225,7 +244,7 @@ impl Library {
             title: title.clone(),
             author: author.clone(),
             fandoms: shown.iter().map(|(n, _)| n.clone()).collect(),
-            source_url: prepared.identity.source_url.clone(),
+            source_url: source_url.clone(),
         };
         let clean_out = build::export(&typo.epub, &export_meta, &big_bytes)?;
 
@@ -302,7 +321,7 @@ impl Library {
                     prepared.chapters,
                     fic_status.as_str(),
                     summary,
-                    prepared.identity.source_url,
+                    source_url,
                     prepared.rating,
                     prepared.language,
                     serde_json::to_string(&prepared.characters)?,
@@ -320,16 +339,15 @@ impl Library {
                 ],
             )?;
             // A copy from another site was taken: the book lives there now, and is looked for there.
-            let found = &prepared.identity;
-            if let Some(number) = found.number.as_deref().filter(|n| {
-                found.site != Site::Other
-                    && (found.site != snap.row.site || Some(*n) != snap.row.site_number.as_deref())
-            }) {
+            if let Some(number) = found.number.as_deref().filter(|_| elsewhere && !said) {
                 let moved = tx.execute(
                     "UPDATE fics SET site = ?2, site_number = ?3 WHERE id = ?1
                      AND NOT EXISTS (SELECT 1 FROM fics WHERE site = ?2 AND site_number = ?3 AND id <> ?1)",
                     params![id, found.site.as_str(), number],
                 )?;
+                if edits.contains("source") {
+                    crate::stamp::set(&tx, id, "source", copy_at)?;
+                }
                 if moved > 0 {
                     tx.execute(
                         "UPDATE checks SET gone = 0, tries = 0, checked_at = ?2 WHERE fic_id = ?1",

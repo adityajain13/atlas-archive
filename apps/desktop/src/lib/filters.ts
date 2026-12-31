@@ -3,14 +3,22 @@ import type { FicSummary, ReadingStatus, Site } from '../api/types';
 import { fold } from './fold';
 import { sortFics, type SortDir, type SortKey } from './sortFics';
 
-export type LengthBucket = 'under10' | '10to50' | '50to100' | '100to200' | 'over200';
+export type LengthBucket = 'under1' | '1to5' | '5to10' | '10to25' | '25to50' | '50to100' | '100to200' | 'over200';
 export const LENGTHS: { value: LengthBucket; label: string }[] = [
-  { value: 'under10', label: 'Under 10k' },
-  { value: '10to50', label: '10k to 50k' },
+  { value: 'under1', label: 'Under 1k' },
+  { value: '1to5', label: '1k to 5k' },
+  { value: '5to10', label: '5k to 10k' },
+  { value: '10to25', label: '10k to 25k' },
+  { value: '25to50', label: '25k to 50k' },
   { value: '50to100', label: '50k to 100k' },
   { value: '100to200', label: '100k to 200k' },
   { value: 'over200', label: 'Over 200k' },
 ];
+// The site of a story's link; null for anything else.
+export function siteOfLink(link: string): 'ao3' | 'ffnet' | null {
+  const m = /^(?:https?:\/\/)?(?:www\.|m\.)?(archiveofourown\.org\/(?:collections\/[^/]+\/)?works|fanfiction\.net\/s)\/\d+/i.exec(link.trim());
+  return m ? (m[1].toLowerCase().startsWith('archive') ? 'ao3' : 'ffnet') : null;
+}
 export const SITES: { value: Site; label: string }[] = [
   { value: 'ao3', label: 'AO3' },
   { value: 'ffnet', label: 'FF.net' },
@@ -87,8 +95,11 @@ export function serializeFilters(f: Filters): URLSearchParams {
 }
 
 export function lengthBucket(words: number): LengthBucket {
-  if (words < 10_000) return 'under10';
-  if (words < 50_000) return '10to50';
+  if (words < 1_000) return 'under1';
+  if (words < 5_000) return '1to5';
+  if (words < 10_000) return '5to10';
+  if (words < 25_000) return '10to25';
+  if (words < 50_000) return '25to50';
   if (words < 100_000) return '50to100';
   if (words < 200_000) return '100to200';
   return 'over200';

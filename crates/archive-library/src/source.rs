@@ -29,6 +29,15 @@ pub fn parse_source_url(url: &str) -> Option<(Site, String)> {
     Some((site, c[3].to_string()))
 }
 
+/// The plain address of a story.
+pub fn story_page(site: Site, number: &str) -> Option<String> {
+    match site {
+        Site::Ao3 => Some(format!("https://archiveofourown.org/works/{number}")),
+        Site::Ffnet => Some(format!("https://www.fanfiction.net/s/{number}/1/")),
+        Site::Other => None,
+    }
+}
+
 /// The https link to the web page, only for the two sites we open.
 pub fn is_allowed_source(url: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();

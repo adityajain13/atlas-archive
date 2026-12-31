@@ -31,6 +31,7 @@ import type {
   FixRef,
   SentenceAt,
   SpotPlace,
+  TextSpan,
   EditSaved,
 } from './types';
 
@@ -72,6 +73,8 @@ export interface Backend {
   editSave(ficId: number, spot: SpotPlace, sentenceOld: string, sentenceNew: string): Promise<EditSaved>;
   // Changes a word or a few words in the whole book. Resolves with the number of places changed.
   editEverywhere(ficId: number, old: string, next: string): Promise<number>;
+  // Deletes a selected text. Resolves with the id of the edit, for editRemove to bring it back.
+  editCut(ficId: number, span: TextSpan): Promise<string>;
   editRemove(ficId: number, id: string): Promise<void>;
   // Own words in place of a fix: `line` is what the clean copy says there now. Gives the id of the edit it became.
   fixEdit(ficId: number, key: string, line: string, text: string): Promise<string>;

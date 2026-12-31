@@ -7,11 +7,13 @@ import type { Bookmark, FicDetail, ReaderBook, ReadingStatus, SearchHit, Spot, S
 import { BottomBar, HitBar, ProgressLine, TopBar, TopStrip } from '../components/reader/Chrome';
 import { ContentsPanel, SearchPanel, SettingsPanel } from '../components/reader/Panels';
 import { FixSheet } from '../components/reader/FixSheet';
-import { Surface, type Hit, type Move, type SurfaceHandle } from '../components/reader/Surface';
+import { SelectionMenu, wordsIn } from '../components/reader/SelectionMenu';
+import { strikeText, Surface, type Hit, type Move, type Selected, type SurfaceHandle } from '../components/reader/Surface';
 import '../components/reader/reader.css';
 import { useSync } from '../state/SyncContext';
 import { useIsDesktop } from '../lib/useIsDesktop';
 import { errorText } from '../lib/errors';
+import { plural } from '../lib/format';
 import { ownFamily } from '../lib/reader/fonts';
 import { createSaver, type Place, type Saver } from '../lib/reader/saver';
 import { useReaderFonts } from '../lib/reader/useReaderFonts';
@@ -73,6 +75,8 @@ function ReaderFor({ id }: { id: number }) {
   const [panel, setPanel] = useState<Panel | null>(null);
   // The word held for the fix sheet ("Fix this line"), or null when it is shut.
   const [fixAt, setFixAt] = useState<SpotPlace | null>(null);
+  // The selected text whose menu is open.
+  const [picked, setPicked] = useState<Selected | null>(null);
   const panelRef = useRef<Panel | null>(null);
   panelRef.current = panel;
   const [contentsTab, setContentsTab] = useState<'chapters' | 'bookmarks'>('chapters');
@@ -288,6 +292,38 @@ function ReaderFor({ id }: { id: number }) {
     barsTouched.current = true;
     setBarsOn((v) => !v);
   }, []);
+
+  // Selected text goes from the story for good, and can be brought back here or from Review.
+  const deleting = useRef(false);
+  const deletePicked = async (p: Selected) => {
+    setPicked(null);
+    if (deleting.current) return;
+    deleting.current = true;
+    const unstrike = strikeText(p.range);
+    window.getSelection()?.removeAllRanges();
+    try {
+      const key = await api.editCut(id, p.span);
+      await surface.current?.reload();
+      const bringBack = () =>
+        void api.editRemove(id, key).then(
+          () => surface.current?.reload(),
+          (e: unknown) => showNotice(errorText(e, 'The text could not be brought back. Try from Review.')),
+        );
+      showNotice(`Deleted ${plural(wordsIn(p.text), 'word', 'words')}.`, bringBack, 8000);
+    } catch (e) {
+      showNotice(errorText(e, 'That text could not be deleted. Try again.'));
+    } finally {
+      unstrike();
+      deleting.current = false;
+    }
+  };
+  const copyPicked = (p: Selected) => {
+    setPicked(null);
+    navigator.clipboard?.writeText(p.text).then(
+      () => showNotice('Copied.'),
+      () => showNotice('The text could not be copied.'),
+    );
+  };
 
   const onSurfaceNotice = useCallback((text: string) => showNotice(text), [showNotice]);
 
@@ -603,7 +639,13 @@ function ReaderFor({ id }: { id: number }) {
           // A held word opens the sheet only when no other panel is open over the text.
           if (panel === null) setFixAt({ chapter: spot.chapter, block: spot.block, char: spot.char });
         }}
+        onSelected={(sel) => {
+          if (panel === null) setPicked(sel);
+        }}
       />
+      {picked && (
+        <SelectionMenu picked={picked} onDelete={() => void deletePicked(picked)} onCopy={() => copyPicked(picked)} onClose={() => setPicked(null)} />
+      )}
 
       {barsOn && (
         <TopBar

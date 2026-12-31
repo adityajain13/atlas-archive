@@ -4,10 +4,10 @@
 import { startsWithTitle } from '../../lib/reader/title';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type WheelEvent as RWheelEvent } from 'react';
 import { api } from '../../api';
-import type { ReaderChapter, Spot } from '../../api/types';
+import type { ReaderChapter, Spot, TextSpan } from '../../api/types';
 import { columnCount, pageLayout, pcMeasure, PHONE_PADDING, SPREAD_GAP, translateFor, turnPage, viewCount, viewOfColumn, type PageLayout } from '../../lib/reader/pages';
 import { type Place } from '../../lib/reader/saver';
-import { blocksIn, blocksInBox, boxRect, findBlock, firstBlockAtY, rangeInBlock, spotFor, type Box } from '../../lib/reader/spot';
+import { blocksIn, blocksInBox, boxRect, findBlock, firstBlockAtY, rangeInBlock, selectedSpan, spotFor, type Box } from '../../lib/reader/spot';
 import { LINE_SPACING, type ReaderSettings } from '../../lib/reader/settings';
 import { createHold, type Hold } from '../../lib/reader/hold';
 
@@ -45,7 +45,7 @@ export interface SurfaceHandle {
   // A place part way through a chapter, for the slider. The block is worked out from the chapter's text.
   goFraction(chapter: number, fraction: number): void;
   // Loads the chapters on screen again (after a change to the text) and keeps the reading place.
-  reload(): void;
+  reload(): Promise<void>;
 }
 
 export interface SurfaceProps {
@@ -64,6 +64,16 @@ export interface SurfaceProps {
   onNotice(text: string): void;
   // A word held (touch) or right-clicked or double-clicked (mouse): the place of that word.
   onHold(spot: Spot): void;
+  // A right click on selected text (mouse only): what is selected, and where the click was.
+  onSelected?(picked: Selected): void;
+}
+
+export interface Selected {
+  span: TextSpan;
+  text: string;
+  range: Range;
+  x: number;
+  y: number;
 }
 
 interface Snap {
@@ -156,6 +166,15 @@ function wrapInMarks(range: Range) {
   }
 }
 
+const GOING = 'reader-cut';
+// Draws a line through a text that is being deleted, until the chapter comes back without it. Returns what takes the
+// line off again.
+export function strikeText(range: Range): () => void {
+  const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
+  if (Ctor) HIGHLIGHTS()?.set(GOING, new Ctor(range));
+  return () => HIGHLIGHTS()?.delete(GOING);
+}
+
 function clearHighlight(root: HTMLElement) {
   HIGHLIGHTS()?.delete(HIGHLIGHT);
   for (const m of Array.from(root.querySelectorAll('mark.' + HIGHLIGHT))) {
@@ -168,7 +187,7 @@ function clearHighlight(root: HTMLElement) {
 }
 
 export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(props, ref) {
-  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice, onHold } = props;
+  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice, onHold, onSelected } = props;
   const n = chapters.length;
   const pages = settings.mode === 'pages';
   const settingsKey = JSON.stringify(settings);
@@ -626,9 +645,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
         setRange(around(chapter, n));
         setRestoreTick((t) => t + 1);
       },
-      reload: () => {
-        void reloadLoaded();
-      },
+      reload: () => reloadLoaded(),
     }),
     // turn reads the latest state through refs, so the handle is built once per window and view count.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -718,6 +735,23 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     if (isCoarse()) {
       e.preventDefault();
       return;
+    }
+    const sel = window.getSelection?.();
+    const range = sel && sel.rangeCount > 0 && !sel.isCollapsed ? sel.getRangeAt(0) : null;
+    // Only a click on the selected text itself means the selection.
+    const on = range && Array.from(range.getClientRects()).some((r) => e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2);
+    if (on && onSelected && wrapRef.current) {
+      const picked = selectedSpan(wrapRef.current, range);
+      if (picked === 'chapters') {
+        e.preventDefault();
+        onNoticeRef.current('Select text in one chapter at a time.');
+        return;
+      }
+      if (picked) {
+        e.preventDefault();
+        onSelected({ ...picked, range: range.cloneRange(), x: e.clientX, y: e.clientY });
+        return;
+      }
     }
     if (holdSkips(t) || !t.closest('[data-b]')) return;
     e.preventDefault();

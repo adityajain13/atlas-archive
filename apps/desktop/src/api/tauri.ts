@@ -58,6 +58,7 @@ export function createBackend(): Backend {
     editSave: (ficId, spot, sentenceOld, sentenceNew) =>
       invoke('edit_save', { ficId, chapter: spot.chapter, block: spot.block, char: spot.char, sentenceOld, sentenceNew }),
     editEverywhere: (ficId, old, next) => invoke('edit_everywhere', { ficId, old, new: next }),
+    editCut: (ficId, span) => invoke('edit_cut', { ficId, span }),
     editRemove: (ficId, id) => invoke('edit_remove', { ficId, id }),
     fixEdit: (ficId, key, line, text) => invoke('fix_edit', { ficId, key, line, text }),
     spelling: () => invoke('spelling'),

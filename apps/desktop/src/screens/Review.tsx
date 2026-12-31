@@ -812,6 +812,16 @@ function ReviewTabButton({
 // Typos are shown in this many rows per section, then "Show more".
 const TYPO_PAGE = 50;
 
+// A text deleted in the reader, which can be long: its start is enough to know it by.
+function DeletedText({ text }: { text: string }) {
+  return (
+    <>
+      <span className="mb-1 block text-sm text-muted">Deleted {plural(text.split(/\s+/).filter(Boolean).length, 'word', 'words')}</span>
+      <del className="line-clamp-4 whitespace-pre-line decoration-warnLight">{text}</del>
+    </>
+  );
+}
+
 // An edit is kept as its whole sentence. Only the words that changed are scratched out; the rest is there to read.
 function EditText({ old, next }: { old: string; next: string }) {
   const parts = useMemo(() => wordDiff(old, next), [old, next]);
@@ -1263,7 +1273,7 @@ function TyposReview({ active, ficId, onLeft }: { active: boolean; ficId: number
                     {g.edits.slice(0, limitOf(editKey)).map((item) => (
                       <li key={item.key} data-flip className="long-row rounded-2xl border border-line bg-surface p-4">
                         <p className="text-base text-text">
-                          <EditText old={item.old} next={item.new} />
+                          {item.new === '' ? <DeletedText text={item.old} /> : <EditText old={item.old} next={item.new} />}
                           {item.places > 1 && <span className="text-sm text-muted"> · {plural(item.places, 'place', 'places')}</span>}
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">

@@ -69,6 +69,17 @@ pub fn edits_of(conn: &Connection, fic_id: i64) -> Result<Vec<EditRow>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// What stood around each text deleted in the reader of one book, oldest first. Deletions that
+/// were taken back are left out, and so are those of another device, which have only their text.
+pub fn deletions_of(conn: &Connection, fic_id: i64) -> Result<Vec<(String, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT old, context FROM text_edits
+         WHERE fic_id = ?1 AND removed = 0 AND everywhere = 0 AND new = '' ORDER BY made_at, id",
+    )?;
+    let rows = stmt.query_map(params![fic_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// One row of `fics`, as stored.
 #[derive(Debug, Clone)]
 pub struct FicRow {
@@ -376,4 +387,20 @@ pub fn fandom_colours(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare("SELECT colour FROM fandoms")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Says where a book is from. Its story is looked at again from there, as if for the first time.
+pub(crate) fn set_source(conn: &Connection, id: i64, site: Site, url: Option<&str>) -> Result<()> {
+    let number = url
+        .and_then(crate::source::parse_source_url)
+        .map(|(_, n)| n);
+    conn.execute(
+        "UPDATE fics SET site = ?2, site_number = ?3, source_url = ?4 WHERE id = ?1",
+        params![id, site.as_str(), number, url],
+    )?;
+    conn.execute(
+        "UPDATE checks SET gone = 0, tries = 0, checked_at = 0 WHERE fic_id = ?1",
+        params![id],
+    )?;
+    Ok(())
 }

@@ -7,11 +7,13 @@
 
 use crate::error::{Error, Result};
 use crate::files::sha256_hex;
+use crate::review::{lines_after, lines_before};
 use crate::source;
 use crate::stamp;
 use crate::store::{self, EditRow};
-use crate::types::{EditOffer, EditSaved, EditSentence, FixItem, FixRef};
+use crate::types::{EditOffer, EditSaved, EditSentence, FixItem, FixRef, TextSpan};
 use crate::Library;
+use archive_core::cut_text::{cut_place, marks_of, starts_of};
 use archive_core::epub::Epub;
 use archive_core::report::Report;
 use archive_core::typos::{self as ctypo, Edit as CoreEdit, Fix, FixKind, FixState};
@@ -328,6 +330,44 @@ fn sentence_around(block: &str, at: usize) -> EditSentence {
         word,
         word_start: ws.saturating_sub(lo),
     }
+}
+
+/// The selected text, a line for each block, and which of the same texts in the chapter it is.
+/// Counted the way the core finds it: by the characters that are not spaces.
+fn selected(blocks: &[String], span: TextSpan) -> Option<(String, usize)> {
+    let (b0, b1) = (
+        usize::try_from(span.block).ok()?,
+        usize::try_from(span.end_block).ok()?,
+    );
+    let (c0, c1) = (span.char.max(0) as usize, span.end_char.max(0) as usize);
+    if b1 >= blocks.len() || (b0, c0) >= (b1, c1) {
+        return None;
+    }
+    let part = |b: usize, from: usize, to: usize| -> String {
+        blocks[b]
+            .chars()
+            .take(to)
+            .skip(from)
+            .collect::<String>()
+            .trim()
+            .to_string()
+    };
+    let lines: Vec<String> = (b0..=b1)
+        .map(|b| {
+            let from = if b == b0 { c0 } else { 0 };
+            part(b, from, if b == b1 { c1 } else { usize::MAX })
+        })
+        .filter(|l| !l.is_empty())
+        .collect();
+    let text = lines.join("\n");
+    let mut head: Vec<char> = blocks[..b0].iter().flat_map(|b| marks_of(b)).collect();
+    head.extend(marks_of(&part(b0, 0, c0)));
+    let all: Vec<char> = blocks.iter().flat_map(|b| marks_of(b)).collect();
+    let nth = starts_of(&all, &marks_of(&text))
+        .iter()
+        .position(|&s| s == head.len())
+        .unwrap_or(0);
+    Some((text, nth))
 }
 
 /// Which occurrence of `sentence` in a chapter is the one at `at` in block `block`. Occurrences
@@ -710,6 +750,70 @@ impl Library {
             changed: true,
             offer,
         })
+    }
+
+    /// Deletes a text the person selected in the reader: a part of a line, or paragraphs of one
+    /// chapter. It is kept as one of the reader's edits, with nothing in its place, and
+    /// [`Library::edit_remove`] brings the text back. Returns the id of the edit.
+    pub fn edit_cut(&self, fic_id: i64, span: TextSpan) -> Result<String> {
+        let _w = self.work.lock().unwrap_or_else(|e| e.into_inner());
+        let away = || Error::Invalid("That place is not in this book.".into());
+        let paths = {
+            let conn = self.conn();
+            store::report(&conn, fic_id)?
+                .map(|s| s.chapter_paths)
+                .unwrap_or_default()
+        };
+        let (spine, path, old, nth) = self.with_book(fic_id, |book| {
+            let c = usize::try_from(span.chapter).map_err(|_| away())?;
+            if c >= book.chapter_count() {
+                return Err(away());
+            }
+            let (old, nth) = selected(&book.blocks(c)?, span).ok_or_else(away)?;
+            Ok((book.spine_index(c, &paths), book.path(c), old, nth))
+        })?;
+        if marks_of(&old).is_empty() {
+            return Err(Error::Invalid("There is no text to delete there.".into()));
+        }
+        // What is around it is read before it goes.
+        let context =
+            cut_place(&fs::read(self.layout.clean(fic_id))?, &path, &old, nth)?.map(|at| {
+                serde_json::json!({
+                    "chapter": spine,
+                    "start": at.start,
+                    "end": at.end,
+                    "chapter_length": at.source.len(),
+                    "text": old,
+                    "html": &at.source[at.start..at.end],
+                    "before": lines_before(&at.source, at.start),
+                    "after": lines_after(&at.source, at.end),
+                })
+                .to_string()
+            });
+        let id = stamp::random_hex()?;
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let at = stamp::next(&tx)?;
+            tx.execute(
+                "INSERT INTO text_edits (id, fic_id, everywhere, chapter, nth, old, new, made_at, at, removed, context)
+                 VALUES (?1, ?2, 0, ?3, ?4, ?5, '', ?6, ?6, 0, ?7)",
+                params![id, fic_id, spine as i64, nth as i64, old, at, context],
+            )?;
+            tx.commit()?;
+        }
+        self.rebuild_locked(fic_id, None)?;
+        let places = {
+            let conn = self.conn();
+            store::report(&conn, fic_id)?
+                .and_then(|s| s.edit_places.get(&id).copied())
+                .unwrap_or(0)
+        };
+        if places == 0 {
+            self.put_back_edit(fic_id, Undo::Delete(id))?;
+            return Err(Error::Invalid("That text could not be deleted.".into()));
+        }
+        Ok(id)
     }
 
     /// The person's own words in place of a fix. `line` is what stands in the clean copy around

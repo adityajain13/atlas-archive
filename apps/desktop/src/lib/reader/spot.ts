@@ -1,6 +1,6 @@
 // Places in the text. A spot is a block number and a count of code points into the block, the same as Rust counts
 // them. Layout is measured through a rect provider so the maths can be tested without a browser.
-import type { Spot } from '../../api/types';
+import type { Spot, TextSpan } from '../../api/types';
 
 export interface Rect {
   top: number;
@@ -81,6 +81,30 @@ export function codePointsBefore(block: Element, node: Node, offset: number): nu
   range.setStart(block, 0);
   range.setEnd(node, offset);
   return codePointCount(range.toString());
+}
+
+// The text selected in the chapters under `root`. Null when nothing there is selected, and 'chapters' when it goes over
+// the end of one, as a deletion stays in its chapter.
+export function selectedSpan(root: Element, range: Range): { span: TextSpan; text: string } | 'chapters' | null {
+  if (range.collapsed) return null;
+  const blocks = blocksIn(root).filter((b) => range.intersectsNode(b));
+  const parts = blocks
+    .map((b) => {
+      const from = b.contains(range.startContainer) ? codePointsBefore(b, range.startContainer, range.startOffset) : 0;
+      const to = b.contains(range.endContainer) ? codePointsBefore(b, range.endContainer, range.endOffset) : codePointCount(b.textContent ?? '');
+      return { b, from, to, text: Array.from(b.textContent ?? '').slice(from, to).join('') };
+    })
+    // A selection often ends at the very start of the next paragraph, with none of it.
+    .filter((p) => p.text.trim() !== '');
+  if (parts.length === 0) return null;
+  const [first, last] = [parts[0], parts[parts.length - 1]];
+  const chapter = chapterOf(first.b);
+  if (chapter < 0) return null;
+  if (chapterOf(last.b) !== chapter) return 'chapters';
+  return {
+    span: { chapter, block: Number(first.b.dataset.b), char: first.from, end_block: Number(last.b.dataset.b), end_char: last.to },
+    text: parts.map((p) => p.text.trim()).join('\n'),
+  };
 }
 
 // The code point under a screen point inside the block. Falls back to the start where the browser has no caret

@@ -218,6 +218,17 @@ pub struct FicPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub summary: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourcePatch>,
+}
+
+/// Where a person says a book is from. A link names its site itself; with no link, `site` is
+/// all that is known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourcePatch {
+    pub site: Site,
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
@@ -440,6 +451,17 @@ pub struct FixItem {
     pub before: String,
     pub after: String,
     pub places: i64,
+}
+
+/// A text selected in the reader: from one place in a chapter to another. Places count code
+/// points in the reader's own blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextSpan {
+    pub chapter: i64,
+    pub block: i64,
+    pub char: i64,
+    pub end_block: i64,
+    pub end_char: i64,
 }
 
 /// The sentence around a place in the reader, and the word at that place.

@@ -5,7 +5,7 @@ use crate::error::{Error, Result};
 use crate::source;
 use crate::stamp;
 use crate::store;
-use crate::types::{FandomRow, FicDetail, FicPatch, ReadingStatus};
+use crate::types::{FandomRow, FicDetail, FicPatch, ReadingStatus, Site};
 use crate::Library;
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashSet;
@@ -109,6 +109,31 @@ impl Library {
                     .filter(|t| !t.is_empty());
                 tx.execute("UPDATE fics SET summary = ?2 WHERE id = ?1", params![id, v])?;
                 edited.push("summary");
+            }
+            if let Some(s) = &patch.source {
+                let (site, link) = match s.url.as_deref().map(str::trim) {
+                    Some(url) if !url.is_empty() => {
+                        let link = archive_fetch::links::parse_link(url)
+                            .map_err(|m| Error::Invalid(m.into()))?;
+                        let site = Site::parse(link.site.as_str());
+                        let other: Option<String> = tx
+                            .query_row(
+                                "SELECT title FROM fics WHERE site = ?1 AND site_number = ?2 AND id <> ?3",
+                                params![site.as_str(), link.number, id],
+                                |r| r.get(0),
+                            )
+                            .optional()?;
+                        if let Some(title) = other {
+                            return Err(Error::Invalid(format!(
+                                "That link is already in your library, as {title}."
+                            )));
+                        }
+                        (site, source::story_page(site, &link.number))
+                    }
+                    _ => (s.site, None),
+                };
+                store::set_source(&tx, id, site, link.as_deref())?;
+                edited.push("source");
             }
             if let Some(r) = patch.reading_status {
                 tx.execute(

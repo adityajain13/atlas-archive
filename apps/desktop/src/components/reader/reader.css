@@ -139,6 +139,10 @@ mark.reader-hit {
   background: var(--r-link);
   color: var(--r-bg);
 }
+::highlight(reader-cut) {
+  color: var(--r-muted);
+  text-decoration: line-through 2px #e06c75;
+}
 ::highlight(reader-hit) {
   background-color: var(--r-link);
   color: var(--r-bg);
@@ -170,4 +174,10 @@ mark.reader-hit {
 .reader-cols li {
   orphans: 2;
   widows: 2;
+}
+
+.selection-item:hover,
+.selection-item:focus-visible {
+  background: color-mix(in srgb, var(--r-text) 12%, transparent);
+  outline: none;
 }

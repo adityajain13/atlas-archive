@@ -83,6 +83,7 @@ fn main() {
             "edit_sentence_at",
             "edit_save",
             "edit_everywhere",
+            "edit_cut",
             "edit_remove",
             "fix_edit",
             "spelling",

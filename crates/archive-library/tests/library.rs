@@ -6,7 +6,7 @@ mod support;
 use archive_core::epub::Epub;
 use archive_library::{
     AnswerPick, Decision, FandomRef, FicPatch, FicStatus, ImportOutcome, ImportProgress, ItemRef,
-    Library, ReadingStatus, Site,
+    Library, ReadingStatus, Site, SourcePatch,
 };
 use std::sync::atomic::AtomicBool;
 use support::*;
@@ -1021,4 +1021,59 @@ fn the_library_never_imports_its_own_files() {
     };
     assert_eq!(run().len(), 1);
     assert_eq!(run().len(), 1, "only the file outside the library");
+}
+
+#[test]
+fn the_person_can_say_where_a_book_is_from() {
+    let dir = TempDir::new("source");
+    let lib = open(&dir);
+    let add =
+        |name: &str, bytes: Vec<u8>| fic_id(&import_one(&lib, &write(dir.path(), name, &bytes)));
+    let id = add("a.epub", plain_book("Invented Quay", "Dev P", "quay"));
+    let taken = add("b.epub", ao3_book(901, "Invented Lamp", "Ada Quill", "1/1"));
+    let say = |id, site, url: Option<&str>| {
+        lib.update_fic(
+            id,
+            FicPatch {
+                source: Some(SourcePatch {
+                    site,
+                    url: url.map(String::from),
+                }),
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(lib.get_fic(id).unwrap().fic.site, Site::Other);
+
+    // The link says the site, whatever was picked, and outlives a rebuild.
+    let link = "https://m.fanfiction.net/s/4455/3/Invented-Quay";
+    say(id, Site::Other, Some(link)).unwrap();
+    lib.update_fic(
+        id,
+        FicPatch {
+            title: Some("Invented Pier".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let d = lib.get_fic(id).unwrap();
+    assert_eq!(d.fic.site, Site::Ffnet);
+    assert_eq!(
+        d.source_url.as_deref(),
+        Some("https://www.fanfiction.net/s/4455/1/")
+    );
+    assert_eq!(
+        lib.known_fic(Site::Ffnet, "4455").unwrap().unwrap().fic_id,
+        id
+    );
+
+    // A link of another book, or of no story, changes nothing.
+    assert!(say(id, Site::Ao3, Some("https://archiveofourown.org/works/901")).is_err());
+    assert!(say(id, Site::Ao3, Some("https://example.com/story")).is_err());
+    assert_eq!(lib.get_fic(id).unwrap().fic.site, Site::Ffnet);
+
+    // Only the site is fine too, also for a book whose own file has a link.
+    say(taken, Site::Ffnet, None).unwrap();
+    let d = lib.get_fic(taken).unwrap();
+    assert_eq!((d.fic.site, d.source_url), (Site::Ffnet, None));
 }

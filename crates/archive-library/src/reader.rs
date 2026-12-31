@@ -413,6 +413,11 @@ impl OpenBook {
         self.chapters.len()
     }
 
+    /// The file of reader chapter `c` in the book.
+    pub(crate) fn path(&self, c: usize) -> String {
+        self.chapters[c].path.clone()
+    }
+
     /// The index of reader chapter `c` among the clean copy's chapters, in spine order.
     /// Typo fixes and edits count chapters this way.
     /// `paths` are that copy's own chapters: this file has a cover page before them.

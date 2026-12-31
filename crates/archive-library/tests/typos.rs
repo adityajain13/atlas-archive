@@ -4,7 +4,7 @@
 
 mod support;
 
-use archive_library::{FixRef, Library, Spot};
+use archive_library::{FixRef, Library, Spot, TextSpan};
 use support::*;
 
 fn library(tag: &str) -> (TempDir, Library) {
@@ -411,4 +411,120 @@ fn own_words_take_the_place_of_a_fix_and_can_be_taken_back() {
         .any(|f| f.key == fix.key && !f.answered));
     let wrong = lib.fix_edit(id, &fix.key, "No such line here", "No line here");
     assert!(wrong.is_err());
+}
+
+/// A selection in the reader, from one block and character to another.
+fn span_of(chapter: i64, from: (i64, i64), to: (i64, i64)) -> TextSpan {
+    TextSpan {
+        chapter,
+        block: from.0,
+        char: from.1,
+        end_block: to.0,
+        end_char: to.1,
+    }
+}
+
+#[test]
+fn a_text_deleted_in_the_reader_goes_everywhere_and_comes_back() {
+    let (da, a) = library("cut-a");
+    let (_db, b) = library("cut-b");
+    let body = "<p>Mara lit the lamp.</p><p>The tide came in. <b>So</b> what do you think?</p>\
+                <p>Tell me all of it!</p><p>She slept until the morning.</p>";
+    let bytes = book(
+        "Invented Cut",
+        "Dev P",
+        "urn:invented:cut",
+        vec![
+            chapter("One", body.into()),
+            chapter("Two", "<p>The end.</p>".into()),
+        ],
+    );
+    let id = fic_id(&import_one(&a, &write(da.path(), "cut.epub", &bytes)));
+    sync_once(&a, &b);
+    let first = a.reader_chapter(id, 0).unwrap();
+    assert!(first.contains("Tell me all of it!"), "{first}");
+
+    let span = span_of(0, (1, 18), (2, 18));
+    let key = a.edit_cut(id, span).unwrap();
+    let now = a.reader_chapter(id, 0).unwrap();
+    assert!(!now.contains("think") && !now.contains("Tell me"), "{now}");
+    assert!(
+        now.contains("The tide came in.") && now.contains("She slept"),
+        "{now}"
+    );
+    let mine: Vec<_> = a
+        .fixes_list(Some(id))
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.kind == "mine")
+        .collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(
+        (mine[0].old.as_str(), mine[0].new.as_str(), mine[0].places),
+        ("So what do you think?\nTell me all of it!", "", 1)
+    );
+
+    sync_once(&a, &b);
+    let there = only_id(&b);
+    assert_eq!(
+        b.reader_chapter(there, 0).unwrap(),
+        now,
+        "the other device has it too"
+    );
+
+    // The answers file has it with what stood around it, and not among the typos.
+    let out = da.path().join("answers.zip");
+    assert_eq!(a.export_answers(&out).unwrap(), 1);
+    let mut z = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let all: serde_json::Value =
+        serde_json::from_reader(z.by_name("answers.json").unwrap()).unwrap();
+    let one = &all["fics"][0]["deleted"][0];
+    assert_eq!(one["text"], "So what do you think?\nTell me all of it!");
+    assert!(one["html"].as_str().unwrap().contains("</p><p>"), "{one}");
+    assert!(
+        one["before"]
+            .as_str()
+            .unwrap()
+            .ends_with("The tide came in."),
+        "{one}"
+    );
+    assert!(
+        one["after"].as_str().unwrap().starts_with("She slept"),
+        "{one}"
+    );
+    assert!(one["chapter_length"].as_u64().unwrap() > one["end"].as_u64().unwrap());
+    assert!(
+        all["typos"].as_array().unwrap().is_empty(),
+        "{}",
+        all["typos"]
+    );
+
+    b.edit_remove(there, &key).unwrap();
+    sync_once(&a, &b);
+    assert_eq!(a.reader_chapter(id, 0).unwrap(), first);
+    a.export_answers(&out).unwrap();
+    assert!(a.edit_cut(id, span_of(0, (2, 3), (2, 3))).is_err());
+    assert!(a.edit_cut(id, span_of(0, (2, 0), (99, 1))).is_err());
+}
+
+#[test]
+fn of_the_same_note_in_every_paragraph_the_selected_one_goes() {
+    let (dir, lib) = library("cut-same");
+    let body = "<p>Review! Mara woke.</p><p>Review! She lit the lamp.</p><p>Review! The end.</p>";
+    let bytes = book(
+        "Same Cut",
+        "Dev P",
+        "urn:invented:same-cut",
+        vec![chapter("One", body.into())],
+    );
+    let id = fic_id(&import_one(&lib, &write(dir.path(), "same.epub", &bytes)));
+    let html = lib.reader_chapter(id, 0).unwrap();
+    assert!(html.contains("Review! She lit"), "{html}");
+    lib.edit_cut(id, span_of(0, (1, 0), (1, 7))).unwrap();
+    let html = lib.reader_chapter(id, 0).unwrap();
+    assert!(
+        html.contains("Review! Mara") && html.contains("Review! The end"),
+        "{html}"
+    );
+    assert!(html.contains(">She lit the lamp."), "{html}");
 }

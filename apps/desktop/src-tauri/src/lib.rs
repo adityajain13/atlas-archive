@@ -740,6 +740,7 @@ pub fn run() {
             typos::edit_sentence_at,
             typos::edit_save,
             typos::edit_everywhere,
+            typos::edit_cut,
             typos::edit_remove,
             typos::fix_edit,
             typos::spelling,

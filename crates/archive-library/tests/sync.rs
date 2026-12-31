@@ -5,7 +5,8 @@ mod support;
 
 use archive_library::checks::{CheckResult, Fill};
 use archive_library::{
-    Decision, FicPatch, ImportOutcome, ItemRef, Library, LibraryState, ReadingStatus, Spot,
+    Decision, FicPatch, ImportOutcome, ItemRef, Library, LibraryState, ReadingStatus, Site,
+    SourcePatch, Spot,
 };
 use support::*;
 
@@ -71,6 +72,12 @@ fn random_op(rng: &mut Rng, lib: &Library, dir: &TempDir, tpl: &[Vec<u8>]) {
                     title: (rng.pick(2) == 0).then(|| TITLES[rng.pick(3)].to_string()),
                     fandoms: (rng.pick(3) == 0).then(|| vec![FANDOMS[rng.pick(3)].to_string()]),
                     pairing: (rng.pick(3) == 0).then(|| Some("Ada/Ben".to_string())),
+                    source: (rng.pick(3) == 0).then(|| SourcePatch {
+                        site: [Site::Ao3, Site::Ffnet, Site::Other][rng.pick(3)],
+                        url: (rng.pick(2) == 0).then(|| {
+                            format!("https://www.fanfiction.net/s/{}/1/", 7000 + rng.pick(40))
+                        }),
+                    }),
                     ..Default::default()
                 };
                 let _ = lib.update_fic(id, patch);
@@ -745,4 +752,27 @@ fn a_book_deleted_for_good_stays_away_until_it_is_added_again() {
     assert_eq!(a.list_fics().unwrap().len(), 2);
     assert_eq!(b.list_fics().unwrap().len(), 2);
     assert!(b.removal_asks().unwrap().is_empty());
+}
+
+#[test]
+fn where_a_book_is_from_reaches_the_other_side() {
+    let (_da, a, _db, b, id_a, id_b) = shared_book("source");
+    a.update_fic(
+        id_a,
+        FicPatch {
+            source: Some(SourcePatch {
+                site: Site::Ao3,
+                url: Some("https://archiveofourown.org/works/7788/chapters/1".into()),
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    sync_once(&a, &b);
+    let d = b.get_fic(id_b).unwrap();
+    assert_eq!(d.fic.site, Site::Ao3);
+    assert_eq!(
+        d.source_url.as_deref(),
+        Some("https://archiveofourown.org/works/7788")
+    );
 }

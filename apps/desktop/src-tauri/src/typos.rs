@@ -3,7 +3,7 @@
 //! the page when anything was written.
 
 use crate::{blocking, changed, AppState};
-use archive_library::{EditSaved, EditSentence, FixItem, FixRef};
+use archive_library::{EditSaved, EditSentence, FixItem, FixRef, TextSpan};
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -106,6 +106,21 @@ pub async fn fix_edit(
             .map_err(|e| e.to_string())
     })
     .await?;
+    changed(&app);
+    Ok(id)
+}
+
+/// Deletes a text selected in the reader. Returns the id of the edit, which `edit_remove` takes
+/// back.
+#[tauri::command]
+pub async fn edit_cut(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    fic_id: i64,
+    span: TextSpan,
+) -> Result<String, String> {
+    let lib = state.lib.clone();
+    let id = blocking(move || lib.edit_cut(fic_id, span).map_err(|e| e.to_string())).await?;
     changed(&app);
     Ok(id)
 }

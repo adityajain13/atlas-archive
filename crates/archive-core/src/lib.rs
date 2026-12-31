@@ -4,6 +4,7 @@
 
 pub mod append;
 pub mod blocks;
+pub mod cut_text;
 pub mod decide;
 pub mod details;
 pub mod epub;

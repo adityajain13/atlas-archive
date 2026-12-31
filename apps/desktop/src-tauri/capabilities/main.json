@@ -93,6 +93,7 @@
     "allow-edit-sentence-at",
     "allow-edit-save",
     "allow-edit-everywhere",
+    "allow-edit-cut",
     "allow-edit-remove",
     "allow-fix-edit",
     "allow-spelling",
