@@ -1,7 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { api } from '../api';
-import type { FicSummary, ReadingStatus } from '../api/types';
+import type { FicSummary } from '../api/types';
 import { Check } from '../components/Check';
 import { FadeRow } from '../components/FadeRow';
 import { Loading } from '../components/Loading';
@@ -9,7 +8,6 @@ import { Notice } from '../components/Notice';
 import { ManyPicker, Picker } from '../components/Picker';
 import { SelectedFics } from '../components/SelectedFics';
 import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
-import { errorText } from '../lib/errors';
 import { registerBack } from '../lib/backStack';
 import { FIC_STATUS_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { formatNumber, plural } from '../lib/format';

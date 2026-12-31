@@ -17,7 +17,6 @@ import type {
   FicSummary,
   ImportProgress,
   ItemRef,
-  LibraryInfo,
   PassageItem,
   ReadingStatus,
   FoundPc,
@@ -107,7 +106,6 @@ export interface Backend {
   // Phone only: the share sheet. The desktop never shows the Share button, so this is never called there.
   shareFic(id: number): Promise<void>;
   openSource(id: number): Promise<void>;
-  libraryInfo(): Promise<LibraryInfo>;
   onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void>;
   onLibraryChanged(cb: () => void): Promise<() => void>;
   // The fics being checked again in the background, after an update or a change of spelling. `total` is 0 when it ends.

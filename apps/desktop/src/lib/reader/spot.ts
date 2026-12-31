@@ -33,7 +33,7 @@ export function blocksIn(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-b]'));
 }
 
-export function chapterOf(block: Element): number {
+function chapterOf(block: Element): number {
   const section = block.closest('[data-chapter]');
   return section ? Number((section as HTMLElement).dataset.chapter) : -1;
 }
@@ -76,7 +76,7 @@ export function blocksInBox(blocks: HTMLElement[], box: Box, rectOf: RectOf = bo
 }
 
 // Code points from the start of the block to a point in the DOM.
-export function codePointsBefore(block: Element, node: Node, offset: number): number {
+function codePointsBefore(block: Element, node: Node, offset: number): number {
   const range = block.ownerDocument.createRange();
   range.setStart(block, 0);
   range.setEnd(node, offset);
@@ -143,20 +143,6 @@ export function spotFor(block: HTMLElement, x: number, y: number): Spot {
   };
 }
 
-// The spot at the reading line of a scrolling page. x is the left edge of the text, so the caret lands at the start of
-// the line that crosses the line.
-export function spotAtLine(blocks: HTMLElement[], readY: number, rectOf: RectOf = boxRect): Spot | null {
-  const el = firstBlockAtY(blocks, readY, rectOf);
-  if (!el) return null;
-  return spotFor(el, rectOf(el).left + 2, readY);
-}
-
-// The spot at the top left of one page (column view).
-export function spotAtBox(block: HTMLElement | null, box: Box): Spot | null {
-  if (!block) return null;
-  return spotFor(block, box.left + 2, box.top + 2);
-}
-
 // A range over a spot, or over `length` code points after it. The end is clamped to the block's text.
 export function rangeInBlock(block: Element, char: number, length = 0): Range | null {
   const doc = block.ownerDocument;
@@ -203,8 +189,4 @@ function utf16Offset(cps: string[], count: number): number {
 export function rangeFor(root: ParentNode, spot: Spot, length = 0): Range | null {
   const block = findBlock(root, spot.chapter, spot.block);
   return block ? rangeInBlock(block, spot.char, length) : null;
-}
-
-export function sameBlock(a: Spot, b: Spot): boolean {
-  return a.chapter === b.chapter && a.block === b.block;
 }

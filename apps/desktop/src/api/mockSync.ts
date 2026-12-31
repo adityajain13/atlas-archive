@@ -5,7 +5,7 @@ import type { Backend, HomeWifi } from './backend';
 import type { FoundPc, RemovalAsk, SyncPeer, SyncRole, SyncState } from './types';
 import { PC_NOT_FOUND } from '../lib/sync';
 
-export const MOCK_CODE = '482913';
+const MOCK_CODE = '482913';
 const MOCK_PC_ADDRESS = '192.168.1.20';
 const MOCK_PC_NAME = 'Desk PC';
 
@@ -36,7 +36,7 @@ const PC_PEER: SyncPeer = {
   reachable: true,
 };
 
-export interface MockSyncHooks {
+interface MockSyncHooks {
   // Titles and authors for the asks, from the library in the mock.
   ficSummary(id: number): { title: string; author: string } | null;
   // Removes a fic here, as if the person had removed it.

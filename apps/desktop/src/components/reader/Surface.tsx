@@ -5,7 +5,7 @@ import { startsWithTitle } from '../../lib/reader/title';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent, type ReactNode, type WheelEvent as RWheelEvent } from 'react';
 import { api } from '../../api';
 import type { ReaderChapter, Spot, TextSpan } from '../../api/types';
-import { columnCount, pageLayout, pcMeasure, PHONE_PADDING, SPREAD_GAP, translateFor, turnPage, viewCount, viewOfColumn, type PageLayout } from '../../lib/reader/pages';
+import { columnCount, pageLayout, pcMeasure, PHONE_PADDING, translateFor, turnPage, viewCount, viewOfColumn, type PageLayout } from '../../lib/reader/pages';
 import { type Place } from '../../lib/reader/saver';
 import { blocksIn, blocksInBox, boxRect, findBlock, firstBlockAtY, rangeInBlock, selectedSpan, spotFor, type Box } from '../../lib/reader/spot';
 import { LINE_SPACING, type ReaderSettings } from '../../lib/reader/settings';
@@ -48,7 +48,7 @@ export interface SurfaceHandle {
   reload(): Promise<void>;
 }
 
-export interface SurfaceProps {
+interface SurfaceProps {
   bookId: number;
   chapters: ReaderChapter[];
   settings: ReaderSettings;

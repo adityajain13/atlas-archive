@@ -16,7 +16,7 @@ const LABEL: Record<ListSite, string> = { ao3: 'AO3', ffnet: 'FF.net' };
 // What the person has to do in the site's window. find: the app could not open the list itself.
 export type ListNeed = 'sign_in' | 'check' | 'find';
 
-export interface OwnListDeps {
+interface OwnListDeps {
   site: Pick<SiteWindow, 'open' | 'readList' | 'show'>;
   readPage(html: string, pageUrl: string): Promise<ListView>;
   pace: Pace;
@@ -28,7 +28,7 @@ export interface OwnListDeps {
 }
 
 // next: where to go on from, when it stopped on the way.
-export type OwnListEnd = { end: 'done' } | { end: 'stopped'; reason: string | null; next: string | null };
+type OwnListEnd = { end: 'done' } | { end: 'stopped'; reason: string | null; next: string | null };
 
 // The number of a page in its address; the first has none.
 function pageNo(url: string): number {

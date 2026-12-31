@@ -14,40 +14,43 @@ const STRIKE_MS = 140;
 // The moves still going, so that a quick second answer goes on from where the rows are.
 const closing = new WeakMap<Element, Animation>();
 
-// Takes a row out of a list, and `others` that are on the screen with it. `remove` changes the list at once; a picture of the row flies off to one side, and what is
-// under it slides up into the gap. `strike` is text in the row to draw a line through first. Everything that stands in
-// the list and must move along has data-flip.
-export function leave(row: HTMLElement | null, side: 'left' | 'right', remove: () => void, strike?: Element | null, others: HTMLElement[] = []): void {
+// Whether something can be seen now. What is in a closed fold has a place on the page too, but is not drawn.
+export function onScreen(el: HTMLElement | null | undefined): el is HTMLElement {
+  if (!el || el.checkVisibility?.() === false) return false;
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight;
+}
+
+export type Side = 'left' | 'right';
+
+// Takes one row out of a list. `remove` changes the list at once; a picture of the row flies off to one side, and what
+// is under it slides up into the gap. `strike` is text in the row to draw a line through first. Everything that stands
+// in the list and must move along has data-flip.
+export function leave(row: HTMLElement | null, side: Side, remove: () => void, strike?: Element | null): void {
   if (!row || !canMove()) {
     remove();
     return;
   }
   const box = row.getBoundingClientRect();
-  const more = others.map((el) => ({ box: el.getBoundingClientRect(), el: el.cloneNode(true) as HTMLElement }));
   const lines = strike ? linesOf(strike, box) : [];
 
-  const under = below(row, more.reduce((sum, m) => sum + m.box.height, box.height));
+  const under = below(row, box.height);
   const ghost = row.cloneNode(true) as HTMLElement;
 
+  noAnchor(CLOSE_MS + 250);
   flushSync(remove);
 
   const wait = lines.length > 0 ? STRIKE_MS : 0;
   closeUp(under, wait + 100, CLOSE_MS);
 
   place(ghost, box);
-  for (const m of more) {
-    place(m.el, m.box);
-    document.body.append(m.el);
-    fly(m.el, side, 0);
-  }
   strikeOut(ghost, lines, 0, STRIKE_MS);
-  document.body.append(ghost);
   fly(ghost, side, wait);
 }
 
-export interface Swept {
+interface Swept {
   row: HTMLElement;
-  side: 'left' | 'right';
+  side: Side;
   strike: Element | null;
 }
 
@@ -65,36 +68,36 @@ export function sweep(rows: Swept[], step: number, remove: () => void): Promise<
     const box = r.row.getBoundingClientRect();
     return { ...r, box, lines: r.strike ? linesOf(r.strike, box) : [], ghost: r.row.cloneNode(true) as HTMLElement };
   });
-  // The title of a list that empties goes with its last row, and not before.
-  const titles = new Map<HTMLElement, { box: DOMRect; ghost: HTMLElement; last: number }>();
-  gone.forEach((g, i) => {
-    const title = g.row.closest('section')?.querySelector<HTMLElement>(':scope > [data-flip]');
-    if (!title) return;
-    const had = titles.get(title);
-    if (had) had.last = i;
-    else titles.set(title, { box: title.getBoundingClientRect(), ghost: title.cloneNode(true) as HTMLElement, last: i });
+  // A title, fold or button that goes with its last row stays until that row has left, and not before.
+  const section = (el: Element) => el.closest('section');
+  const around = [...document.querySelectorAll<HTMLElement>('[data-flip]')].flatMap((el) => {
+    if (rows.some((r) => el.contains(r.row))) return [];
+    const box = el.getBoundingClientRect();
+    // One for screen readers only has no picture.
+    if (box.width < 2 || !onScreen(el)) return [];
+    return [{ el, box, last: rows.map((r) => section(r.row)).lastIndexOf(section(el)) }];
   });
   const under = below(rows[0].row, gone.reduce((sum, g) => sum + g.box.height, 0), new Set(rows.map((r) => r.row)));
 
+  const close = (gone.length - 1) * step + strikeMs + 20;
+  noAnchor(close + closeMs * 0.7);
   flushSync(remove);
 
-  const close = (gone.length - 1) * step + strikeMs + 20;
   closeUp(under, close, closeMs);
   gone.forEach((g, i) => {
     place(g.ghost, g.box);
     // The first is on top, so that none flies behind the ones still waiting.
     g.ghost.style.zIndex = String(15 + gone.length - i);
     strikeOut(g.ghost, g.lines, i * step, strikeMs);
-    document.body.append(g.ghost);
     fly(g.ghost, g.side, i * step + (g.lines.length > 0 ? strikeMs : 0));
   });
-  for (const [title, t] of titles) {
-    // One for screen readers only has no picture.
-    if (title.isConnected || t.box.width < 2) continue;
-    place(t.ghost, t.box);
-    document.body.append(t.ghost);
-    const end = () => t.ghost.remove();
-    t.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, delay: t.last * step + strikeMs, fill: 'forwards' }).finished.then(end, end);
+  for (const { el, box, last } of around) {
+    if (el.isConnected) continue;
+    const ghost = el.cloneNode(true) as HTMLElement;
+    place(ghost, box);
+    const end = () => ghost.remove();
+    const delay = (last < 0 ? gone.length - 1 : last) * step + strikeMs;
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, delay, fill: 'forwards' }).finished.then(end, end);
   }
   // By then the slide is all but done, and the next sweep takes over from where the rows are.
   return new Promise((done) => setTimeout(done, close + closeMs * 0.7));
@@ -148,7 +151,7 @@ function strikeOut(ghost: HTMLElement, lines: { left: number; top: number; width
   });
 }
 
-// Makes the picture of a row stand where the row was.
+// Puts the picture of a row on the page, where the row was.
 function place(ghost: HTMLElement, box: DOMRect) {
   ghost.setAttribute('aria-hidden', 'true');
   ghost.inert = true;
@@ -167,9 +170,55 @@ function place(ghost: HTMLElement, box: DOMRect) {
     willChange: 'transform, opacity',
     listStyle: 'none',
   });
+  document.body.append(ghost);
+  // A copy starts its own style animations again, such as the pen over a word. In the row they were done.
+  for (const a of ghost.getAnimations({ subtree: true })) {
+    if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+  }
 }
 
-function fly(ghost: HTMLElement, side: 'left' | 'right', wait: number) {
+// When rows go, the browser moves the page to keep a row of its own choice in place, on top of the slide here. Not while
+// that slide is on.
+let anchor: ReturnType<typeof setTimeout> | undefined;
+function noAnchor(ms: number) {
+  document.body.style.setProperty('overflow-anchor', 'none');
+  clearTimeout(anchor);
+  anchor = setTimeout(() => document.body.style.removeProperty('overflow-anchor'), ms);
+}
+
+// Draws a change over a row, such as a line that comes in, and keeps the row where it is seen. At the top of the page
+// there is nothing to scroll, and the row moves down.
+export function holdRow(row: HTMLElement | null, change: () => void): void {
+  noAnchor(50);
+  const at = row?.getBoundingClientRect().top ?? 0;
+  flushSync(change);
+  if (row && window.scrollY > 0) window.scrollBy(0, row.getBoundingClientRect().top - at);
+}
+
+// Keeps the page as tall as it is, so that rows that go do not make it jump up. The returned function lets go of it, and
+// first glides to where the shorter page ends.
+export function holdHeight(): () => void {
+  if (!canMove()) return () => {};
+  stopGlide?.();
+  const { body, documentElement: root } = document;
+  const height = `${root.scrollHeight}px`;
+  body.style.minHeight = height;
+  return () => {
+    const at = window.scrollY;
+    body.style.minHeight = '';
+    // Measuring the shorter page also moves it there at once, so it is put back for the glide.
+    const end = Math.max(0, root.scrollHeight - window.innerHeight);
+    if (at <= end) return;
+    body.style.minHeight = height;
+    window.scrollTo(0, at);
+    glide(
+      () => end - window.scrollY,
+      () => (body.style.minHeight = ''),
+    );
+  };
+}
+
+function fly(ghost: HTMLElement, side: Side, wait: number) {
   const x = side === 'left' ? -1 : 1;
   const gone = () => ghost.remove();
   ghost
@@ -193,13 +242,13 @@ function linesOf(text: Element, row: DOMRect) {
 
 // How fast the page closes in on a row: most of the way in this many milliseconds.
 const GLIDE_MS = 70;
-let glide = 0;
+let frame = 0;
 let stopGlide: (() => void) | null = null;
 
 // Scrolls the page so that a row stands in the middle of the room under `top`, the bars that stay at the top. With no
 // row it goes to the start of the page. The way
 // that is left is measured again on every frame: rows off the screen have only a guessed height until they are drawn,
-// and a second press while the page still moves just gives it a new end. The person's own scrolling stops it.
+// and a second press while the page still moves just gives it a new end.
 export function glideTo(row: HTMLElement | null, top = 0): void {
   stopGlide?.();
   const left = () => {
@@ -214,17 +263,24 @@ export function glideTo(row: HTMLElement | null, top = 0): void {
     if (Math.abs(way) >= 1) window.scrollBy(0, way);
     return;
   }
+  glide(() => (!row || row.isConnected ? left() : 0));
+}
+
+// Moves the page until `left`, the way still to go, is none. The person's own scrolling ends it.
+function glide(left: () => number, done?: () => void): void {
+  stopGlide?.();
   const events = ['wheel', 'touchstart', 'pointerdown'] as const;
   const stop = () => {
-    cancelAnimationFrame(glide);
+    cancelAnimationFrame(frame);
     for (const e of events) window.removeEventListener(e, stop);
     stopGlide = null;
+    done?.();
   };
   stopGlide = stop;
   for (const e of events) window.addEventListener(e, stop, { passive: true });
   let last = performance.now();
   const step = (now: number) => {
-    const way = !row || row.isConnected ? left() : 0;
+    const way = left();
     const before = window.scrollY;
     // The last pixels are taken whole, as a part of a pixel may not move the page at all.
     const by = way * (1 - Math.exp(-Math.min(50, Math.max(1, now - last)) / GLIDE_MS));
@@ -232,9 +288,9 @@ export function glideTo(row: HTMLElement | null, top = 0): void {
     window.scrollTo(0, before + (Math.abs(by) < 1 ? Math.sign(way) * Math.min(1, Math.abs(way)) : by));
     // There, or at an end of the page.
     if (Math.abs(way) < 1 || window.scrollY === before) stop();
-    else glide = requestAnimationFrame(step);
+    else frame = requestAnimationFrame(step);
   };
-  glide = requestAnimationFrame(step);
+  frame = requestAnimationFrame(step);
 }
 
 type WithTransition = Document & { startViewTransition?: (change: () => Promise<void>) => { finished: Promise<void> } };

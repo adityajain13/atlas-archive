@@ -12,39 +12,39 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
-export const IconBack = () => (
+const IconBack = () => (
   <Icon>
     <path d="M15 5l-7 7 7 7" />
   </Icon>
 );
-export const IconSearch = () => (
+const IconSearch = () => (
   <Icon>
     <circle cx="11" cy="11" r="6" />
     <path d="M20 20l-4.2-4.2" />
   </Icon>
 );
-export const IconBookmark = ({ filled }: { filled: boolean }) => (
+const IconBookmark = ({ filled }: { filled: boolean }) => (
   <svg aria-hidden="true" viewBox="0 0 24 24" className={ICON} fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
     <path d="M7 4h10v16l-5-3.5L7 20z" />
   </svg>
 );
-export const IconContents = () => (
+const IconContents = () => (
   <Icon>
     <path d="M5 6h14M5 12h14M5 18h9" />
   </Icon>
 );
-export const IconText = () => (
+const IconText = () => (
   <svg aria-hidden="true" viewBox="0 0 24 24" className={ICON} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
     <path d="M3 19l5-13 5 13M5.2 14h5.6M15 19l2.5-7 2.5 7M15.8 17h3.4" />
   </svg>
 );
 
-export function barStyle(): CSSProperties {
+function barStyle(): CSSProperties {
   // The page's own colour, so on a phone the bar and the strip beside the camera are one piece.
   return { background: 'var(--r-bg)', color: 'var(--r-text)', borderColor: 'var(--r-muted)' };
 }
 
-export function IconButton({
+function IconButton({
   label,
   onClick,
   pressed,

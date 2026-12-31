@@ -131,10 +131,6 @@
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
-.reader-justify .reader-text {
-  text-align: justify;
-  hyphens: auto;
-}
 mark.reader-hit {
   background: var(--r-link);
   color: var(--r-bg);

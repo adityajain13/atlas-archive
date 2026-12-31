@@ -121,7 +121,7 @@ function segStyle(on: boolean): CSSProperties {
     : { borderColor: 'var(--r-muted)', background: 'transparent', color: 'var(--r-text)' };
 }
 
-export interface ContentsProps {
+interface ContentsProps {
   tab: 'chapters' | 'bookmarks';
   onTab(tab: 'chapters' | 'bookmarks'): void;
   chapters: { title: string; words: number }[];
@@ -273,7 +273,7 @@ export function ContentsPanel(p: ContentsProps) {
   );
 }
 
-export interface SearchProps {
+interface SearchProps {
   query: string;
   onQuery(q: string): void;
   hits: SearchHit[];
@@ -345,7 +345,7 @@ export function SearchPanel(p: SearchProps) {
   );
 }
 
-export interface TextSettingsProps {
+interface TextSettingsProps {
   settings: ReaderSettings;
   onChange(patch: Partial<ReaderSettings>): void;
   fonts: FontRow[];
@@ -356,7 +356,7 @@ export interface TextSettingsProps {
   spreadAvailable: boolean;
 }
 
-export interface SettingsProps extends TextSettingsProps {
+interface SettingsProps extends TextSettingsProps {
   wide: boolean;
   onClose(): void;
 }

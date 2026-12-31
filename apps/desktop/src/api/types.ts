@@ -107,11 +107,6 @@ export interface ItemRef {
   fic_id: number;
   id: string;
 }
-export interface LibraryInfo {
-  folder: string;
-  fics: number;
-  version: string;
-}
 
 // Links (spec-links.md). A fic link found in pasted text, in order, without duplicates.
 export interface LinkView {

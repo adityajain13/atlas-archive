@@ -2,7 +2,7 @@
 // for the bars and panels of the reader, so white is white all the way through.
 import type { ThemeId } from './settings';
 
-export interface Theme {
+interface Theme {
   id: ThemeId;
   name: string;
   bg: string;

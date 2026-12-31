@@ -56,7 +56,7 @@ export function columnAtX(x: number, boxLeft: number, layout: PageLayout): numbe
 
 // The page a turn lands on. view -1 means the last view of the chapter, used when a turn goes back into a chapter
 // whose page count is not known until it is laid out. Null at the start or the end of the fic.
-export interface PagePlace {
+interface PagePlace {
   chapter: number;
   view: number;
 }

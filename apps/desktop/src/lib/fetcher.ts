@@ -94,7 +94,7 @@ export function forgetSlow(): void {
 
 // Out of sight, a page's own timers can slow down to one a minute. The shell sends a tick every second while fics are
 // being fetched, and whichever comes first after the deadline ends the wait.
-export const TICK = 'atlas-tick';
+const TICK = 'atlas-tick';
 
 export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -138,7 +138,7 @@ export function samePage(got: string, wanted: string): boolean {
   return w === null ? got === wanted : id(got) === w;
 }
 
-export interface LoadedPage {
+interface LoadedPage {
   url: string;
   html: string;
 }
@@ -252,7 +252,7 @@ export async function fetchFic(job: FicJob, signal: AbortSignal, deps: FetchDeps
   }
 }
 
-export interface SummaryDeps extends Pick<FetchDeps, 'site' | 'pace' | 'readFailLimit'> {
+interface SummaryDeps extends Pick<FetchDeps, 'site' | 'pace' | 'readFailLimit'> {
   readSummary(html: string, number: string): Promise<SummaryFound>;
   // Someone is waiting for it, so a check on the site may ask them. Otherwise a check just ends it.
   asked: boolean;

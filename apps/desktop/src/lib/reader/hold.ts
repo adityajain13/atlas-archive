@@ -3,7 +3,7 @@
 
 export const HOLD_MS = 450;
 // A finger may wander this far (in screen pixels) and still count as holding still.
-export const HOLD_SLOP = 8;
+const HOLD_SLOP = 8;
 
 export interface Point {
   x: number;

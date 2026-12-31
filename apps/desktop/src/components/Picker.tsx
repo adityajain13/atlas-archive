@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { registerBack } from '../lib/backStack';
 import { selectCls } from './ui';
 
-export interface Choice<T extends string> {
+interface Choice<T extends string> {
   value: T;
   label: string;
 }

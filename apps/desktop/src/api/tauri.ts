@@ -28,7 +28,7 @@ import type {
 
 // The site window, driven by the desktop's commands. read() runs the reader script in the window (in Rust) and parses
 // the JSON string it returns. A closed window makes the command fail, which the fetch treats as a cancel.
-export const tauriSite: SiteWindow = {
+const tauriSite: SiteWindow = {
   open: (url) => invoke('site_open', { url }),
   async read() {
     const json = await invoke<string>('site_read');
@@ -96,7 +96,6 @@ export function createBackend(): Backend {
     },
     openFic: (id) => invoke('open_fic', { id }),
     openSource: (id) => invoke('open_source', { id }),
-    libraryInfo: () => invoke('library_info'),
     onImportProgress: async (cb) => listen<ImportProgress>('import-progress', (e) => cb(e.payload)),
     onLibraryChanged: async (cb) => listen('library-changed', () => cb()),
     onRecheck: async (cb) => listen<{ done: number; total: number }>('recheck-progress', (e) => cb(e.payload)),

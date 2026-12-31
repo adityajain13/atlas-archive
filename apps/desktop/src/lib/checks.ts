@@ -76,7 +76,7 @@ export async function runCheck(due: DueCheck, signal: AbortSignal, deps: CheckDe
 }
 
 // Phone and PC pace for checks: the phone waits longer between fics, and a hidden phone runs none.
-export const BETWEEN_FICS_MS = { min: 20_000, max: 40_000 };
+const BETWEEN_FICS_MS = { min: 20_000, max: 40_000 };
 export function gapAfterCheck(random: number): number {
   return BETWEEN_FICS_MS.min + Math.round(random * (BETWEEN_FICS_MS.max - BETWEEN_FICS_MS.min));
 }

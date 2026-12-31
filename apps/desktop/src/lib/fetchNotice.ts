@@ -3,7 +3,7 @@ import { plural } from './format';
 import { isAside, isFinished, rowTitle, statusText, type FetchRow, type FetchSummary } from './fetchRows';
 
 // What the phone's notification says while fics are being fetched. Null when nothing is running.
-export interface FetchNotice {
+interface FetchNotice {
   title: string;
   text: string;
   needsYou: boolean;

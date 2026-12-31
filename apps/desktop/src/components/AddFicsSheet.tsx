@@ -310,7 +310,7 @@ const ACTIVE = new Set<FetchRow['state']['status']>(['working', 'adding', 'needs
 // The wanted list: what is being got now, the fics waiting (with Remove), the failed ones, and PDFs that stood in.
 const WANTED_PAGE = 50;
 function WantedSection() {
-  const { rows, summary, forget, retryWanted, pdfsUsed, getElsewhere } = useFetch();
+  const { rows, forget, retryWanted, pdfsUsed, getElsewhere } = useFetch();
   const [list, setList] = useState<Wanted[]>([]);
   const [shown, setShown] = useState(WANTED_PAGE);
   const [error, setError] = useState<string | null>(null);
@@ -585,7 +585,6 @@ function LinksSection() {
     }
   };
 
-  const finished = summary.finished;
   const total = rows.length;
 
   return (

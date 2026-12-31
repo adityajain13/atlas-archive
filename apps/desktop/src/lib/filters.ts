@@ -35,7 +35,7 @@ export const STORY: { value: StoryFilter; label: string }[] = [
   { value: 'finished', label: 'Finished' },
   { value: 'abandoned', label: 'Abandoned' },
 ];
-export const SORT_KEYS: SortKey[] = ['title', 'author', 'fandom', 'pairing', 'words', 'reading'];
+const SORT_KEYS: SortKey[] = ['title', 'author', 'fandom', 'pairing', 'words', 'reading'];
 
 // Every filter lives in the URL. A list with nothing in it means "any"; with several, a fic needs only one of them.
 export type StoryFilter = 'ongoing' | 'finished' | 'abandoned';
@@ -54,7 +54,7 @@ export interface Filters {
   dir: SortDir;
 }
 
-export const DEFAULT_SORT: SortKey = 'title';
+const DEFAULT_SORT: SortKey = 'title';
 
 // The values of one filter that the app knows, each once and in the app's own order.
 function known<T extends string>(params: URLSearchParams, name: string, choices: { value: T }[]): T[] {

@@ -26,7 +26,7 @@ export interface QueueInput {
   restUntil: Partial<Record<Site, number>>;
 }
 
-export type QueueJob =
+type QueueJob =
   | { kind: 'row'; index: number }
   // Ask the wanted list for its next fic.
   | { kind: 'ask' }
@@ -41,14 +41,14 @@ export const SHORT_REST_MS = 5 * 60 * 1000;
 // A fic that keeps failing while others come in has a problem of its own.
 const TRIES = 3;
 
-export interface Failure {
+interface Failure {
   gone: boolean;
   blocked: boolean;
   needed: boolean;
   timedOut: boolean;
 }
 
-export interface SetAside {
+interface SetAside {
   rest: number;
   why: string;
   // The person can get this one going by doing the site's check.

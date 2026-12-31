@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 // The review answers on their way to the library. Saving one builds its whole fic again, which takes a second or two, so
 // the row leaves the list at once and the answer is saved behind it, in order.
 
-export interface Job<T = unknown> {
+interface Job<T = unknown> {
   // The rows it takes off the lists. They stay off, whatever a list read meanwhile says.
   keys: string[];
   run: () => Promise<unknown>;

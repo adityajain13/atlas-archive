@@ -1,6 +1,6 @@
 // What changed between two versions of a line, word by word. A part with the same words on both sides has `old` equal
 // to `new`; a changed part has the old words and the new ones.
-export interface DiffPart {
+interface DiffPart {
   old: string;
   new: string;
 }

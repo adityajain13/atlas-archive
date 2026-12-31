@@ -19,7 +19,6 @@ const phone = (over: Partial<SyncState> = {}): SyncState => ({
 });
 
 let libraryCb: (() => void) | null = null;
-let syncCb: (() => void) | null = null;
 
 function Probe() {
   const { state } = useSync();
@@ -28,10 +27,7 @@ function Probe() {
 
 function renderWith(state: SyncState) {
   vi.spyOn(api, 'syncState').mockImplementation(async () => state);
-  vi.spyOn(api, 'onSyncChanged').mockImplementation(async (cb) => {
-    syncCb = cb;
-    return () => {};
-  });
+  vi.spyOn(api, 'onSyncChanged').mockImplementation(async () => () => {});
   vi.spyOn(api, 'onLibraryChanged').mockImplementation(async (cb) => {
     libraryCb = cb;
     return () => {};
@@ -69,7 +65,6 @@ function setVisibility(value: 'visible' | 'hidden') {
 beforeEach(() => {
   vi.useFakeTimers();
   libraryCb = null;
-  syncCb = null;
   vi.spyOn(api, 'syncNow').mockResolvedValue();
   setVisibility('visible');
 });

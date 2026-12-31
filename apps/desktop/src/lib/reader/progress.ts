@@ -1,9 +1,9 @@
 // Progress through a fic by words, and the words left in a chapter. Reading speed is 240 words a minute.
 import type { Spot } from '../../api/types';
 
-export const WORDS_PER_MINUTE = 240;
+const WORDS_PER_MINUTE = 240;
 
-export interface Offsets {
+interface Offsets {
   before: number[]; // words before each chapter
   total: number;
   words: number[];
@@ -43,7 +43,7 @@ export function placeAtShare(o: Offsets, share: number): { chapter: number; frac
   return { chapter, fraction: clamp01((target - o.before[chapter]) / w) };
 }
 
-export function minutesLeft(chapterWords: number, fraction: number): number {
+function minutesLeft(chapterWords: number, fraction: number): number {
   return Math.round((chapterWords * (1 - clamp01(fraction))) / WORDS_PER_MINUTE);
 }
 

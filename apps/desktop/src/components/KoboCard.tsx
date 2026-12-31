@@ -8,7 +8,7 @@ import { btnSecondary } from './ui';
 import { Notice } from './Notice';
 
 // The Kobo, on the PC only. It copies by itself when one is plugged in; this card says what it is doing.
-export function useKobo(): KoboView | null {
+function useKobo(): KoboView | null {
   const [view, setView] = useState<KoboView | null>(null);
   useEffect(() => {
     let off: (() => void) | null = null;

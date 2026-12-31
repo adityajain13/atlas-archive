@@ -8,7 +8,7 @@ import { errorText } from '../lib/errors';
 // here, and every 60 s while in view. Only when paired. Automatic runs never show their errors; they show on the link
 // and the Sync screen through the state.
 export const AUTO_EVERY_MS = 60_000;
-export const AUTO_ON_RETURN_MS = 30_000;
+const AUTO_ON_RETURN_MS = 30_000;
 export const AUTO_AFTER_CHANGE_MS = 5_000;
 // A library change right after a sync is the sync's own, so it does not start another run.
 const QUIET_AFTER_SYNC_MS = 3_000;

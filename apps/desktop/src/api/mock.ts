@@ -1,6 +1,6 @@
 // In-memory library for the browser and tests. Every title, name, author and passage here is invented.
 import { siteOfLink } from '../lib/filters';
-import type { Backend, DropEvent, SiteWindow } from './backend';
+import type { Backend, SiteWindow } from './backend';
 import { findLinks } from '../lib/links';
 import { createMockSync } from './mockSync';
 import { createMockReader } from './mockReader';
@@ -27,7 +27,6 @@ import type {
   ImportOutcome,
   ImportProgress,
   ItemRef,
-  LibraryInfo,
   PassageItem,
   ReadingStatus,
   SentenceAt,
@@ -724,7 +723,7 @@ export function createMockBackend(): Backend {
       if (!at) throw new Error('There is no word at that place.');
       return at;
     },
-    async editSave(ficId, spot: SpotPlace, sentenceOld, sentenceNew): Promise<EditSaved> {
+    async editSave(ficId, _spot: SpotPlace, sentenceOld, sentenceNew): Promise<EditSaved> {
       byId(ficId);
       if (sentenceOld === sentenceNew) return { changed: false, offer: null };
       edits.push({ ...mockEdit(ficId, false, sentenceOld, sentenceNew, 1) });
@@ -967,9 +966,6 @@ export function createMockBackend(): Backend {
       const s = byId(id);
       if (!s.detail.source_url) throw new Error('This fic has no web page saved.');
     },
-    async libraryInfo(): Promise<LibraryInfo> {
-      return { folder: 'Sample library folder', fics: store.filter((s) => !s.summary.removed).length, version: '0.1.0' };
-    },
     async onImportProgress(cb) {
       importListeners.add(cb);
       return () => {
@@ -1172,4 +1168,3 @@ function mockSite(state: { url: string | null; reads: number }): SiteWindow {
   };
 }
 
-export const MOCK_FANDOMS = FANDOMS;

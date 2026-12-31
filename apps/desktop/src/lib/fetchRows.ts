@@ -98,7 +98,7 @@ export function isAside(row: FetchRow): boolean {
   return row.state.status === 'waiting' && row.state.why !== undefined;
 }
 
-export function isRunning(row: FetchRow): boolean {
+function isRunning(row: FetchRow): boolean {
   const s = row.state.status;
   return s === 'waiting' || s === 'working' || s === 'needs_you' || s === 'adding';
 }

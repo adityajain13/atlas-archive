@@ -36,7 +36,6 @@
     "allow-export-fic",
     "allow-open-fic",
     "allow-open-source",
-    "allow-library-info",
     "allow-pick-import-paths",
     "allow-pick-export-path",
     "allow-take-incoming",

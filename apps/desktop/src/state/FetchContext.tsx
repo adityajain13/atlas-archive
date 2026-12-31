@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, fetchPace } from '../api';
-import type { CheckReason, CheckResult, DueCheck, ImportOutcome, LinkView, ListedFic } from '../api/types';
+import type { DueCheck, ImportOutcome, LinkView, ListedFic } from '../api/types';
 import { errorText } from '../lib/errors';
 import { fetchFic, fetchSummary, GONE, REAL_PACE, TOO_LONG, type FetchDeps, type FicEnd } from '../lib/fetcher';
 import { gapAfterCheck, runCheck, type CheckDeps, type CheckRun } from '../lib/checks';
@@ -11,9 +11,9 @@ import { readOwnList, type ListNeed, type ListSite } from '../lib/ownList';
 import { isAndroid } from '../lib/platform';
 import { useImport } from './ImportContext';
 
-export const NO_LINK = 'No AO3 or FF.net fic link found. Open the fic and copy its address.';
+const NO_LINK = 'No AO3 or FF.net fic link found. Open the fic and copy its address.';
 
-export interface AddResult {
+interface AddResult {
   added: number;
   duplicates: number;
   // Lines that were not fic links.
@@ -64,13 +64,13 @@ interface FetchState {
 
 // How the PDFs being made into fics are doing: the keys still to do, the number made this session, and what went
 // wrong, by key.
-export interface PdfUse {
+interface PdfUse {
   left: string[];
   made: number;
   problems: Record<string, string>;
 }
 
-export interface OwnList {
+interface OwnList {
   status: 'idle' | 'waiting' | 'reading' | 'done' | 'stopped';
   need: ListNeed | null;
   items: ListedFic[];

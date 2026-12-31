@@ -26,7 +26,6 @@ fn main() {
             "export_fic",
             "open_fic",
             "open_source",
-            "library_info",
             "pick_import_paths",
             "pick_export_path",
             "take_incoming",

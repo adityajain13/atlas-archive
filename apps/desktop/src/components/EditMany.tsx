@@ -12,7 +12,7 @@ import { btnPrimary, btnSecondary, fieldCls } from './ui';
 
 type How = 'add' | 'only';
 
-export interface ManyChanges {
+interface ManyChanges {
   author: string;
   fandoms: string[];
   fandomsHow: How;
@@ -25,7 +25,7 @@ const NO_FANDOM = 'no fandom';
 const merged = (have: string[], more: string[]) => more.reduce((l, n) => (l.some((x) => x.toLowerCase() === n.toLowerCase()) ? l : [...l, n]), have);
 
 // What changes for one fic. A field left empty is left as it is, and null means that nothing changes.
-export function patchFor(fic: FicSummary, c: ManyChanges): FicPatch | null {
+function patchFor(fic: FicSummary, c: ManyChanges): FicPatch | null {
   const patch: FicPatch = {};
   const author = c.author.trim();
   if (author && author !== fic.author) patch.author = author;

@@ -17,7 +17,7 @@ mod wanted;
 
 use archive_library::{
     AnswerPick, Decision, FandomRow, FicDetail, FicPatch, FicSummary, ImportProgress, ItemRef,
-    Library, LibraryInfo, PassageItem, ReadingStatus,
+    Library, PassageItem, ReadingStatus,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -339,12 +339,6 @@ async fn open_source(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res
     app.opener()
         .open_url(url, None::<String>)
         .map_err(|e| format!("The web page could not be opened: {e}"))
-}
-
-#[tauri::command]
-async fn library_info(state: State<'_, AppState>) -> Result<LibraryInfo, String> {
-    let lib = state.lib.clone();
-    blocking(move || lib.library_info().map_err(err)).await
 }
 
 /// Asks for files (or a folder) to import. None when the person cancels.
@@ -686,7 +680,6 @@ pub fn run() {
             export_fic,
             open_fic,
             open_source,
-            library_info,
             pick_import_paths,
             pick_export_path,
             take_incoming,

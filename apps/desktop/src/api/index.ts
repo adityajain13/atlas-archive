@@ -79,7 +79,6 @@ export const api: Backend & {
   openFic: async (id) => (await load()).openFic(id),
   shareFic: async (id) => (await load()).shareFic(id),
   openSource: async (id) => (await load()).openSource(id),
-  libraryInfo: async () => (await load()).libraryInfo(),
   onImportProgress: async (cb) => (await load()).onImportProgress(cb),
   onLibraryChanged: async (cb) => (await load()).onLibraryChanged(cb),
   onRecheck: async (cb) => (await load()).onRecheck(cb),

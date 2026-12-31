@@ -13,7 +13,6 @@ import { isFlying } from '../lib/motion';
 import { Globe } from './Globe';
 import { Shelves } from './Shelves';
 import { WindowControls, showsWindowControls } from './WindowControls';
-import { KoboStatus } from './KoboCard';
 
 const NAV = [
   { to: '/library', label: 'Library' },

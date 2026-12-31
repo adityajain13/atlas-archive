@@ -173,7 +173,7 @@ function wordsAfter(text: string): string {
 }
 
 // Spot text as the desktop keeps it: whitespace collapsed, first 48 code points.
-export function spotTextOfString(text: string): string {
+function spotTextOfString(text: string): string {
   return Array.from(text.replace(/\s+/g, ' ').replace(/^\s+/, '')).slice(0, SPOT_TEXT).join('');
 }
 

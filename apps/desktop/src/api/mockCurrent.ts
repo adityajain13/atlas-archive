@@ -11,7 +11,7 @@ interface MockFic {
   url: string;
 }
 
-export interface CurrentDeps {
+interface CurrentDeps {
   ficsForChecks: () => MockFic[];
   // Adds chapters to a fic in the mock library and reports the new count.
   addChapters: (id: number, n: number) => void;
@@ -92,7 +92,7 @@ export function createMockCurrent(deps: CurrentDeps) {
       }
       return { next_url: null, wait_ms: 0, done: { result: 'same', added: 0 } };
     },
-    async checkFailed(id: number, reason: CheckReason): Promise<void> {
+    async checkFailed(_id: number, reason: CheckReason): Promise<void> {
       if (reason === 'missing') deps.changed();
     },
     async onChecksTick(cb: () => void) {
