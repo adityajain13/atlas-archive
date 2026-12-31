@@ -191,6 +191,52 @@ function linesOf(text: Element, row: DOMRect) {
     .map((r) => ({ left: r.left - row.left, top: r.top - row.top + r.height * 0.52, width: r.width }));
 }
 
+// How fast the page closes in on a row: most of the way in this many milliseconds.
+const GLIDE_MS = 70;
+let glide = 0;
+let stopGlide: (() => void) | null = null;
+
+// Scrolls the page so that a row stands in the middle of the room under `top`, the bars that stay at the top. With no
+// row it goes to the start of the page. The way
+// that is left is measured again on every frame: rows off the screen have only a guessed height until they are drawn,
+// and a second press while the page still moves just gives it a new end. The person's own scrolling stops it.
+export function glideTo(row: HTMLElement | null, top = 0): void {
+  stopGlide?.();
+  const left = () => {
+    if (!row) return -window.scrollY;
+    const box = row.getBoundingClientRect();
+    const room = window.innerHeight - top;
+    // One too tall for the room is shown from its start.
+    return box.height > room - 32 ? box.top - top - 16 : box.top + box.height / 2 - (top + room / 2);
+  };
+  if (!canMove()) {
+    const way = left();
+    if (Math.abs(way) >= 1) window.scrollBy(0, way);
+    return;
+  }
+  const events = ['wheel', 'touchstart', 'pointerdown'] as const;
+  const stop = () => {
+    cancelAnimationFrame(glide);
+    for (const e of events) window.removeEventListener(e, stop);
+    stopGlide = null;
+  };
+  stopGlide = stop;
+  for (const e of events) window.addEventListener(e, stop, { passive: true });
+  let last = performance.now();
+  const step = (now: number) => {
+    const way = !row || row.isConnected ? left() : 0;
+    const before = window.scrollY;
+    // The last pixels are taken whole, as a part of a pixel may not move the page at all.
+    const by = way * (1 - Math.exp(-Math.min(50, Math.max(1, now - last)) / GLIDE_MS));
+    last = now;
+    window.scrollTo(0, before + (Math.abs(by) < 1 ? Math.sign(way) * Math.min(1, Math.abs(way)) : by));
+    // There, or at an end of the page.
+    if (Math.abs(way) < 1 || window.scrollY === before) stop();
+    else glide = requestAnimationFrame(step);
+  };
+  glide = requestAnimationFrame(step);
+}
+
 type WithTransition = Document & { startViewTransition?: (change: () => Promise<void>) => { finished: Promise<void> } };
 
 // The longest wait for the fic page to have its cover. The screen stands still meanwhile, so it is short.

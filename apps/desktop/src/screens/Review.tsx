@@ -7,7 +7,7 @@ import { Loading } from '../components/Loading';
 import { AllDone } from '../components/AllDone';
 import { Scratch } from '../components/Scratch';
 import { Saving, Spinner } from '../components/Spinner';
-import { leave, sweep } from '../lib/motion';
+import { glideTo, leave, sweep } from '../lib/motion';
 import { allSaved, isSaving, keepRows, readList, save, takeBack } from '../lib/saveQueue';
 import { Fold } from '../components/Fold';
 import { NoFandomReview } from '../components/NoFandomReview';
@@ -186,6 +186,12 @@ function useReload(load: () => Promise<unknown>, count: number) {
 const SWEEP_STEPS = [110, 85, 65, 50, 40];
 const SWEEP_MS = 2400;
 
+// How far down the bars reach when the page is scrolled: the app's, and the tabs that stop under it.
+function stuckHeight(): number {
+  const tabs = document.querySelector<HTMLElement>('[data-review-tabs]');
+  return tabs ? (parseFloat(getComputedStyle(tabs).top) || 0) + tabs.offsetHeight : 0;
+}
+
 // Those of the rows that can be seen now. The others need no picture of them leaving.
 const onScreen = (rows: (HTMLLIElement | undefined)[]) =>
   rows.filter((el): el is HTMLLIElement => {
@@ -257,7 +263,13 @@ function NotesReview({ active, ficId, onLeft }: { active: boolean; ficId: number
     if (!wantFocus.current || !items) return;
     const item = items[focusIdx];
     // An answered row's place is taken by the next one, which is where the person looks already.
-    if (item) rows.current.get(keyOf(item))?.focus({ preventScroll: wantFocus.current === 'still' });
+    const row = item && rows.current.get(keyOf(item));
+    if (row) {
+      // The browser's own scrolling for a focus puts one row at the edge and the next in the middle.
+      row.focus({ preventScroll: true });
+      // The first row brings the top of the page back with it.
+      if (wantFocus.current === 'show') glideTo(focusIdx === 0 ? null : row, stuckHeight());
+    }
     wantFocus.current = false;
   }, [focusIdx, items, focusAsk]);
 
@@ -740,7 +752,7 @@ export function Review() {
         </p>
       )}
       {/* The tabs stay in sight while the list is scrolled, so that a swipe shows where it goes. */}
-      <div ref={stripRef} className="sticky top-[calc(61px+var(--strip,0px))] z-20 -mx-6 mt-4 bg-ink px-6 lg:-mx-10 lg:px-10">
+      <div ref={stripRef} data-review-tabs className="sticky top-[calc(61px+var(--strip,0px))] z-20 -mx-6 mt-4 bg-ink px-6 lg:-mx-10 lg:px-10">
         <div ref={swipe.strip} role="tablist" aria-label="What to review" className="relative flex gap-1 border-b border-line">
           {tabs.map((t) => (
             <ReviewTabButton key={t} id={t} selected={tab === t} count={all[t]} onPick={swipe.go}>
