@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { ImportOutcome, ImportProgress } from '../api/types';
+import { useSubscription } from '../lib/useSubscription';
 import { errorText } from '../lib/errors';
 import { ImportQueue } from '../lib/importQueue';
 import { hasNativeShell } from '../lib/platform';
@@ -120,13 +121,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     [reload, begin],
   );
 
-  useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    void api.onImportProgress(onProgress).then((u) => {
-      unlisten = u;
-    });
-    return () => unlisten?.();
-  }, [onProgress]);
+  useSubscription(api.onImportProgress, onProgress);
 
   // A batch that arrives during an import waits for it to end, so nothing dropped or picked is lost.
   const start = useCallback(

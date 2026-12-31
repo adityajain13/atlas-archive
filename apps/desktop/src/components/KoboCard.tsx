@@ -4,23 +4,16 @@ import { api } from '../api';
 import type { KoboView } from '../api/types';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural } from '../lib/format';
+import { useSubscription } from '../lib/useSubscription';
 import { btnSecondary } from './ui';
 import { Notice } from './Notice';
 
 // The Kobo, on the PC only. It copies by itself when one is plugged in; this card says what it is doing.
 function useKobo(): KoboView | null {
   const [view, setView] = useState<KoboView | null>(null);
-  useEffect(() => {
-    let off: (() => void) | null = null;
-    let disposed = false;
-    const load = () => void api.koboState().then(setView).catch(() => {});
-    load();
-    void api.onKoboChanged(load).then((u) => (disposed ? u() : (off = u)));
-    return () => {
-      disposed = true;
-      off?.();
-    };
-  }, []);
+  const load = () => void api.koboState().then(setView).catch(() => {});
+  useEffect(load, []);
+  useSubscription(api.onKoboChanged, load);
   return view;
 }
 

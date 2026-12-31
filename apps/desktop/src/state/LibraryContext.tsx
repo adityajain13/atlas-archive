@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { FicSummary } from '../api/types';
+import { useSubscription } from '../lib/useSubscription';
 import { errorText } from '../lib/errors';
 
 interface LibraryState {
@@ -37,15 +38,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     alive.current = true;
     void reload();
-    let unlisten: (() => void) | null = null;
-    void api.onLibraryChanged(() => void reload()).then((u) => {
-      unlisten = u;
-    });
     return () => {
       alive.current = false;
-      unlisten?.();
     };
   }, [reload]);
+  useSubscription(api.onLibraryChanged, () => void reload());
 
   const reviewCount = useMemo(() => (fics ?? []).reduce((sum, f) => sum + (f.removed ? 0 : f.review_count), 0), [fics]);
 

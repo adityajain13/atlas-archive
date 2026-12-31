@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { Decision, PassageItem } from '../../api/types';
 import { errorText } from '../../lib/errors';
@@ -236,7 +236,7 @@ export function NotesReview({ active, ficId, onLeft }: ListProps) {
   };
 
   // Keys act only on the list: never while typing, never under a dialog, never with a modifier.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!active || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTyping(e.target) || isInDialog() || !items) return;

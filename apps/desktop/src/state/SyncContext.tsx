@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from '../api';
 import type { SyncState } from '../api/types';
 import { formatNumber } from '../lib/format';
+import { useSubscription } from '../lib/useSubscription';
 import { errorText } from '../lib/errors';
 
 // Phone pacing (spec-sync.md): a sync at start, on coming back to view (30 s apart), 5 s after a library change made
@@ -87,27 +88,19 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     alive.current = true;
     void refresh();
-    let unlistenState: (() => void) | null = null;
-    let unlistenLibrary: (() => void) | null = null;
-    void api.onSyncChanged(() => void refresh()).then((u) => {
-      unlistenState = u;
-    });
-    void api.onLibraryChanged(() => {
-      const s = stateRef.current;
-      if (!s || s.role !== 'phone' || s.peers.length === 0) return;
-      // A change that came from a sync (or right after one) is not a change made here.
-      if (busy.current || s.activity.kind === 'syncing' || Date.now() < quietUntil.current) return;
-      scheduleSoon();
-    }).then((u) => {
-      unlistenLibrary = u;
-    });
     return () => {
       alive.current = false;
-      unlistenState?.();
-      unlistenLibrary?.();
       if (changeTimer.current) clearTimeout(changeTimer.current);
     };
-  }, [refresh, autoSync, scheduleSoon]);
+  }, [refresh]);
+  useSubscription(api.onSyncChanged, () => void refresh());
+  useSubscription(api.onLibraryChanged, () => {
+    const s = stateRef.current;
+    if (!s || s.role !== 'phone' || s.peers.length === 0) return;
+    // A change that came from a sync (or right after one) is not a change made here.
+    if (busy.current || s.activity.kind === 'syncing' || Date.now() < quietUntil.current) return;
+    scheduleSoon();
+  });
 
   // The first sync, once the state is known.
   useEffect(() => {

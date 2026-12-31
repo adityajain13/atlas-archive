@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fetchPace } from '../api';
 import type { ImportOutcome, Wanted } from '../api/types';
+import { useSubscription } from '../lib/useSubscription';
 import { errorText } from '../lib/errors';
 import { formatNumber, plural } from '../lib/format';
 import { isAndroid } from '../lib/platform';
@@ -315,17 +316,9 @@ function WantedSection() {
   const [shown, setShown] = useState(WANTED_PAGE);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let off: (() => void) | null = null;
-    let disposed = false;
-    const load = () => void api.wantedList().then(setList).catch(() => {});
-    load();
-    void api.onWantedChanged(load).then((u) => (disposed ? u() : (off = u)));
-    return () => {
-      disposed = true;
-      off?.();
-    };
-  }, []);
+  const load = () => void api.wantedList().then(setList).catch(() => {});
+  useEffect(load, []);
+  useSubscription(api.onWantedChanged, load);
 
   const waiting = list.filter((w) => w.state === 'waiting');
   const failed = list.filter((w) => w.state === 'failed');
