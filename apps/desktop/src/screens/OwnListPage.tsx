@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { ListedFic } from '../api/types';
 import { Check } from '../components/Check';
@@ -9,43 +9,58 @@ import { errorText } from '../lib/errors';
 import { lengthBucket, LENGTHS, type LengthBucket } from '../lib/filters';
 import { fold } from '../lib/fold';
 import { formatNumber, plural } from '../lib/format';
-import type { ListNeed, ListSite } from '../lib/ownList';
+import type { ListKey, ListNeed } from '../lib/ownList';
 import { rowPick, usePicks } from '../lib/usePicks';
 import { useWindowRange } from '../lib/useWindowRange';
 import { useFetch } from '../state/FetchContext';
+import { NO_LIST } from '../state/fetch/useOwnLists';
 import { useImport } from '../state/ImportContext';
 import { NotFound } from './NotFound';
 
 const ROW = 68;
 
-const TEXT: Record<ListSite, { title: string; site: string; one: string; many: string }> = {
-  ao3: { title: 'AO3 bookmarks', site: 'AO3', one: 'bookmark', many: 'bookmarks' },
-  ffnet: { title: 'FF.net favourites', site: 'FF.net', one: 'favourite', many: 'favourites' },
+interface Text {
+  title: string;
+  site: string;
+  what: string; // "your bookmarks"
+  one: string;
+  many: string;
+  button: string;
+}
+const TEXT: Record<'ao3' | 'ffnet' | 'series', Text> = {
+  ao3: { title: 'AO3 bookmarks', site: 'AO3', what: 'your bookmarks', one: 'bookmark', many: 'bookmarks', button: 'Get my bookmarks' },
+  ffnet: { title: 'FF.net favourites', site: 'FF.net', what: 'your favourites', one: 'favourite', many: 'favourites', button: 'Get my favourites' },
+  series: { title: 'Series', site: 'AO3', what: 'the series', one: 'part', many: 'parts', button: 'Get the series' },
 };
+const textOf = (key: ListKey) => TEXT[key === 'ao3' || key === 'ffnet' ? key : 'series'];
 
-function needText(need: ListNeed, site: ListSite): string {
-  const name = TEXT[site].site;
-  if (need === 'sign_in') return `Sign in to ${name} in the window that opened.${site === 'ffnet' ? ' Use your email and password: the Google and Facebook buttons do not work in it.' : ''}`;
+function needText(need: ListNeed, key: ListKey): string {
+  const name = textOf(key).site;
+  if (need === 'sign_in') return `Sign in to ${name} in the window that opened.${key === 'ffnet' ? ' Use your email and password: the Google and Facebook buttons do not work in it.' : key === 'ao3' ? '' : ' This series is only for people with an account.'}`;
   if (need === 'check') return `${name} wants to see a person. Do its check in the window that opened.`;
-  return site === 'ao3' ? 'Open your bookmarks in the window that opened. The app goes on from there.' : 'Open your own profile in the window that opened. The app reads the favourites from it.';
+  if (key === 'ao3') return 'Open your bookmarks in the window that opened. The app goes on from there.';
+  return key === 'ffnet' ? 'Open your own profile in the window that opened. The app reads the favourites from it.' : 'Open the series in the window that opened. The app goes on from there.';
 }
 
 export function OwnListPage() {
-  const { site } = useParams();
-  return site === 'ao3' || site === 'ffnet' ? <OwnList key={site} site={site} /> : <NotFound />;
+  const { list = '' } = useParams();
+  return list === 'ao3' || list === 'ffnet' || /^series-\d+$/.test(list) ? <OwnList key={list} name={list as ListKey} /> : <NotFound />;
 }
 
-// The person's bookmarks or favourites: get the list, then choose the fics to add. The ones in the library are left out.
-function OwnList({ site }: { site: ListSite }) {
+// A list of fics on a site: the person's bookmarks or favourites, or a series. It is read, and then they choose the fics to
+// add. The ones in the library are left out.
+function OwnList({ name }: { name: ListKey }) {
   const { lists, readList, stopList, addListed, showSite } = useFetch();
   const { openSheet } = useImport();
-  const list = lists[site];
-  const text = TEXT[site];
+  const list = lists[name] ?? NO_LIST;
+  const text = textOf(name);
+  const series = text === TEXT.series;
   const [q, setQ] = useState('');
   const deferredQ = useDeferredValue(q);
   const [fandoms, setFandoms] = useState<string[]>([]);
   const [lengths, setLengths] = useState<LengthBucket[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [read, setRead] = useState(false);
   const [saving, setSaving] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -65,6 +80,18 @@ function OwnList({ site }: { site: ListSite }) {
     });
   }, [fresh, deferredQ, fandoms, lengths]);
   const { picked, pick, clear, set } = usePicks<string>(() => rows.map((r) => r.key));
+  // A series was asked for by its link, so its page needs no first press, and every part is chosen as it comes in.
+  useEffect(() => {
+    if (series && list.status === 'idle') readList(name);
+  }, [series, list.status, readList, name]);
+  const seen = useRef(new Set<string>());
+  useEffect(() => {
+    if (!series) return;
+    const came = fresh.filter((x) => !seen.current.has(x.key)).map((x) => x.key);
+    if (came.length === 0) return;
+    came.forEach((k) => seen.current.add(k));
+    set([...picked, ...came]);
+  }, [series, fresh, picked, set]);
   const chosen = fresh.filter((x) => picked.has(x.key));
   const [first, last] = useWindowRange(rows.length, ROW, listRef);
   const allShown = rows.length > 0 && rows.every((r) => picked.has(r.key));
@@ -73,7 +100,7 @@ function OwnList({ site }: { site: ListSite }) {
     setSaving(true);
     setError(null);
     try {
-      await addListed(site, chosen);
+      await addListed(name, chosen, read);
       clear();
     } catch (e) {
       setError(errorText(e, 'The fics could not be added. Try again.'));
@@ -90,21 +117,21 @@ function OwnList({ site }: { site: ListSite }) {
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-4xl font-semibold tracking-tight lg:text-5xl">{text.title}</h1>
+        <h1 className="text-4xl font-semibold tracking-tight [overflow-wrap:anywhere] lg:text-5xl">{list.name ?? text.title}</h1>
         <div className="flex flex-wrap items-center gap-3">
           {running ? (
-            <button type="button" onClick={() => stopList(site)} className={btnSecondary}>
+            <button type="button" onClick={() => stopList(name)} className={btnSecondary}>
               Stop
             </button>
           ) : (
             <>
               {list.status === 'stopped' && got > 0 && list.next && (
-                <button type="button" onClick={() => readList(site, true)} className={btnSecondary}>
+                <button type="button" onClick={() => readList(name, true)} className={btnSecondary}>
                   Go on
                 </button>
               )}
               {list.status !== 'idle' && (
-                <button type="button" onClick={() => readList(site)} className={btnSecondary}>
+                <button type="button" onClick={() => readList(name)} className={btnSecondary}>
                   Get the list again
                 </button>
               )}
@@ -113,20 +140,20 @@ function OwnList({ site }: { site: ListSite }) {
         </div>
       </header>
 
-      {list.status === 'idle' && (
+      {list.status === 'idle' && !series && (
         <div className="flex max-w-2xl flex-col items-start gap-4 rounded-2xl border border-line bg-surface p-6">
           <p className="text-base">
             {text.site} opens in a window, and you sign in there. The app never sees your password. Then it reads your {text.many}, one page at a time, and you choose which fics to add.
           </p>
-          <button type="button" onClick={() => readList(site)} className={btnPrimary}>
-            Get my {text.many}
+          <button type="button" onClick={() => readList(name)} className={btnPrimary}>
+            {text.button}
           </button>
         </div>
       )}
 
       {list.need && (
         <div role="status" className="flex max-w-3xl flex-wrap items-center justify-between gap-4 rounded-2xl border border-mossEdge bg-surface p-4">
-          <p className="min-w-[16rem] flex-1 text-base">{needText(list.need, site)}</p>
+          <p className="min-w-[16rem] flex-1 text-base">{needText(list.need, name)}</p>
           <button type="button" onClick={showSite} className={btnSecondary}>
             Show the window
           </button>
@@ -139,17 +166,17 @@ function OwnList({ site }: { site: ListSite }) {
         <div className="flex flex-col gap-2 text-sm text-muted lg:text-base" aria-live="polite">
           {running && !list.need && (
             <p>
-              {got === 0 ? `Opening ${text.site}` : list.total ? `Reading your ${text.many}, ${formatNumber(Math.min(got, list.total))} of ${formatNumber(list.total)}` : `Reading your ${text.many}, ${formatNumber(got)} so far`}
+              {got === 0 ? `Opening ${text.site}` : list.total ? `Reading ${text.what}, ${formatNumber(Math.min(got, list.total))} of ${formatNumber(list.total)}` : `Reading ${text.what}, ${formatNumber(got)} so far`}
             </p>
           )}
           {got > 0 && (
             <p>
               {plural(fresh.length, 'fic', 'fics')} to choose from
               {here > 0 && `, ${formatNumber(here)} already in your library`}
-              {list.others > 0 && `, ${formatNumber(list.others)} ${list.others === 1 ? 'is' : 'are'} a series or gone`}.
+              {list.others > 0 && `, ${formatNumber(list.others)} ${list.others === 1 ? 'is' : 'are'} ${series ? 'not to be had' : 'a series or gone'}`}.
             </p>
           )}
-          {list.status === 'done' && got === 0 && <p>There are no {text.many} on this account.</p>}
+          {list.status === 'done' && got === 0 && <p>{series ? 'There is nothing in this series.' : `There are no ${text.many} on this account.`}</p>}
         </div>
       )}
       {list.added.size > 0 && (
@@ -174,7 +201,11 @@ function OwnList({ site }: { site: ListSite }) {
             />
             {fandomChoices.length > 1 && <ManyPicker label="Fandom" any="All fandoms" many="fandoms" values={fandoms} onChange={setFandoms} choices={fandomChoices} className="!max-w-[14rem]" />}
             {fresh.some((x) => x.words !== null) && <ManyPicker label="Length" any="Any length" many="lengths" values={lengths} onChange={setLengths} choices={LENGTHS} />}
-            <button type="button" disabled={chosen.length === 0 || saving} onClick={() => void add()} className={`${btnPrimary} sm:ml-auto`}>
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 px-2 text-base sm:ml-auto">
+              <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} className="atlas-check" />
+              I have read these
+            </label>
+            <button type="button" disabled={chosen.length === 0 || saving} onClick={() => void add()} className={btnPrimary}>
               {chosen.length === 0 ? 'Add fics' : `Add ${plural(chosen.length, 'fic', 'fics')}`}
             </button>
           </div>
@@ -186,7 +217,7 @@ function OwnList({ site }: { site: ListSite }) {
                 <Check label="Select all shown" checked={allShown} onChange={() => set(allShown ? [...picked].filter((k) => !rows.some((r) => r.key === k)) : [...picked, ...rows.map((r) => r.key)])} />
                 {allShown ? `All ${formatNumber(rows.length)} selected` : `Select all ${formatNumber(rows.length)}`}
               </div>
-              <ul ref={listRef} aria-label={text.title} style={{ paddingTop: first * ROW, paddingBottom: Math.max(0, rows.length - last) * ROW }}>
+              <ul ref={listRef} aria-label={list.name ?? text.title} style={{ paddingTop: first * ROW, paddingBottom: Math.max(0, rows.length - last) * ROW }}>
                 {rows.slice(first, last).map((x) => (
                   <Row key={x.key} fic={x} on={picked.has(x.key)} pick={pick} />
                 ))}

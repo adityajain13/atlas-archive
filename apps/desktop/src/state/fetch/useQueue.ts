@@ -4,9 +4,10 @@ import type { ImportOutcome, LinkView } from '../../api/types';
 import { gapAfterCheck, runCheck, type CheckRun } from '../../lib/checks';
 import { errorText } from '../../lib/errors';
 import { fetchFic, fetchSummary, GONE, TOO_LONG, type FetchDeps, type FicEnd } from '../../lib/fetcher';
-import { isAside, isFinished, newRow, type FetchRow } from '../../lib/fetchRows';
-import type { ListSite } from '../../lib/ownList';
+import { isAside, isFinished, newRow, shortAddress, type FetchRow } from '../../lib/fetchRows';
+import type { ListKey } from '../../lib/ownList';
 import { isAndroid } from '../../lib/platform';
+import { seriesIn } from '../../lib/series';
 import { afterFailure, nextJob, REST_MS, resting, type Site } from '../../lib/queue';
 import type { useImport } from '../ImportContext';
 import { rowAfterImport } from './outcome';
@@ -290,19 +291,25 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
         });
     };
 
-    const addLinks = async (text: string): Promise<AddResult> => {
+    const addLinks = async (text: string, read = false): Promise<AddResult> => {
       const lines = text
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
       const views: LinkView[] = await api.parseLinks(text);
-      if (views.length === 0) throw new Error(NO_LINK);
+      const series = seriesIn(text);
+      if (views.length === 0 && series.length === 0) throw new Error(NO_LINK);
+      if (read)
+        await api.wantedAdd(
+          views.map((v) => ({ url: v.url, title: shortAddress(v) })),
+          true,
+        );
       const perLine = await Promise.all(lines.map((l) => api.parseLinks(l)));
-      const skipped = perLine.filter((found) => found.length === 0).length;
+      const skipped = perLine.filter((found, i) => found.length === 0 && seriesIn(lines[i]).length === 0).length;
       const fresh = views.filter((v) => !rowOf(v.key));
       if (fresh.length > 0) write([...all, ...fresh.map(newRow)]);
       pump();
-      return { added: fresh.length, duplicates: views.length - fresh.length, skipped };
+      return { added: fresh.length, duplicates: views.length - fresh.length, skipped, series };
     };
 
     const cancel = (key: string) => {
@@ -411,7 +418,7 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       }
     };
 
-    const readList = (site: ListSite, goOn = false) => {
+    const readList = (site: ListKey, goOn = false) => {
       if (!newest.current.own.ask(site, goOn)) return;
       const row = current && rowOf(current.key);
       if (row && (row.state.status === 'working' || row.state.status === 'needs_you')) {
@@ -420,7 +427,7 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       }
       pump();
     };
-    const stopList = (site: ListSite) => {
+    const stopList = (site: ListKey) => {
       if (current?.key === `list-${site}`) cancelCurrent();
       else newest.current.own.giveUp(site);
     };

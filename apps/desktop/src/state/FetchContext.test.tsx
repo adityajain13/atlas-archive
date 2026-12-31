@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { api } from '../api';
 import { FAST_PACE } from '../lib/fetcher';
@@ -75,9 +76,9 @@ describe('the fetch queue after a restart', () => {
       has_pdf: false,
     });
     render(
-      <FetchProvider>
+      <MemoryRouter><FetchProvider>
         <Probe />
-      </FetchProvider>,
+      </FetchProvider></MemoryRouter>,
     );
     expect(await screen.findByText(/ffnet-901/)).toBeTruthy();
     expect(api.wantedNext).toHaveBeenCalled();
@@ -86,9 +87,9 @@ describe('the fetch queue after a restart', () => {
   it('does not ask again while nothing is waiting in the list', async () => {
     vi.mocked(api.wantedNext).mockResolvedValue(null);
     render(
-      <FetchProvider>
+      <MemoryRouter><FetchProvider>
         <Probe />
-      </FetchProvider>,
+      </FetchProvider></MemoryRouter>,
     );
     await waitFor(() => expect(api.wantedNext).toHaveBeenCalled());
     expect(screen.queryByText(/ffnet-/)).toBeNull();
@@ -122,9 +123,9 @@ describe('a batch left alone overnight', () => {
         return { finished: `/made-up/${key}.epub`, next_url: null, wait_ms: 0, title: null, done: 1, total: 1 } as never;
       });
       render(
-        <FetchProvider>
+        <MemoryRouter><FetchProvider>
           <Probe />
-        </FetchProvider>,
+        </FetchProvider></MemoryRouter>,
       );
       await act(() => vi.advanceTimersByTimeAsync(FAST_PACE.neededLimitMs + 60_000));
       // FF.net rests a little, and AO3 goes on meanwhile.
@@ -153,9 +154,9 @@ it('stops asking the site and makes the fic from the PDF when the person says so
   });
   vi.mocked(api.fetchBegin).mockResolvedValueOnce({ key: 'ffnet-955', title: null, done: 0, total: null, next_url: 'https://www.fanfiction.net/s/955/1/', wait_ms: 60_000, finished: null } as never);
   render(
-    <FetchProvider>
+    <MemoryRouter><FetchProvider>
       <Probe />
-    </FetchProvider>,
+    </FetchProvider></MemoryRouter>,
   );
   await screen.findByText(/ffnet-955 working/);
   fireEvent.click(screen.getByRole('button', { name: 'pdf ffnet-955' }));

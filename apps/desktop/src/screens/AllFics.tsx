@@ -7,12 +7,14 @@ import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
 import { ManyPicker, Picker } from '../components/Picker';
 import { SelectedFics } from '../components/SelectedFics';
-import { btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
+import { btnLinkText, btnPrimary, btnSecondary, chipCls, selectCls } from '../components/ui';
 import { registerBack } from '../lib/backStack';
 import { FIC_STATUS_LABEL, READING_LABEL, SITE_LABEL } from '../lib/labels';
 import { formatNumber, plural } from '../lib/format';
 import { firstDirection, type SortDir, type SortKey } from '../lib/sortFics';
 import { applyFilters, hasActiveFilter, LENGTHS, pairingsIn, parseFilters, READING, serializeFilters, SITES, STORY, type Filters } from '../lib/filters';
+import { seriesKey } from '../lib/series';
+import { NO_SHELF, shelfNames } from '../lib/shelves';
 import { useRestoreScroll } from '../lib/useRestoreScroll';
 import { useIsDesktop } from '../lib/useIsDesktop';
 import { useWindowRange } from '../lib/useWindowRange';
@@ -88,6 +90,7 @@ export function AllFics() {
     return {
       fandoms: [...fandomMap.entries()].sort((a, b) => a[1].localeCompare(b[1], 'en', { sensitivity: 'base' })),
       pairings: pairingsIn(list, filters.fandom),
+      shelves: shelfNames(list),
     };
   }, [fics, filters.fandom]);
 
@@ -99,6 +102,9 @@ export function AllFics() {
   const fandomChoices = options.fandoms.map(([id, name]) => ({ value: String(id), label: name }));
   const pairingChoices = [{ value: 'none', label: 'No pairing' }, ...options.pairings.map((p) => ({ value: p, label: p }))];
 
+  const shelfChoices = [{ value: NO_SHELF, label: 'On no shelf' }, ...options.shelves.map((s) => ({ value: s, label: s }))];
+  const seriesName = fics?.flatMap((f) => f.series).find((s) => seriesKey(s) === filters.series)?.name ?? 'Series';
+
   // Each filter that is on, by name, with what taking it off does.
   const chips: { key: string; label: string; off: () => void }[] = [
     ...filters.fandom.map((v) => ({ key: `f${v}`, label: fandomChoices.find((c) => c.value === v)?.label ?? 'Fandom', off: () => pickFandoms(filters.fandom.filter((x) => x !== v)) })),
@@ -108,6 +114,8 @@ export function AllFics() {
     ...STORY.filter((c) => filters.story.includes(c.value)).map((c) => ({ key: `s${c.value}`, label: c.label, off: () => update({ story: filters.story.filter((x) => x !== c.value) }) })),
     ...(filters.news ? [{ key: 'new', label: 'New chapters', off: () => update({ news: false }) }] : []),
     ...SITES.filter((c) => filters.site.includes(c.value)).map((c) => ({ key: `w${c.value}`, label: c.label, off: () => update({ site: filters.site.filter((x) => x !== c.value) }) })),
+    ...filters.shelf.map((v) => ({ key: `h${v}`, label: v === NO_SHELF ? 'On no shelf' : v, off: () => update({ shelf: filters.shelf.filter((x) => x !== v) }) })),
+    ...(filters.series ? [{ key: 'series', label: seriesName, off: () => update({ series: null }) }] : []),
     ...(filters.removed ? [{ key: 'removed', label: 'Removed', off: () => update({ removed: false }) }] : []),
   ];
 
@@ -197,6 +205,9 @@ export function AllFics() {
             placeholder="Search title, author, fandom, pairing"
             className="h-11 w-full rounded-lg border border-fieldEdge bg-field px-3 text-base text-text placeholder:text-faint focus:border-moss focus:outline-none"
           />
+          <Link to={`/search${filters.q.trim() ? `?${new URLSearchParams({ q: filters.q.trim() })}` : ''}`} className={`${btnLinkText} max-w-full`}>
+            <span className="truncate">{filters.q.trim() ? `Search the text of every fic for "${filters.q.trim()}"` : 'Search the text of every fic'}</span>
+          </Link>
         </div>
       </header>
 
@@ -226,6 +237,7 @@ export function AllFics() {
           New chapters
         </button>
         <ManyPicker label="Site" any="Any site" many="sites" values={filters.site} onChange={(site) => update({ site })} choices={SITES} />
+        {options.shelves.length > 0 && <ManyPicker label="Shelf" any="Any shelf" many="shelves" values={filters.shelf} onChange={(shelf) => update({ shelf })} choices={shelfChoices} className="!max-w-[11rem]" />}
         <button type="button" aria-pressed={filters.removed} onClick={() => update({ removed: !filters.removed })} className={chipCls}>
           Removed
         </button>

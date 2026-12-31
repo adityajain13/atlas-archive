@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { doneText, fetchNotice } from '../lib/fetchNotice';
 import { summarise } from '../lib/fetchRows';
@@ -18,7 +19,8 @@ const CHECKS_EVERY_MS = 10 * 60_000;
 // Getting fics from their sites, kept across screens and closed sheets. The work is in state/fetch; this ties it to
 // what comes from outside: the clock, a sync, links from other apps, and the phone's notification.
 export function FetchProvider({ children }: { children: ReactNode }) {
-  const { openSheet, start } = useImport();
+  const { openSheet, closeSheet, start } = useImport();
+  const navigate = useNavigate();
   const own = useOwnLists();
   const { pdfUse, usePdfs } = usePdfList();
   const { rows, more, pdfsUsed, queue } = useQueue(start, own);
@@ -46,7 +48,14 @@ export function FetchProvider({ children }: { children: ReactNode }) {
   // the browser while the app is out of sight or in use for something else, so nothing pops up.
   useSubscription(api.onLinksShared, (text) => {
     if (isAndroid()) openSheet();
-    queue.addLinks(text).catch(() => {});
+    queue.addLinks(text).then(
+      ({ series }) => {
+        if (!isAndroid() || series.length === 0) return;
+        closeSheet();
+        navigate(`/mine/series-${series[0]}`);
+      },
+      () => {},
+    );
   });
 
   // The site window's Cancel (on the phone) cancels the fic in front.

@@ -7,6 +7,12 @@ export interface FandomRef {
   name: string;
   colour: string; // "#rrggbb"
 }
+// A fic's place in a series. number: AO3's own; null for a series the person named.
+export interface SeriesPart {
+  number: string | null;
+  name: string;
+  part: number;
+}
 export interface FicSummary {
   id: number;
   title: string;
@@ -32,6 +38,9 @@ export interface FicSummary {
   // Typos (spec-typos.md): unsure ones not answered yet, and sure ones applied but not answered.
   typos_unsure: number;
   typos_new: number;
+  // The person's own shelves it stands on, by name.
+  shelves: string[];
+  series: SeriesPart[];
 }
 export interface ChapterRow {
   index: number;
@@ -82,6 +91,7 @@ export interface FicPatch {
   summary?: string | null;
   // A link says its site itself. With no link, only the site is known.
   source?: { site: Site; url: string | null };
+  series?: SeriesPart[];
 }
 export interface FandomRow extends FandomRef {
   fics: number;
@@ -145,6 +155,7 @@ export interface ListedFic {
   known: LinkView['known'];
 }
 export interface ListView {
+  name?: string | null; // of a series
   items: ListedFic[];
   next: string | null;
   total: number | null;
@@ -153,7 +164,7 @@ export interface ListView {
 }
 // account: the AO3 name of the person who is signed in.
 export interface OwnListRead {
-  kind: 'list' | 'sign_in' | 'signed_in' | 'check' | 'blocked' | 'loading';
+  kind: 'list' | 'sign_in' | 'signed_in' | 'check' | 'blocked' | 'loading' | 'gone';
   url: string;
   html: string | null;
   account: string | null;
@@ -363,4 +374,33 @@ export interface KoboView {
   total: number;
   last: { at: string; written: number; removed: number; failed: number } | null;
   problem: string | null;
+}
+
+// What a search of every fic found in one of them: how many places, and the first few with their chapters' titles.
+export interface FoundIn {
+  fic_id: number;
+  count: number;
+  hits: SearchHit[];
+  titles: string[];
+}
+// run: the number of the search it belongs to. done: how many fics it went through so far.
+export interface SearchFound {
+  run: number;
+  done: number;
+  found: FoundIn | null;
+}
+
+// Backups, PC only. last_at is in seconds.
+export interface BackupView {
+  folder: string | null;
+  last_at: number | null;
+  last_bytes: number | null;
+  running: boolean;
+  problem: string | null;
+}
+export interface BackupInfo {
+  path: string;
+  bytes: number;
+  fics: number;
+  missing: number;
 }

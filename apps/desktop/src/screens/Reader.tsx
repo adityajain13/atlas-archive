@@ -2,6 +2,7 @@
 // lib/reader; the text is in components/reader/Surface.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { api } from '../api';
 import type { SearchHit, SpotPlace } from '../api/types';
 import { BottomBar, HitBar, ProgressLine, TopBar, TopStrip } from '../components/reader/Chrome';
 import { FixSheet } from '../components/reader/FixSheet';
@@ -22,7 +23,9 @@ import { usePlace } from '../lib/reader/usePlace';
 import { useReaderFonts } from '../lib/reader/useReaderFonts';
 import { useReaderKeys } from '../lib/reader/useReaderKeys';
 import { useSelectedText } from '../lib/reader/useSelectedText';
+import { nextInSeries } from '../lib/series';
 import { useIsDesktop } from '../lib/useIsDesktop';
+import { useLibrary } from '../state/LibraryContext';
 
 type Panel = 'contents' | 'search' | 'settings';
 
@@ -115,6 +118,28 @@ function ReaderFor({ id }: { id: number }) {
     surface.current?.goTo({ chapter: h.chapter, block: h.block, char: h.char, text: '' }, true);
   };
 
+  const goHitRef = useRef(goHit);
+  goHitRef.current = goHit;
+
+  // Opened at something the search through every fic found. The place in the fic is one press away.
+  const find = (location.state as { find?: { query: string; index: number } } | null)?.find;
+  const findRef = useRef(find);
+  useEffect(() => {
+    const f = findRef.current;
+    if (!ready || !f) return;
+    findRef.current = undefined;
+    const before = book?.spot ?? null;
+    void api
+      .readerSearch(id, f.query)
+      .then(({ hits }) => {
+        goHitRef.current(hits, Math.min(f.index, hits.length - 1));
+        if (before) showNotice('Went to the words', () => surface.current?.goTo(before), 8000);
+      })
+      .catch(() => {});
+    // Once, when the fic is ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   const openPanel = (p: Panel) => {
     // A panel the person opened is their choice: the first-open timer must not hide the bars under it.
     keepBars();
@@ -128,6 +153,8 @@ function ReaderFor({ id }: { id: number }) {
     else navigate('/library');
   };
 
+  const { fics } = useLibrary();
+  const next = useMemo(() => nextInSeries(fics ?? [], id), [fics, id]);
   const chapters = book?.chapters ?? [];
   const offsets = useMemo(() => offsetsOf(chapters.map((c) => c.words)), [chapters]);
   const cur = last?.place.spot?.chapter ?? book?.spot?.chapter ?? 0;
@@ -201,7 +228,7 @@ function ReaderFor({ id }: { id: number }) {
         fontFamily={family}
         start={book.spot}
         hit={hit}
-        endNote={<EndNote justRead={place.justRead} ongoing={place.ongoing} />}
+        endNote={<EndNote justRead={place.justRead} ongoing={place.ongoing} next={next} />}
         onMove={onMove}
         onTap={onTap}
         onNotice={showNotice}

@@ -13,6 +13,8 @@ import type {
   SiteRead,
   LinkView,
   ListedFic,
+  SearchFound,
+  SeriesPart,
   OwnListRead,
   FandomRow,
   FicDetail,
@@ -298,6 +300,8 @@ function buildStore(seeds: Seed[]): Stored[] {
       review_count: 0,
       typos_unsure: 0,
       typos_new: 0,
+      shelves: [id % 6 === 1 ? 'Comfort rereads' : '', id % 9 === 2 ? 'Long flights' : ''].filter(Boolean),
+      series: SERIES_SEED[id] ?? [],
       added_at: new Date(Date.UTC(2026, 9, 1 + (id % 80))).toISOString(),
       cover,
       removed: s.removed ?? false,
@@ -331,6 +335,14 @@ function buildStore(seeds: Seed[]): Stored[] {
 }
 
 // Review items: six unsure parts, invented text, some with a guess and some without.
+// Three parts of one series, one of another.
+const SERIES_SEED: Record<number, SeriesPart[]> = {
+  4: [{ number: '77', name: 'Harbour Lights', part: 1 }],
+  9: [{ number: '77', name: 'Harbour Lights', part: 2 }],
+  2: [{ number: '77', name: 'Harbour Lights', part: 4 }],
+  6: [{ number: null, name: 'The Salt Road', part: 1 }],
+};
+
 const REVIEW_SEED: { fic: number; chapter: string; position: PassageItem['position']; text: string; kind: string; guess: Decision | null; before: string | null; after: string | null }[] = [
   { fic: 1, chapter: 'Chapter 9', position: 'start', text: 'Previously: Ines found the ledger under the stairs, and Marlow lied about who put it there.', kind: 'Recap', guess: 'cut', before: 'The stairs creaked under her weight, which was the first honest sound in the house since Tuesday.', after: 'Marlow said nothing for a long time, then asked for tea.' },
   { fic: 9, chapter: 'Chapter 22', position: 'end', text: 'I wrote this one at four in the morning and I am not sorry.', kind: "Author's note", guess: 'cut', before: 'The last of the ferries left the harbour without them, and the rope went slack.', after: null },
@@ -622,6 +634,8 @@ export function createMockBackend(): Backend {
     changed: () => emitLibrary(),
   });
 
+  let searching = 0;
+  const searchListeners = new Set<(f: SearchFound) => void>();
   return {
     async listFics() {
       recount();
@@ -640,6 +654,7 @@ export function createMockBackend(): Backend {
       if (patch.reading_status !== undefined) s.summary.reading_status = s.detail.reading_status = patch.reading_status;
       if (patch.fic_status !== undefined) s.summary.fic_status = s.detail.fic_status = patch.fic_status;
       if (patch.summary !== undefined) s.detail.summary = patch.summary;
+      if (patch.series) s.summary.series = s.detail.series = patch.series;
       if (patch.source) {
         s.summary.site = s.detail.site = siteOfLink(patch.source.url ?? '') ?? patch.source.site;
         s.detail.source_url = patch.source.url;
@@ -668,6 +683,39 @@ export function createMockBackend(): Backend {
       byId(id).summary.removed = true;
       byId(id).detail.removed = true;
       emitLibrary();
+    },
+    async shelve(ids, shelf, on) {
+      for (const id of ids) {
+        const s = byId(id);
+        const rest = s.summary.shelves.filter((x) => x !== shelf);
+        s.summary.shelves = s.detail.shelves = on ? [...rest, shelf].sort() : rest;
+      }
+      emitLibrary();
+    },
+    async renameShelf(from, to) {
+      for (const s of store) {
+        if (!s.summary.shelves.includes(from)) continue;
+        const rest = s.summary.shelves.filter((x) => x !== from && x !== to);
+        s.summary.shelves = s.detail.shelves = (to ? [...rest, to] : rest).sort();
+      }
+      emitLibrary();
+    },
+    async searchAll(query, run) {
+      searching = run;
+      const q = query.trim().toLowerCase();
+      let done = 0;
+      for (const { summary: f } of store.filter((s) => !s.summary.removed)) {
+        await new Promise((r) => setTimeout(r, 12));
+        if (searching !== run) return;
+        done += 1;
+        const hits = q ? (await this.readerSearch(f.id, query)).hits : [];
+        const found = hits.length > 0 ? { fic_id: f.id, count: hits.length, hits: hits.slice(0, 3), titles: hits.slice(0, 3).map((h) => `Chapter ${h.chapter + 1}`) } : null;
+        if (found || done % 10 === 0) searchListeners.forEach((cb) => cb({ run, done, found }));
+      }
+    },
+    async onSearchFound(cb) {
+      searchListeners.add(cb);
+      return () => void searchListeners.delete(cb);
     },
     async deleteFic(id) {
       byId(id);
@@ -1040,6 +1088,14 @@ export function createMockBackend(): Backend {
       };
     },
     async readList(_html, page) {
+      const number = /\/series\/(\d+)/.exec(page)?.[1];
+      if (number) {
+        const items = [1, 2, 3, 4, 5].map((part): ListedFic => {
+          const s = store.find((x) => x.summary.series.some((p) => p.number === number && p.part === part))?.summary;
+          return { key: `ao3-${7000 + part}`, url: `https://archiveofourown.org/works/${7000 + part}`, title: s?.title ?? `Lantern ${part}`, author: 'quay_reader', fandoms: ['Tidewatch'], pairing: null, words: 4000 * part, known: s ? { fic_id: s.id, title: s.title, removed: false } : null };
+        });
+        return { name: 'Harbour Lights', items, next: null, total: 5, others: 0 };
+      }
       // Three pages of invented fics, some of them in the library.
       const n = Number(/[?&](?:page|p)=(\d+)/.exec(page)?.[1] ?? 1);
       const ao3 = page.includes('archiveofourown');

@@ -21,7 +21,7 @@ describe('Add fics: paste links, on the mock', () => {
     const dialog = await openSheet(user);
 
     expect(within(dialog).getByLabelText('Paste links')).toBeTruthy();
-    expect(within(dialog).getByText('AO3 or FF.net, one or many.')).toBeTruthy();
+    expect(within(dialog).getByText('AO3 or FF.net, one or many. An AO3 series link works too.')).toBeTruthy();
     expect((within(dialog).getByRole('button', { name: 'Get fics' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(dialog).getByText('Or add files you have')).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Choose files' })).toBeTruthy();
@@ -49,7 +49,8 @@ describe('Add fics: paste links, on the mock', () => {
     const row = await within(dialog).findByTestId('fetch-row-ao3-103');
     expect(within(row).getByText('Already in your library.')).toBeTruthy();
     expect(within(row).getByRole('button', { name: 'Check for a newer copy' })).toBeTruthy();
-    expect(within(dialog).getByText('Skipped 2 lines with no fic link.')).toBeTruthy();
+    expect(within(dialog).getByText('Skipped 1 line with no fic link.')).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Choose from the series' }).getAttribute('href')).toMatch(/mine\/series-9$/);
   });
 
   it('a fetched fic goes through the import and shows Added in its own row, with no second results sheet', async () => {

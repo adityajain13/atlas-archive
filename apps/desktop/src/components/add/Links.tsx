@@ -1,7 +1,7 @@
 import { Elsewhere } from '../Elsewhere';
 import { knownTitle, otherSite } from '../../lib/elsewhere';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, fetchPace } from '../../api';
 import { errorText } from '../../lib/errors';
 import { formatNumber, plural } from '../../lib/format';
@@ -137,6 +137,9 @@ function FetchRowItem({ row }: { row: FetchRow }) {
 // The paste box and the list of fics it started. Links come first: the person asked for this to be the main way.
 export function LinksSection() {
   const { addLinks, rows, summary, clearFinished, cancelAll } = useFetch();
+  const { closeSheet, asRead, setAsRead } = useImport();
+  const navigate = useNavigate();
+  const [series, setSeries] = useState<string[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,10 +150,18 @@ export function LinksSection() {
   const submit = async () => {
     setError(null);
     setInfo(null);
+    setSeries([]);
     setBusy(true);
     try {
-      const r = await addLinks(text);
+      const r = await addLinks(text, asRead);
       setText('');
+      // Only a series: straight to the page where its parts are chosen.
+      if (r.series.length === 1 && r.added + r.duplicates === 0) {
+        closeSheet();
+        navigate(`/mine/series-${r.series[0]}`);
+        return;
+      }
+      setSeries(r.series);
       const notes: string[] = [];
       if (r.skipped > 0) notes.push(`Skipped ${plural(r.skipped, 'line', 'lines')} with no fic link.`);
       if (r.duplicates > 0) notes.push(`${plural(r.duplicates, 'link')} already in the list.`);
@@ -222,9 +233,13 @@ export function LinksSection() {
           className={areaCls}
         />
         <p id="links-help" className="text-sm text-muted lg:text-base">
-          AO3 or FF.net, one or many.
+          AO3 or FF.net, one or many. An AO3 series link works too.
         </p>
       </div>
+      <label className="-my-2 flex min-h-11 w-fit cursor-pointer items-center gap-3 text-base">
+        <input type="checkbox" checked={asRead} onChange={(e) => setAsRead(e.target.checked)} className="atlas-check" />
+        I have read these already
+      </label>
       <div className="flex gap-3">
         <button type="button" disabled={busy || text.trim() === ''} onClick={submit} className={`${btnPrimary} flex-1 sm:flex-none`}>
           Get fics
@@ -236,6 +251,15 @@ export function LinksSection() {
         )}
       </div>
       {error && <Notice>{error}</Notice>}
+      {series.length > 0 && (
+        <div className="flex flex-col items-start text-sm text-muted lg:text-base">
+          {series.map((n, i) => (
+            <Link key={n} to={`/mine/series-${n}`} onClick={closeSheet} className={btnLinkText}>
+              {series.length === 1 ? 'Choose from the series' : `Choose from series ${i + 1} of ${series.length}`}
+            </Link>
+          ))}
+        </div>
+      )}
       {info && (
         <p className="text-sm text-muted lg:text-base" aria-live="polite">
           {info}

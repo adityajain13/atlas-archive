@@ -1,7 +1,7 @@
 import type { DueCheck, ListedFic } from '../../api/types';
 import type { CheckRun } from '../../lib/checks';
 import type { FetchRow, FetchSummary } from '../../lib/fetchRows';
-import type { ListNeed, ListSite } from '../../lib/ownList';
+import type { ListNeed, ListKey } from '../../lib/ownList';
 
 export const NO_LINK = 'No AO3 or FF.net fic link found. Open the fic and copy its address.';
 
@@ -10,13 +10,15 @@ export interface AddResult {
   duplicates: number;
   // Lines that were not fic links.
   skipped: number;
+  // AO3's numbers of the series among them. Each has a page to choose its fics on.
+  series: string[];
 }
 
 export interface FetchState {
   rows: FetchRow[];
   summary: FetchSummary;
-  // Get the fics in these links. Throws a plain sentence when no fic link is in the text.
-  addLinks: (text: string) => Promise<AddResult>;
+  // Get the fics in these links. Throws a plain sentence when no fic link is in the text. read: they arrive as read.
+  addLinks: (text: string, read?: boolean) => Promise<AddResult>;
   cancel: (key: string) => void;
   cancelAll: () => void;
   retry: (key: string) => void;
@@ -38,13 +40,13 @@ export interface FetchState {
   retryWanted: () => void;
   // The link of a gone fic on the other site. ficId: the fic the copy belongs to. goneKey: the entry it replaces.
   getElsewhere: (url: string, from: { ficId?: number; goneKey?: string }) => Promise<void>;
-  // The person's bookmarks and favourites, as far as they were read since the app started.
-  lists: Record<ListSite, OwnList>;
+  // The person's bookmarks and favourites, and the series they opened, as far as they were read since the app started.
+  lists: Partial<Record<ListKey, OwnList>>;
   // Reads the list. It goes before the fics that are being fetched. goOn: from where it stopped.
-  readList: (site: ListSite, goOn?: boolean) => void;
-  stopList: (site: ListSite) => void;
+  readList: (list: ListKey, goOn?: boolean) => void;
+  stopList: (list: ListKey) => void;
   // Puts fics from the list in the queue.
-  addListed: (site: ListSite, fics: ListedFic[]) => Promise<void>;
+  addListed: (list: ListKey, fics: ListedFic[], read: boolean) => Promise<void>;
   // Takes a row out of the list when it is not being fetched now (the wanted list's Remove).
   forget: (key: string) => void;
   // Makes fics from these PDFs of the wanted list, one after another. It goes on when the sheet closes.
@@ -64,6 +66,7 @@ export interface PdfUse {
 
 export interface OwnList {
   status: 'idle' | 'waiting' | 'reading' | 'done' | 'stopped';
+  name: string | null; // of a series
   need: ListNeed | null;
   items: ListedFic[];
   total: number | null;

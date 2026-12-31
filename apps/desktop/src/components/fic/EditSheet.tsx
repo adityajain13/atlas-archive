@@ -33,10 +33,13 @@ export function EditSheet({
   const [pairingInput, setPairingInput] = useState('');
   const { fics } = useLibrary();
   const knownPairings = useMemo(() => [...new Set((fics ?? []).flatMap((f) => splitPairings(f.pairing)))].sort((a, b) => a.localeCompare(b)), [fics]);
+  const knownSeries = useMemo(() => [...new Set((fics ?? []).flatMap((f) => f.series.map((s) => s.name)))].sort((a, b) => a.localeCompare(b)), [fics]);
   const [status, setStatus] = useState(detail.fic_status);
   const [site, setSite] = useState(detail.site);
   const [link, setLink] = useState(detail.source_url ?? '');
   const [summary, setSummary] = useState(detail.summary ?? '');
+  const [series, setSeries] = useState(detail.series[0]?.name ?? '');
+  const [part, setPart] = useState(String(detail.series[0]?.part ?? ''));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -53,6 +56,8 @@ export function EditSheet({
     setSite(detail.site);
     setLink(detail.source_url ?? '');
     setSummary(detail.summary ?? '');
+    setSeries(detail.series[0]?.name ?? '');
+    setPart(String(detail.series[0]?.part ?? ''));
     setError(null);
     api
       .listFandoms()
@@ -71,6 +76,16 @@ export function EditSheet({
       setError('The link must be a story on AO3 or FF.net.');
       return;
     }
+    const was = detail.series[0];
+    const name = series.trim();
+    const no = part.trim() === '' ? 1 : Number(part);
+    if (name && (!Number.isInteger(no) || no < 1 || no > 9999)) {
+      setError('The part of a series is a whole number.');
+      return;
+    }
+    const reseries = name !== (was?.name ?? '') || (name !== '' && no !== was?.part);
+    // A name that a fic in the library has already is that same series.
+    const same = (fics ?? []).flatMap((f) => f.series).find((s) => s.name.toLowerCase() === name.toLowerCase());
     setSaving(true);
     setError(null);
     try {
@@ -81,6 +96,7 @@ export function EditSheet({
         pairing: joinPairings(withTyped(pairings, pairingInput, tidyPairing)),
         fic_status: status,
         summary: summary.trim() || null,
+        ...(reseries ? { series: [...(name ? [{ number: same?.number ?? null, name: same?.name ?? name, part: no }] : []), ...detail.series.slice(1)] } : {}),
         ...(moved ? { source: { site, url: url || null } } : {}),
       });
       await onSaved('Details saved.');
@@ -125,6 +141,25 @@ export function EditSheet({
           known={knownPairings}
           tidy={tidyPairing}
         />
+        <div className="flex gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <label htmlFor="ed-series" className="text-sm text-muted lg:text-base">
+              Series
+            </label>
+            <input id="ed-series" list="ed-series-known" value={series} placeholder="If it is part of one" onChange={(e) => setSeries(e.target.value)} className={fieldCls} />
+            <datalist id="ed-series-known">
+              {knownSeries.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
+          <div className="flex w-20 flex-col gap-2">
+            <label htmlFor="ed-part" className="text-sm text-muted lg:text-base">
+              Part
+            </label>
+            <input id="ed-part" inputMode="numeric" value={part} onChange={(e) => setPart(e.target.value)} className={fieldCls} />
+          </div>
+        </div>
         <div className="flex flex-col gap-2">
           <label htmlFor="ed-status" className="text-sm text-muted lg:text-base">
             Story

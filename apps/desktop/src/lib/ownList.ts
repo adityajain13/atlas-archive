@@ -1,17 +1,21 @@
 import type { SiteWindow } from '../api/backend';
 import type { ListView, OwnListRead, ListedFic } from '../api/types';
 import { errorText } from './errors';
+import { seriesUrl } from './series';
 import { sleep, slowTimes, type Pace } from './fetcher';
 
-// Reads a person's own list from a site: AO3 bookmarks or FF.net favourites. The person signs in on the site's own
-// page, and the app then turns the pages at reading pace. Plain code with no React, like lib/fetcher.ts.
-export type ListSite = 'ao3' | 'ffnet';
+// Reads a list of fics from a site: the person's AO3 bookmarks or FF.net favourites, or a series on AO3. For their own
+// lists they sign in on the site's own page. The app turns the pages at reading pace. Plain code with no React, like
+// lib/fetcher.ts.
+export type ListKey = 'ao3' | 'ffnet' | `series-${string}`;
 
-export const LIST_START: Record<ListSite, string> = {
-  ao3: 'https://archiveofourown.org/users/login',
-  ffnet: 'https://www.fanfiction.net/favorites/story.php',
-};
-const LABEL: Record<ListSite, string> = { ao3: 'AO3', ffnet: 'FF.net' };
+export function listStart(key: ListKey): string {
+  if (key === 'ao3') return 'https://archiveofourown.org/users/login';
+  if (key === 'ffnet') return 'https://www.fanfiction.net/favorites/story.php';
+  return seriesUrl(key.slice('series-'.length));
+}
+export const listSite = (key: ListKey) => (key === 'ffnet' ? 'ffnet' : 'ao3');
+const LABEL = { ao3: 'AO3', ffnet: 'FF.net' };
 
 // What the person has to do in the site's window. find: the app could not open the list itself.
 export type ListNeed = 'sign_in' | 'check' | 'find';
@@ -24,7 +28,7 @@ interface OwnListDeps {
   gapMs: number;
   // null: nothing is asked of the person any more.
   need(what: ListNeed | null): void;
-  page(view: { items: ListedFic[]; others: number; total: number | null }): void;
+  page(view: { name?: string | null; items: ListedFic[]; others: number; total: number | null }): void;
 }
 
 // next: where to go on from, when it stopped on the way.
@@ -39,10 +43,13 @@ function bookmarksOf(account: string): string {
   return `https://archiveofourown.org/users/${account}/bookmarks`;
 }
 
-export async function readOwnList(site: ListSite, from: string | null, signal: AbortSignal, deps: OwnListDeps): Promise<OwnListEnd> {
+export async function readOwnList(key: ListKey, from: string | null, signal: AbortSignal, deps: OwnListDeps): Promise<OwnListEnd> {
   const { pace } = deps;
+  const site = listSite(key);
+  const start = listStart(key);
+  const series = key.startsWith('series-');
   const failLimit = Math.max(3, Math.ceil(4500 / pace.pollMs));
-  let target = from ?? LIST_START[site];
+  let target = from ?? start;
   let need: ListNeed | null = null;
   const ask = async (what: ListNeed | null) => {
     if (need === what) return;
@@ -97,10 +104,15 @@ export async function readOwnList(site: ListSite, from: string | null, signal: A
         return { end: 'stopped', reason: `${LABEL[site]} asked us to slow down. Go on in an hour.`, next: target };
       }
 
+      if (read.kind === 'gone') {
+        await ask(null);
+        return { end: 'stopped', reason: 'AO3 does not have this series any more.', next: null };
+      }
+
       if (read.kind === 'list' && read.html !== null) {
-        const mine = site === 'ffnet' || read.account === null || read.url.toLowerCase().includes(`/users/${read.account.toLowerCase()}/`);
+        const mine = series ? new URL(read.url).pathname === new URL(start).pathname : site === 'ffnet' || read.account === null || read.url.toLowerCase().includes(`/users/${read.account.toLowerCase()}/`);
         // Turning the pages, only the page asked for counts.
-        if (mine && (target === LIST_START[site] || pageNo(read.url) === pageNo(target))) {
+        if (mine && ((target === start && !series) || pageNo(read.url) === pageNo(target))) {
           await ask(null);
           const view = await deps.readPage(read.html, read.url);
           deps.page(view);
@@ -116,7 +128,7 @@ export async function readOwnList(site: ListSite, from: string | null, signal: A
       }
       if (read.kind === 'signed_in') {
         // Signed in, on another page: go to the list, at most twice.
-        const list = site === 'ao3' && read.account ? bookmarksOf(read.account) : LIST_START[site];
+        const list = key === 'ao3' && read.account ? bookmarksOf(read.account) : start;
         const wanted = pageNo(target) > 1 ? target : list;
         if (opens < 3) {
           await ask(null);

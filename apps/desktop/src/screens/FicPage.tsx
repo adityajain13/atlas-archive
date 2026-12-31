@@ -20,6 +20,8 @@ import { useLibrary } from '../state/LibraryContext';
 import { allWith, FactLinks, Fact } from '../components/fic/Facts';
 import { WhatWasCut } from '../components/fic/WhatWasCut';
 import { EditSheet } from '../components/fic/EditSheet';
+import { InSeries } from '../components/fic/InSeries';
+import { ShelvesDialog } from '../components/library/ShelvesDialog';
 import { Chapters } from '../components/fic/Chapters';
 import { FicTypos } from '../components/fic/FicTypos';
 import { CheckNow, FindSummary } from '../components/fic/FromSite';
@@ -39,6 +41,7 @@ export function FicPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [shelving, setShelving] = useState(false);
   const [cutsOpen, setCutsOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -268,6 +271,24 @@ export function FicPage() {
             </div>
           </div>
 
+          {!detail.removed && (
+            <div>
+              <p className="text-sm text-muted lg:text-base">Shelves</p>
+              <div className="flex flex-wrap items-center gap-x-3">
+                {detail.shelves.length > 0 && (
+                  <span className="text-base">
+                    <FactLinks between=", " none="" items={detail.shelves.map((x) => ({ text: x, to: allWith({ shelf: x }) }))} />
+                  </span>
+                )}
+                <button type="button" onClick={() => setShelving(true)} className={btnLinkText}>
+                  {detail.shelves.length > 0 ? 'Change' : 'Put on a shelf'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <InSeries detail={detail} />
+
           <dl className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
             <Fact label={splitPairings(detail.pairing).length > 1 ? 'Pairings' : 'Pairing'} value={<FactLinks between=", " none="No pairing" items={splitPairings(detail.pairing).map((x) => ({ text: x, to: allWith({ pairing: x }) }))} />} />
             <Fact label="Story" value={FIC_STATUS_LABEL[detail.fic_status]} />
@@ -300,6 +321,7 @@ export function FicPage() {
       <Chapters list={detail.chapter_list} />
 
       <EditSheet open={editing} detail={detail} onClose={() => setEditing(false)} onSaved={async (msg) => { setEditing(false); setNotice(msg); await load(); }} />
+      <ShelvesDialog open={shelving} fics={[detail]} onClose={() => setShelving(false)} />
       <WhatWasCut open={cutsOpen} ficId={id} onClose={() => setCutsOpen(false)} onChanged={load} />
       <ConfirmDialog
         open={removing}

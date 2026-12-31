@@ -1,6 +1,7 @@
 import { splitPairings } from './pairings';
 import type { FicSummary, ReadingStatus, Site } from '../api/types';
 import { fold } from './fold';
+import { membersOf, seriesKey } from './series';
 import { sortFics, type SortDir, type SortKey } from './sortFics';
 
 export type LengthBucket = 'under1' | '1to5' | '5to10' | '10to25' | '25to50' | '50to100' | '100to200' | 'over200';
@@ -49,6 +50,8 @@ export interface Filters {
   story: StoryFilter[];
   news: boolean; // only fics with chapters that arrived by themselves and are not opened yet
   site: Site[];
+  shelf: string[]; // the person's own, or NO_SHELF
+  series: string | null; // a series key, see lib/series.ts
   removed: boolean;
   sort: SortKey;
   dir: SortDir;
@@ -75,6 +78,8 @@ export function parseFilters(params: URLSearchParams): Filters {
     story: known(params, 'story', STORY),
     news: params.get('new') === '1',
     site: known(params, 'site', SITES),
+    shelf: some(params, 'shelf'),
+    series: params.get('series'),
     removed: params.get('removed') === '1',
     sort: SORT_KEYS.includes(sort as SortKey) ? (sort as SortKey) : DEFAULT_SORT,
     dir: dir === 'asc' || dir === 'desc' ? dir : 'asc',
@@ -88,6 +93,8 @@ export function serializeFilters(f: Filters): URLSearchParams {
   for (const name of ['fandom', 'pairing', 'reading', 'length', 'story'] as const) for (const v of f[name]) p.append(name, v);
   if (f.news) p.set('new', '1');
   for (const v of f.site) p.append('site', v);
+  for (const v of f.shelf) p.append('shelf', v);
+  if (f.series) p.set('series', f.series);
   if (f.removed) p.set('removed', '1');
   if (f.sort !== DEFAULT_SORT) p.set('sort', f.sort);
   if (f.sort !== DEFAULT_SORT || f.dir !== 'asc') p.set('dir', f.dir);
@@ -106,14 +113,14 @@ export function lengthBucket(words: number): LengthBucket {
 }
 
 export function hasActiveFilter(f: Filters): boolean {
-  return Boolean(f.q || f.news || f.removed || [f.fandom, f.pairing, f.reading, f.length, f.story, f.site].some((x) => x.length > 0));
+  return Boolean(f.q || f.news || f.removed || f.series || [f.fandom, f.pairing, f.reading, f.length, f.story, f.site, f.shelf].some((x) => x.length > 0));
 }
 
 // Every word typed must be found in one of the searched fields, in any order.
 export function matchesSearch(fic: FicSummary, q: string): boolean {
   const words = fold(q).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const fields = [fic.title, fic.author, fic.pairing ?? '', ...fic.fandoms.map((x) => x.name)].map(fold);
+  const fields = [fic.title, fic.author, fic.pairing ?? '', ...fic.fandoms.map((x) => x.name), ...fic.series.map((x) => x.name)].map(fold);
   return words.every((word) => fields.some((field) => field.includes(word)));
 }
 
@@ -131,8 +138,15 @@ export function applyFilters(list: FicSummary[], f: Filters): FicSummary[] {
     if (!fits(f.reading, fic.reading_status) || !fits(f.length, lengthBucket(fic.words)) || !fits(f.site, fic.site)) return false;
     if (!fits(f.story as string[], fic.fic_status)) return false;
     if (f.news && fic.new_chapters <= 0) return false;
+    if (f.shelf.length > 0 && !(fic.shelves.length === 0 ? ['none'] : fic.shelves).some((x) => f.shelf.includes(x))) return false;
+    if (f.series && !fic.series.some((x) => seriesKey(x) === f.series)) return false;
     return true;
   });
+  // One series alone is shown in its order.
+  if (f.series && !f.removed && f.sort === DEFAULT_SORT) {
+    const parts = membersOf(kept, f.series);
+    return f.dir === 'asc' ? parts : parts.reverse();
+  }
   return sortFics(kept, f.sort, f.dir);
 }
 

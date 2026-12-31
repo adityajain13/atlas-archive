@@ -14,6 +14,9 @@ import { FicPage } from './screens/FicPage';
 import { Library } from './screens/Library';
 import { Review } from './screens/Review';
 import { Settings } from './screens/Settings';
+import { Backup } from './screens/Backup';
+import { SearchAll } from './screens/SearchAll';
+import { Stats } from './screens/Stats';
 import { OwnListPage } from './screens/OwnListPage';
 import { NotFound } from './screens/NotFound';
 import { Loading } from './components/Loading';
@@ -51,6 +54,9 @@ export function App() {
                         <Route path="/" element={<Navigate to="/library" replace />} />
                         <Route path="/library" element={<Library />} />
                         <Route path="/all" element={<AllFics />} />
+                        <Route path="/search" element={<SearchAll />} />
+                        <Route path="/stats" element={<Stats />} />
+                        <Route path="/settings/backup" element={<Backup />} />
                         <Route path="/fic/:id" element={<FicPage />} />
                         <Route path="/review" element={<Review />} />
                         <Route path="/fandoms" element={<Fandoms />} />
@@ -63,7 +69,7 @@ export function App() {
                             </Suspense>
                           }
                         />
-                        <Route path="/mine/:site" element={<OwnListPage />} />
+                        <Route path="/mine/:list" element={<OwnListPage />} />
                         <Route path="/sync" element={<Sync />} />
                         <Route path="*" element={<NotFound />} />
                       </Routes>

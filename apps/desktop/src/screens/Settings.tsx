@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { Notice } from '../components/Notice';
 import { Switch } from '../components/Switch';
+import type { BackupView } from '../api/types';
+import { isAndroid } from '../lib/platform';
 import { errorText } from '../lib/errors';
 import { relativeAgo, syncNeedsLook } from '../lib/sync';
 import { useNow } from '../lib/useNow';
@@ -47,6 +49,13 @@ export function Settings() {
     }
   };
 
+  const [saved, setSaved] = useState<BackupView | null>(null);
+  useEffect(() => {
+    if (!isAndroid()) api.backupState().then(setSaved, () => {});
+  }, []);
+  const backupWarn = Boolean(saved?.problem);
+  const backup = !saved ? undefined : backupWarn ? 'Needs a look' : !saved.folder ? 'Off' : saved.last_at ? relativeAgo(new Date(saved.last_at * 1000).toISOString(), now) : 'On';
+
   const peer = state?.peers[0];
   const look = state ? syncNeedsLook(state) : false;
   const synced = !state ? undefined : look ? 'Needs a look' : !peer ? 'Not connected' : peer.last_sync ? `Synced ${relativeAgo(peer.last_sync, now)}` : 'Not synced yet';
@@ -68,7 +77,9 @@ export function Settings() {
         )}
       </div>
       <div className={GROUP}>
+        <MenuLink to="/stats" label="Everything you have read" />
         <MenuLink to="/sync" label={state?.role === 'pc' ? 'Sync and Kobo' : 'Sync'} value={synced} warn={look} />
+        {!isAndroid() && <MenuLink to="/settings/backup" label="Backup" value={backup} warn={backupWarn} />}
       </div>
       <p className="text-sm text-muted">Fanfiction Archive {__APP_VERSION__}</p>
     </div>

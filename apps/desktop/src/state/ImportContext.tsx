@@ -26,6 +26,9 @@ interface ImportState {
   queued: number;
   // True while the running batch reports to somewhere else (a fetched fic), so the sheet does not show its progress.
   quiet: boolean;
+  // The person has read what they are adding: it comes in as Read. Off again when the sheet closes.
+  asRead: boolean;
+  setAsRead: (on: boolean) => void;
 }
 
 const ImportCtx = createContext<ImportState | null>(null);
@@ -49,12 +52,19 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const doneFor = useRef(new WeakMap<string[], (results: ImportOutcome[]) => void>());
   const currentDone = useRef<((results: ImportOutcome[]) => void) | null>(null);
   const [quiet, setQuiet] = useState(false);
+  const [asRead, setAsRead] = useState(false);
+  const asReadNow = useRef(false);
+  asReadNow.current = asRead;
+  // The batches of files that were added as Read.
+  const readFiles = useRef(new WeakSet<string[]>());
+  const current = useRef<string[]>([]);
   // Results of the batches that have finished in the current chain, shown together when the chain ends.
   const carried = useRef<ImportOutcome[]>([]);
 
   const begin = useCallback(async (paths: string[], chained: boolean) => {
     runningRef.current = true;
     job.current = null;
+    current.current = paths;
     currentDone.current = doneFor.current.get(paths) ?? null;
     setQuiet(currentDone.current !== null);
     setRunning(true);
@@ -100,7 +110,9 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       if (!p.finished) return;
       runningRef.current = false;
       setRunning(false);
-      void reload();
+      const added = p.results.flatMap((r) => (r.kind === 'added' ? [r.fic_id] : []));
+      if (readFiles.current.has(current.current) && added.length > 0) void api.setReadingStatus(added, 'read').then(reload, reload);
+      else void reload();
       // A batch that reports elsewhere keeps its results out of the sheet.
       const done = currentDone.current;
       currentDone.current = null;
@@ -128,6 +140,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
     async (paths: string[], onDone?: (results: ImportOutcome[]) => void) => {
       if (paths.length === 0) return;
       if (onDone) doneFor.current.set(paths, onDone);
+      else if (asReadNow.current) readFiles.current.add(paths);
       // Files have arrived, so any copy in progress is over.
       setCopying(null);
       if (runningRef.current) {
@@ -153,6 +166,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   // question (use the new copy or not) stay until they are answered or dismissed.
   const closeSheet = useCallback(() => {
     setSheetOpen(false);
+    setAsRead(false);
     if (!runningRef.current && results && !results.some((r) => r.kind === 'newer_copy')) dismissResults();
   }, [results, dismissResults]);
 
@@ -243,8 +257,10 @@ export function ImportProvider({ children }: { children: ReactNode }) {
       copying,
       queued,
       quiet,
+      asRead,
+      setAsRead,
     }),
-    [sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued, quiet],
+    [sheetOpen, closeSheet, running, progress, results, error, start, cancel, dismissResults, dragging, copying, queued, quiet, asRead],
   );
 
   return <ImportCtx.Provider value={value}>{children}</ImportCtx.Provider>;

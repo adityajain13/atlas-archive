@@ -1,9 +1,9 @@
 import { ANSWERS_NAME } from '../lib/answersFile';
 import { invoke } from '@tauri-apps/api/core';
-import { readSiteExpression, READ_SITE_SCRIPT } from '../lib/readSite';
+import { readSiteExpression, READ_LIST_SCRIPT, READ_SITE_SCRIPT } from '../lib/readSite';
 import { androidBridge } from '../lib/platform';
 import type { Backend, DropEvent, HomeWifi, HomeWifiPick, SiteWindow } from './backend';
-import type { SiteRead } from './types';
+import type { OwnListRead, SiteRead } from './types';
 import { createBackend } from './tauri';
 
 const NO_READER = 'No app on this phone can open EPUB files yet. Install a reading app, or use Share.';
@@ -40,49 +40,51 @@ function awaitSave(path: string, name: string): Promise<SaveOutcome> {
   });
 }
 
+// Runs a script in the site window. The shell answers with an event.
+function askSite<T>(script: string | null): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (script === null) {
+      reject(new Error(SITE_READER_MISSING));
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onSite = (e: Event) => {
+      window.removeEventListener('atlas-site', onSite);
+      clearTimeout(timer);
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (typeof detail !== 'string') {
+        reject(new Error(SITE_NO_ANSWER));
+        return;
+      }
+      try {
+        resolve(JSON.parse(detail) as T);
+      } catch {
+        reject(new Error(SITE_NO_ANSWER));
+      }
+    };
+    window.addEventListener('atlas-site', onSite);
+    timer = setTimeout(() => {
+      window.removeEventListener('atlas-site', onSite);
+      reject(new Error(SITE_NO_ANSWER));
+    }, SITE_ANSWER_MS);
+    try {
+      androidBridge().siteRead(readSiteExpression(script));
+    } catch (err) {
+      window.removeEventListener('atlas-site', onSite);
+      clearTimeout(timer);
+      reject(err);
+    }
+  });
+}
+
 // The site window on the phone: the shell shows the page in front and answers each read with an event.
 export const androidSite: SiteWindow = {
-  // Own lists are read on the PC only; the fics then sync.
-  readList: () => Promise.reject(new Error('Your lists are read on the PC.')),
   async open(url, title) {
     androidBridge().siteOpen(url, title);
   },
 
-  read() {
-    return new Promise<SiteRead>((resolve, reject) => {
-      if (READ_SITE_SCRIPT === null) {
-        reject(new Error(SITE_READER_MISSING));
-        return;
-      }
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const onSite = (e: Event) => {
-        window.removeEventListener('atlas-site', onSite);
-        clearTimeout(timer);
-        const detail = (e as CustomEvent<unknown>).detail;
-        if (typeof detail !== 'string') {
-          reject(new Error(SITE_NO_ANSWER));
-          return;
-        }
-        try {
-          resolve(JSON.parse(detail) as SiteRead);
-        } catch {
-          reject(new Error(SITE_NO_ANSWER));
-        }
-      };
-      window.addEventListener('atlas-site', onSite);
-      timer = setTimeout(() => {
-        window.removeEventListener('atlas-site', onSite);
-        reject(new Error(SITE_NO_ANSWER));
-      }, SITE_ANSWER_MS);
-      try {
-        androidBridge().siteRead(readSiteExpression(READ_SITE_SCRIPT));
-      } catch (err) {
-        window.removeEventListener('atlas-site', onSite);
-        clearTimeout(timer);
-        reject(err);
-      }
-    });
-  },
+  read: () => askSite<SiteRead>(READ_SITE_SCRIPT),
+  readList: () => askSite<OwnListRead>(READ_LIST_SCRIPT),
 
   async show(show) {
     androidBridge().siteShow(show);

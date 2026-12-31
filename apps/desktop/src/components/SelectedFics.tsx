@@ -10,6 +10,7 @@ import { READING_LABEL } from '../lib/labels';
 import { useLibrary } from '../state/LibraryContext';
 import { ConfirmDialog } from './ConfirmDialog';
 import { EditMany } from './EditMany';
+import { ShelvesDialog } from './library/ShelvesDialog';
 import { btnDangerText, btnSecondary } from './ui';
 
 const SAID_MS = 4000;
@@ -32,6 +33,7 @@ export function SelectedFics({ open, selected, onSelect, onClose }: Props) {
   const [said, setSaid] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [shelving, setShelving] = useState(false);
 
   // Escape and the back button of a phone end the selection. A dialog over it takes them first.
   const close = useRef(onClose);
@@ -115,21 +117,26 @@ export function SelectedFics({ open, selected, onSelect, onClose }: Props) {
                   {error}
                 </p>
               )}
-              <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-                <p aria-live="polite" className="mr-auto whitespace-nowrap px-2 text-base tabular-nums text-text lg:mr-0">
+              <div className="flex flex-wrap items-center gap-1 lg:flex-nowrap lg:gap-2">
+                <p aria-live="polite" className="mr-auto whitespace-nowrap px-1 text-base lg:px-2 tabular-nums text-text lg:mr-0">
                   {none ? 'Pick fics' : `${formatNumber(picked.length)} selected`}
                 </p>
                 {/* On a phone the reading statuses have a line of their own, under the rest. */}
-                <div role="group" aria-label="Mark" className="order-last flex w-full gap-2 lg:order-none lg:w-auto">
+                <div role="group" aria-label="Mark" className="order-last mt-1 flex w-full gap-2 lg:mt-0 lg:order-none lg:w-auto">
                   {READING.map((r) => (
                     <button key={r.value} type="button" aria-label={`Mark ${r.label.toLowerCase()}`} disabled={off} onClick={() => void setStatus(r.value)} className={`${btnSecondary} flex-1 whitespace-nowrap lg:flex-none`}>
                       {r.label}
                     </button>
                   ))}
                 </div>
-                <button type="button" disabled={off} onClick={() => setEditing(true)} className={btnSecondary}>
+                <button type="button" disabled={off} onClick={() => setEditing(true)} className={`${btnSecondary} max-lg:!px-3`}>
                   Edit
                 </button>
+                {!allRemoved && (
+                  <button type="button" disabled={off} onClick={() => setShelving(true)} className={`${btnSecondary} max-lg:!px-3`}>
+                    Shelves
+                  </button>
+                )}
                 {allRemoved ? (
                   <button type="button" disabled={off} onClick={() => void moveAll(api.putBackFic, picked.map((f) => f.id), 'put back.')} className={btnSecondary}>
                     Put back
@@ -165,6 +172,7 @@ export function SelectedFics({ open, selected, onSelect, onClose }: Props) {
           await finish(changed, failed, 'changed.');
         }}
       />
+      <ShelvesDialog open={shelving} fics={live} onClose={() => setShelving(false)} />
       <ConfirmDialog
         open={removing}
         title={`Remove ${plural(live.length, 'fic', 'fics')}?`}

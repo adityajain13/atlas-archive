@@ -1,7 +1,7 @@
 // The browser mock for keeping fics current, the list of fics still to get (with PDFs waiting for a link), and the
 // Kobo. The same answers the Rust half gives, kept in memory: a check adds two chapters the first time it runs for a
 // fic, and the Kobo copies a fixed number of books over a few seconds.
-import type { CheckReason, CheckStep, DueCheck, KoboView, Wanted } from './types';
+import type { BackupView, CheckReason, CheckStep, DueCheck, KoboView, Wanted } from './types';
 
 interface MockFic {
   id: number;
@@ -50,6 +50,24 @@ export function createMockCurrent(deps: CurrentDeps) {
   let wanted: Wanted[] = bulk > 0 ? bulkList : (seeded ? SEED_WANTED : []).map((w) => ({ ...w }));
   let nextPdfFic = 950;
   const wantedListeners = new Set<() => void>();
+  // ?backup=on | problem shows a folder that is set, with a last backup or one that did not work.
+  const backupMode = params.get('backup');
+  let backup: BackupView = {
+    folder: backupMode ? 'D:\\Backups\\Fics' : null,
+    last_at: backupMode ? Date.now() / 1000 - 3 * 86400 : null,
+    last_bytes: backupMode ? 181_000_000 : null,
+    running: false,
+    problem: backupMode === 'problem' ? 'The backup folder is not there.' : null,
+  };
+  const backupListeners = new Set<() => void>();
+  const setBackup = (next: Partial<BackupView>) => {
+    backup = { ...backup, ...next };
+    backupListeners.forEach((cb) => cb());
+  };
+  const makeBackup = () => {
+    setBackup({ running: true, problem: null });
+    setTimeout(() => setBackup({ running: false, last_at: Date.now() / 1000, last_bytes: 183_000_000 }), 1500);
+  };
   const koboListeners = new Set<() => void>();
   const tickListeners = new Set<() => void>();
   // ?kobo=off | copying | done | problem shows each state of the Kobo card; the default is connected and idle.
@@ -169,6 +187,31 @@ export function createMockCurrent(deps: CurrentDeps) {
         wantedListeners.delete(cb);
       };
     },
+    async backupState(): Promise<BackupView> {
+      return { ...backup };
+    },
+    async backupNow() {
+      makeBackup();
+    },
+    async backupPickFolder() {
+      setBackup({ folder: 'D:\\Backups\\Fics' });
+      makeBackup();
+      return true;
+    },
+    async backupOff() {
+      setBackup({ folder: null, last_at: null, last_bytes: null });
+    },
+    async onBackupChanged(cb: () => void) {
+      backupListeners.add(cb);
+      return () => void backupListeners.delete(cb);
+    },
+    async restorePick() {
+      return { path: 'D:\\Backups\\Fics\\Fanfiction Archive backup 2026-12-24 09.12.zip', bytes: 181_000_000, fics: 312, missing: 0 };
+    },
+    async restoreStart() {
+      window.location.reload();
+    },
+    async restoreDrop() {},
     async koboState(): Promise<KoboView> {
       return { ...kobo, last: kobo.last ? { ...kobo.last } : null };
     },

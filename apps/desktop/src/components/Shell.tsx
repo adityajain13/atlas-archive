@@ -92,7 +92,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
 
   // Sync is one of the pages of Settings.
-  const inSettings = pathname.startsWith('/settings') || pathname === '/sync';
+  const inSettings = pathname.startsWith('/settings') || pathname === '/sync' || pathname === '/stats';
   const desktop = showsWindowControls();
   // The window's own state drives the edge line: it is drawn only when the window is not maximised.
   const [maximised, setMaximised] = useState(false);

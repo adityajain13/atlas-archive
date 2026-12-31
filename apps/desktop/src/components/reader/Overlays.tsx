@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import type { nextInSeries } from '../../lib/series';
 import type { ReaderNotice } from '../../lib/reader/useNotice';
 import { btnPrimary } from '../ui';
 
@@ -43,13 +44,24 @@ export function OtherPlace({ text, onGo, onStay }: { text: string; onGo: () => v
 }
 
 // What stands after the last chapter.
-export function EndNote({ justRead, ongoing }: { justRead: boolean; ongoing: boolean }) {
+export function EndNote({ justRead, ongoing, next }: { justRead: boolean; ongoing: boolean; next: ReturnType<typeof nextInSeries> }) {
   return (
     <footer className="flex flex-col gap-3 border-t pt-8" style={{ borderColor: 'var(--r-muted)' }}>
         <p className="text-lg font-semibold">The end</p>
         {justRead && <p className="text-sm" style={{ color: 'var(--r-muted)' }}>Marked as read</p>}
         {ongoing && <p className="text-sm" style={{ color: 'var(--r-muted)' }}>This fic is not finished yet</p>}
+        {next && (
+          <p className="text-base">
+            Next in {next.series.name}: part {next.series.part}, <span className="font-semibold">{next.fic.title}</span>
+            {next.missing && <span style={{ color: 'var(--r-muted)' }}>. The part before it is not in your library.</span>}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
+          {next && (
+            <Link to={`/read/${next.fic.id}`} replace className="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold" style={{ borderColor: 'var(--r-text)', color: 'var(--r-text)' }}>
+              Read the next part
+            </Link>
+          )}
           <Link to="/library" className="inline-flex min-h-11 items-center rounded-lg border px-4 text-sm" style={{ borderColor: 'var(--r-muted)', color: 'var(--r-text)' }}>
             Back to the library
           </Link>

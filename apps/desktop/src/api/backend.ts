@@ -34,6 +34,9 @@ import type {
   SpotPlace,
   TextSpan,
   EditSaved,
+  SearchFound,
+  BackupView,
+  BackupInfo,
 } from './types';
 
 export type DropEvent = { kind: 'enter' } | { kind: 'leave' } | { kind: 'drop'; paths: string[] };
@@ -63,6 +66,25 @@ export interface Backend {
   putBackFic(id: number): Promise<void>;
   // Deletes a removed fic for good, with its files, answers and reading spot.
   deleteFic(id: number): Promise<void>;
+  // The person's own shelves. A shelf is there as long as a fic stands on it.
+  shelve(ids: number[], shelf: string, on: boolean): Promise<void>;
+  // null takes the shelf away; its fics stay in the library.
+  renameShelf(from: string, to: string | null): Promise<void>;
+  // Looks through every fic and resolves when it is done. What it finds comes through onSearchFound. A search with a
+  // new number ends the one before it.
+  searchAll(query: string, run: number): Promise<void>;
+  onSearchFound(cb: (f: SearchFound) => void): Promise<() => void>;
+  // Backups, PC only.
+  backupState(): Promise<BackupView>;
+  backupNow(): Promise<void>;
+  // False when the person cancels.
+  backupPickFolder(): Promise<boolean>;
+  backupOff(): Promise<void>;
+  onBackupChanged(cb: () => void): Promise<() => void>;
+  // Picks a backup and checks it. It takes the library's place at restoreStart, which starts the app again.
+  restorePick(): Promise<BackupInfo | null>;
+  restoreStart(): Promise<void>;
+  restoreDrop(): Promise<void>;
   listReview(ficId?: number): Promise<PassageItem[]>;
   // Typos (spec-typos.md). Sure fixes are applied at once; unsure ones wait for an answer. apply: true puts the fix in
   // the clean copy, false leaves the author's text.
@@ -142,7 +164,7 @@ export interface Backend {
   // One page of the person's AO3 bookmarks or FF.net favourites.
   readList(html: string, pageUrl: string): Promise<ListView>;
   // Puts fics chosen from it on the wanted list. Resolves with how many joined it.
-  wantedAdd(fics: { url: string; title: string }[]): Promise<number>;
+  wantedAdd(fics: { url: string; title: string }[], read: boolean): Promise<number>;
   // Keeping fics current (spec-current.md). The PC and the phone ask what is due; each page of a check comes back
   // with the next address to load.
   checksDue(paired: boolean): Promise<DueCheck[]>;
@@ -200,7 +222,7 @@ export interface Backend {
 export interface SiteWindow {
   open(url: string, title: string): Promise<void>;
   read(): Promise<SiteRead>;
-  // The same for the page of a person's own list. PC only.
+  // The same for a page with a list of fics: the person's own list, or a series.
   readList(): Promise<OwnListRead>;
   show(show: boolean): Promise<void>;
   close(): Promise<void>;

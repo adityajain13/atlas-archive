@@ -577,6 +577,21 @@
 }
 
 /* A number that changed, and a tick that was just set. */
+/* The bars of the reading stats grow from the left when the page opens. */
+.stat-bar {
+  animation: stat-bar 600ms cubic-bezier(0.2, 0, 0, 1) backwards;
+}
+@keyframes stat-bar {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-bar {
+    animation: none;
+  }
+}
+
 .pick-bar {
   animation: pick-bar 200ms cubic-bezier(0.2, 0, 0, 1);
 }
