@@ -458,6 +458,11 @@ impl OpenBook {
         self.chapters.len()
     }
 
+    /// The title of reader chapter `c`.
+    pub(crate) fn title(&self, c: usize) -> String {
+        self.chapters[c].title.clone()
+    }
+
     /// The file of reader chapter `c` in the book.
     pub(crate) fn path(&self, c: usize) -> String {
         self.chapters[c].path.clone()

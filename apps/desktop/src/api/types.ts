@@ -404,3 +404,33 @@ export interface BackupInfo {
   fics: number;
   missing: number;
 }
+
+// Reading aloud, on the phone. The words of the fic are in a file, and voice is the folder of the voice, once it is there.
+export interface ListenReady {
+  path: string;
+  voice: string | null;
+  url: string;
+  bytes: number;
+}
+export interface ListenNow {
+  state: 'loading' | 'playing' | 'paused' | 'stopped' | 'ended' | 'failed';
+  // What sounds now. None before the first words.
+  fic?: number;
+  title?: string;
+  chapter?: number;
+  block?: number;
+  char?: number;
+  len?: number;
+  problem?: string | null;
+}
+// Where the voice was last, also with the app closed. at: milliseconds.
+export interface ListenPlace {
+  fic: number;
+  chapter: number;
+  block: number;
+  char: number;
+  atEnd: boolean;
+  at: number;
+}
+export type VoiceStep = { done: number; total: number } | { ok: true } | { failed: true };
+export type ListenAct = 'play' | 'pause' | 'stop' | 'back' | 'on';

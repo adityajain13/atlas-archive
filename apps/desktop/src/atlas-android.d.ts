@@ -39,6 +39,14 @@ declare global {
     syncEnd?(): void;
     homeSyncOn?(): boolean;
     homeSync?(on: boolean): void;
+    // Reading aloud. listen starts it: the file with the words, the folder of the voice, and where to begin. The state is
+    // JSON (ListenNow), also in the event 'atlas-listen'; voiceGet answers with 'atlas-voice' (VoiceStep). Optional.
+    listen?(path: string, voice: string, chapter: number, block: number, char: number, speed: number): boolean;
+    listenDo?(what: string): void;
+    listenSpeed?(speed: number): void;
+    listenState?(): string;
+    listenPlace?(): string;
+    voiceGet?(url: string, bytes: number): void;
     // The one Wi-Fi it keeps to, as JSON: { name, allowed, location }. homeWifiPick takes the Wi-Fi the phone is on, and
     // homeWifiAllow asks for the location all the time, which Android wants before a closed app may see a Wi-Fi's name.
     // Both answer with the window event 'atlas-home-wifi'. Optional.

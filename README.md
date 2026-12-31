@@ -3,7 +3,8 @@
 A Windows library app for fanfic EPUBs. It cleans each fic as it is added, keeps
 the original file untouched, draws a matching cover, and puts anything unsure on a
 review list. Paste an AO3 or FF.net link and the app opens the page in its own window,
-reads it at a person's pace, and makes the EPUB. It goes online for nothing else.
+reads it at a person's pace, and makes the EPUB. The phone also downloads one voice, the
+first time a fic is read aloud. It goes online for nothing else.
 
 The cleaner finds author's notes, disclaimers, review requests and similar
 non-story text at the start and end of fanfic chapters, and cuts them out of an
@@ -17,7 +18,13 @@ review list instead of being cut.
 
 ## Reading
 
-The built-in reader is the same on Windows and Android: scroll or pages, four themes, bundled fonts or your own, contents, bookmarks and search. The spot and the bookmarks sync between the phone and the PC.
+The built-in reader is the same on Windows and Android: scroll or pages, four themes, bundled fonts or your own, contents, bookmarks and search. The spot and the bookmarks sync between the phone and the PC. On the phone a fic can be read aloud, also with the screen off and from the buttons of a car. The voice runs on the phone itself: Piper's Alba, made from a recording by the University of Edinburgh (CC BY 4.0), through sherpa-onnx.
+
+The library stands on shelves by reading status, by fandom, or your own. A link to an AO3 series brings in its parts, which stay together in order. One search goes through the text of every fic.
+
+## Backup
+
+Choose a folder on the PC, and once a week the whole library goes there as one file. The newest four are kept, and the app can go back to any of them.
 
 On Windows it can also read your AO3 bookmarks and FF.net favourites: you sign in on the site's own page, the app reads the list one page at a time, and you choose which fics to add. It never sees or keeps your password.
 

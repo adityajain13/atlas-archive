@@ -56,6 +56,7 @@ export function createBackend(): Backend {
     removeFic: (id) => invoke('remove_fic', { id }),
     putBackFic: (id) => invoke('put_back_fic', { id }),
     deleteFic: (id) => invoke('delete_fic', { id }),
+    listenShell: async () => null,
     shelve: (ids, shelf, on) => invoke('shelve', { ids, shelf, on }),
     renameShelf: (from, to) => invoke('rename_shelf', { from, to }),
     searchAll: (query, run) => invoke('search_all', { query, run }),

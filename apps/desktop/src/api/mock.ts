@@ -4,6 +4,7 @@ import type { Backend, SiteWindow } from './backend';
 import { findLinks } from '../lib/links';
 import { createMockSync } from './mockSync';
 import { createMockReader } from './mockReader';
+import { createMockListen } from './mockListen';
 import { createMockCurrent } from './mockCurrent';
 import type {
   Decision,
@@ -606,6 +607,7 @@ export function createMockBackend(): Backend {
     if (pidx >= 0) s.passages[pidx] = { ...s.passages[pidx], state };
   };
 
+  const listen = createMockListen((id) => byId(id).summary.title);
   const reader = createMockReader({
     find: (id) => {
       const s = byId(id);
@@ -1134,6 +1136,7 @@ export function createMockBackend(): Backend {
     ...current,
     ...reader,
     readerChapter: async (id, chapter) => editedText(id, await reader.readerChapter(id, chapter)),
+    listenShell: async () => listen,
     ...createMockSync({
       ficSummary: (id) => {
         const s = store.find((x) => x.summary.id === id);

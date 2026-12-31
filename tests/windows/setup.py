@@ -136,7 +136,7 @@ left = [f for f in os.listdir(os.environ["TEMP"]) if f.startswith(NAME)]
 check("no unpacked files stay behind", not left, left)
 
 close_app()
-check("Windows lists version 1.0.23", listed("DisplayVersion") == "1.0.23", listed("DisplayVersion"))
+check("Windows lists version 1.1.0", listed("DisplayVersion") == "1.1.0", listed("DisplayVersion"))
 check("the app is in Program Files", listed() == PROGRAMS, listed())
 
 # Moving: the app goes along with everything that points to it, and other files in the old folder stay

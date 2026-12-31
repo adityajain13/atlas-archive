@@ -18,6 +18,8 @@
     "allow-remove-fic",
     "allow-put-back-fic",
     "allow-delete-fic",
+    "allow-listen-prepare",
+    "allow-voice-unpack",
     "allow-shelve",
     "allow-rename-shelf",
     "allow-search-all",

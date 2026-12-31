@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-listen-prepare"
+description = "Enables the listen_prepare command without any pre-configured scope."
+commands.allow = ["listen_prepare"]
+
+[[permission]]
+identifier = "deny-listen-prepare"
+description = "Denies the listen_prepare command without any pre-configured scope."
+commands.deny = ["listen_prepare"]

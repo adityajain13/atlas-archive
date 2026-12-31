@@ -135,6 +135,14 @@ mark.reader-hit {
   background: var(--r-link);
   color: var(--r-bg);
 }
+/* What is being read aloud. */
+mark.reader-said {
+  background: none;
+  color: var(--r-link);
+}
+::highlight(reader-said) {
+  color: var(--r-link);
+}
 ::highlight(reader-cut) {
   color: var(--r-muted);
   text-decoration: line-through 2px #e06c75;

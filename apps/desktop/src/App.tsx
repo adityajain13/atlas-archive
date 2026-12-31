@@ -4,6 +4,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Opening } from './components/Opening';
 import { Shell } from './components/Shell';
 import { ImportProvider } from './state/ImportContext';
+import { ListenProvider } from './state/ListenContext';
 import { FetchProvider } from './state/FetchContext';
 import { LibraryProvider } from './state/LibraryContext';
 import { SyncProvider } from './state/SyncContext';
@@ -36,6 +37,7 @@ export function App() {
         <SyncProvider>
           <ImportProvider>
             <FetchProvider>
+              <ListenProvider>
               <Routes>
                 {/* The reader is full screen: no header and no bottom bar. */}
                 <Route
@@ -77,6 +79,7 @@ export function App() {
                   }
                 />
               </Routes>
+              </ListenProvider>
             </FetchProvider>
           </ImportProvider>
         </SyncProvider>

@@ -144,6 +144,7 @@ export function BottomBar({
   onSlide,
   onPrev,
   onNext,
+  onListen,
 }: {
   chapterNo: number;
   chapterCount: number;
@@ -155,6 +156,8 @@ export function BottomBar({
   onSlide: (words: number) => void;
   onPrev: () => void;
   onNext: () => void;
+  // Null where the app cannot read aloud.
+  onListen: (() => void) | null;
 }) {
   const btn = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm disabled:opacity-40 lg:text-base';
   return (
@@ -185,6 +188,11 @@ export function BottomBar({
           </button>
         ) : (
           <span />
+        )}
+        {onListen && (
+          <button type="button" onClick={onListen} className={btn} style={{ color: 'var(--r-link)' }}>
+            Listen
+          </button>
         )}
         {chapterNo < chapterCount ? (
           <button type="button" onClick={onNext} className={btn} style={{ color: 'var(--r-text)' }}>

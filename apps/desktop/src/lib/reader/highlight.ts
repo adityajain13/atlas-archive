@@ -1,4 +1,5 @@
 const HIGHLIGHT = 'reader-hit';
+const SAID = 'reader-said';
 const GOING = 'reader-cut';
 
 const HIGHLIGHTS = (): { set(name: string, h: unknown): void; delete(name: string): void } | null => {
@@ -6,7 +7,7 @@ const HIGHLIGHTS = (): { set(name: string, h: unknown): void; delete(name: strin
   return css?.highlights ?? null;
 };
 
-function wrapInMarks(range: Range) {
+function wrapInMarks(range: Range, name: string) {
   const doc = document;
   const walker = doc.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -23,18 +24,19 @@ function wrapInMarks(range: Range) {
     if (e < mid.data.length) mid.splitText(e);
     if (s > 0) mid = mid.splitText(s);
     const mark = doc.createElement('mark');
-    mark.className = HIGHLIGHT;
+    mark.className = name;
     mid.parentNode?.insertBefore(mark, mid);
     mark.appendChild(mid);
   }
 }
 
-// Marks a search hit, with the CSS Highlight API when the browser has it.
-export function markHit(range: Range): void {
+// Marks a search hit, or what is being read aloud, with the CSS Highlight API when the browser has it.
+export function markHit(range: Range, said = false): void {
+  const name = said ? SAID : HIGHLIGHT;
   const highlights = HIGHLIGHTS();
   const Ctor = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
-  if (highlights && Ctor) highlights.set(HIGHLIGHT, new Ctor(range));
-  else wrapInMarks(range);
+  if (highlights && Ctor) highlights.set(name, new Ctor(range));
+  else wrapInMarks(range, name);
 }
 
 // Draws a line through a text that is being deleted, until the chapter comes back without it. Returns what takes the
@@ -48,7 +50,8 @@ export function strikeText(range: Range): () => void {
 // Takes the mark of a search hit off again.
 export function clearHit(root: HTMLElement) {
   HIGHLIGHTS()?.delete(HIGHLIGHT);
-  for (const m of Array.from(root.querySelectorAll('mark.' + HIGHLIGHT))) {
+  HIGHLIGHTS()?.delete(SAID);
+  for (const m of Array.from(root.querySelectorAll(`mark.${HIGHLIGHT}, mark.${SAID}`))) {
     const parent = m.parentNode;
     if (!parent) continue;
     while (m.firstChild) parent.insertBefore(m.firstChild, m);

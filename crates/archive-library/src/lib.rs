@@ -25,12 +25,14 @@ mod review;
 mod schema;
 mod shelves;
 mod source;
+mod speech;
 mod stamp;
 mod store;
 mod sync;
 mod training;
 pub mod types;
 mod typos;
+pub mod voice;
 mod wanted;
 
 use files::Layout;
@@ -42,6 +44,7 @@ use std::sync::{Mutex, MutexGuard};
 pub use archive_core::dates;
 pub use backup::{finish_restore, BackupInfo};
 pub use error::{Error, Result};
+pub use speech::Spoken;
 pub use sync::{AnswerState, ApplyReport, FandomState, FicState, LibraryState, Plan, Stamped};
 pub use types::*;
 

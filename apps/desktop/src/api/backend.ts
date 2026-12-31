@@ -35,6 +35,11 @@ import type {
   TextSpan,
   EditSaved,
   SearchFound,
+  ListenAct,
+  ListenNow,
+  ListenPlace,
+  ListenReady,
+  VoiceStep,
   BackupView,
   BackupInfo,
 } from './types';
@@ -74,6 +79,8 @@ export interface Backend {
   // new number ends the one before it.
   searchAll(query: string, run: number): Promise<void>;
   onSearchFound(cb: (f: SearchFound) => void): Promise<() => void>;
+  // Reading aloud; null where the app cannot. The voice is downloaded once: voiceGet, then voiceUnpack gives its folder.
+  listenShell(): Promise<ListenShell | null>;
   // Backups, PC only.
   backupState(): Promise<BackupView>;
   backupNow(): Promise<void>;
@@ -217,6 +224,19 @@ export interface Backend {
   homeWifiClear(): Promise<void>;
   // Fires whenever the sync state changes. It carries no payload: read syncState() again.
   onSyncChanged(cb: () => void): Promise<() => void>;
+}
+
+export interface ListenShell {
+  prepare(ficId: number): Promise<ListenReady>;
+  start(ready: { path: string; voice: string }, at: { chapter: number; block: number; char: number }, speed: number): void;
+  act(what: ListenAct): void;
+  speed(speed: number): void;
+  now(): ListenNow;
+  place(): ListenPlace | null;
+  onChanged(cb: (now: ListenNow) => void): () => void;
+  voiceGet(url: string, bytes: number): void;
+  onVoice(cb: (step: VoiceStep) => void): () => void;
+  voiceUnpack(): Promise<string>;
 }
 
 export interface SiteWindow {

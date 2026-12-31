@@ -49,6 +49,7 @@ export const api: Backend & {
   removeFic: async (id) => (await load()).removeFic(id),
   putBackFic: async (id) => (await load()).putBackFic(id),
   deleteFic: async (id) => (await load()).deleteFic(id),
+  listenShell: async () => (await load()).listenShell(),
   shelve: async (ids, shelf, on) => (await load()).shelve(ids, shelf, on),
   renameShelf: async (from, to) => (await load()).renameShelf(from, to),
   searchAll: async (query, run) => (await load()).searchAll(query, run),

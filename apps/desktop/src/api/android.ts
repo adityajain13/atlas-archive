@@ -2,6 +2,7 @@ import { ANSWERS_NAME } from '../lib/answersFile';
 import { invoke } from '@tauri-apps/api/core';
 import { readSiteExpression, READ_LIST_SCRIPT, READ_SITE_SCRIPT } from '../lib/readSite';
 import { androidBridge } from '../lib/platform';
+import { androidListen } from './androidListen';
 import type { Backend, DropEvent, HomeWifi, HomeWifiPick, SiteWindow } from './backend';
 import type { OwnListRead, SiteRead } from './types';
 import { createBackend } from './tauri';
@@ -115,6 +116,7 @@ export function createAndroidBackend(): Backend {
   const base = createBackend();
   return {
     ...base,
+    listenShell: async () => androidListen(window.AtlasAndroid),
 
     async pickFiles() {
       androidBridge().pickFiles();

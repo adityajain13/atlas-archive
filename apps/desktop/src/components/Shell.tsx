@@ -1,3 +1,5 @@
+import { useListen } from '../state/ListenContext';
+import { ListenBar } from './ListenBar';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import { useImport } from '../state/ImportContext';
@@ -89,6 +91,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useScrollMemory();
   const { reviewCount, typosCount, noFandomCount } = useLibrary();
   const { openSheet } = useImport();
+  const listen = useListen();
   const { pathname } = useLocation();
 
   // Sync is one of the pages of Settings.
@@ -169,6 +172,11 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
 
       <nav aria-label="Main" className="no-callout fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink lg:hidden">
+        {listen.on && (
+          <div className="border-b border-line px-4 py-0.5">
+            <ListenBar />
+          </div>
+        )}
         <ul className="mx-auto flex max-w-[480px] justify-around px-2 pb-[env(safe-area-inset-bottom)]">
           {NAV.map((item) => (
             <li key={item.to} className="flex-auto">

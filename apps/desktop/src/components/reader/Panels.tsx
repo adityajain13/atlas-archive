@@ -52,6 +52,19 @@ export function PanelShell({
     };
   }, []);
 
+  // A press beside the panel closes it and does nothing else: no bars, no page turn. The text can still be scrolled. The
+  // sheet that fixes a line stays, as there may be words in it that are not saved.
+  useEffect(() => {
+    const outside = (e: MouseEvent) => {
+      if (panel.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!fit) onCloseRef.current();
+    };
+    window.addEventListener('click', outside, true);
+    return () => window.removeEventListener('click', outside, true);
+  }, [fit]);
+
   useSwipeAway(panel, !wide, onCloseRef);
 
   const style: CSSProperties = wide

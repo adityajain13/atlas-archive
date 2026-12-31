@@ -14,6 +14,7 @@ mod importing;
 mod incoming;
 #[cfg(desktop)]
 mod kobo;
+mod listen;
 mod reader;
 mod review;
 mod search;
@@ -206,6 +207,8 @@ pub fn run() {
             fics::shelve,
             fics::rename_shelf,
             search::search_all,
+            listen::listen_prepare,
+            listen::voice_unpack,
             review::list_review,
             review::list_cuts,
             review::answer,

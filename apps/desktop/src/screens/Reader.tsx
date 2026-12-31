@@ -26,7 +26,12 @@ import { useSelectedText } from '../lib/reader/useSelectedText';
 import { nextInSeries } from '../lib/series';
 import { useWindowWidth } from '../lib/useWindowWidth';
 import { useIsDesktop } from '../lib/useIsDesktop';
+import { ListenBar } from '../components/ListenBar';
+import { errorText } from '../lib/errors';
+import { useListen } from '../state/ListenContext';
 import { useLibrary } from '../state/LibraryContext';
+
+const LISTEN_BAR = 53;
 
 type Panel = 'contents' | 'search' | 'settings';
 
@@ -97,6 +102,23 @@ function ReaderFor({ id }: { id: number }) {
 
   // The hit on the screen, among the others of its search.
   const [hitList, setHitList] = useState<{ hits: SearchHit[]; index: number } | null>(null);
+  // What is read aloud, when it is this fic. The text goes along with it.
+  const listen = useListen();
+  const listening = listen.on && (listen.now.fic === id || listen.now.fic === undefined);
+  const { fic: saidFic, chapter: saidChapter, block: saidBlock, char: saidChar = 0, len: saidLen = 0 } = listen.now;
+  const said = useMemo<Hit | null>(
+    () => (listen.on && saidFic === id && saidChapter !== undefined && saidBlock !== undefined ? { spot: { chapter: saidChapter, block: saidBlock, char: saidChar, text: '' }, len: Math.max(1, saidLen), said: true } : null),
+    [listen.on, saidFic, id, saidChapter, saidBlock, saidChar, saidLen],
+  );
+  const startListening = () => {
+    const at = last?.place.spot ?? book?.spot ?? { chapter: 0, block: 0, char: 0 };
+    setHitList(null);
+    void listen.start(id, { chapter: at.chapter, block: at.block, char: at.char }).catch((e: unknown) => showNotice(errorText(e, 'This fic could not be read aloud. Try again.')));
+  };
+  const listenProblem = listen.now.state === 'failed' ? (listen.now.problem ?? 'The voice stopped. Try again.') : null;
+  useEffect(() => {
+    if (listenProblem) showNotice(listenProblem);
+  }, [listenProblem, showNotice]);
   const hit = useMemo<Hit | null>(() => {
     const h = hitList?.hits[hitList.index];
     return h ? { spot: { chapter: h.chapter, block: h.block, char: h.char, text: '' }, len: h.len } : null;
@@ -216,9 +238,10 @@ function ReaderFor({ id }: { id: number }) {
         wide={wide}
         spreadOn={spreadOn}
         safeTop={safeTop}
+        bottom={listening ? LISTEN_BAR : 0}
         fontFamily={family}
         start={book.spot}
-        hit={hit}
+        hit={hit ?? said}
         endNote={<EndNote justRead={place.justRead} ongoing={place.ongoing} next={next} />}
         onMove={onMove}
         onTap={onTap}
@@ -248,13 +271,13 @@ function ReaderFor({ id }: { id: number }) {
           onSettings={() => openPanel('settings')}
         />
       )}
-      {!barsOn && settings.progress !== 'off' && (
+      {!barsOn && !listening && settings.progress !== 'off' && (
         <ProgressLine
           share={settings.progress === 'fic' ? (atEnd ? 1 : share) : chapterShare}
           label={settings.progress === 'fic' ? 'Progress in this fic' : 'Progress in this chapter'}
         />
       )}
-      {barsOn && !hitList && (
+      {barsOn && !hitList && !listening && (
         <BottomBar
           chapterNo={cur + 1}
           chapterCount={chapters.length}
@@ -269,7 +292,13 @@ function ReaderFor({ id }: { id: number }) {
           }}
           onPrev={() => surface.current?.goChapter(Math.max(0, cur - 1), 'start')}
           onNext={() => surface.current?.goChapter(Math.min(chapters.length - 1, cur + 1), 'start')}
+          onListen={listen.can ? startListening : null}
         />
+      )}
+      {listening && !hitList && (
+        <div className="reader-bar absolute inset-x-0 bottom-0 z-20 flex flex-col justify-center border-t px-3" style={{ height: LISTEN_BAR, background: 'var(--r-bg)', color: 'var(--r-text)', borderColor: 'var(--r-muted)' }}>
+          <ListenBar inReader />
+        </div>
       )}
       {barsOn && hitList && (
         <HitBar

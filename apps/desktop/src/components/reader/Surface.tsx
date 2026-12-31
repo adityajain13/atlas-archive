@@ -34,6 +34,8 @@ export interface Move {
 export interface Hit {
   spot: Spot;
   len: number;
+  // It is being read aloud: the text comes along with it.
+  said?: boolean;
 }
 
 export interface SurfaceHandle {
@@ -56,6 +58,8 @@ interface SurfaceProps {
   spreadOn: boolean;
   safeTop?: number;
   fontFamily: string;
+  // The height of a bar that stays under the text.
+  bottom?: number;
   start: Spot | null;
   hit: Hit | null;
   endNote: ReactNode;
@@ -139,7 +143,7 @@ function ChapterText({ html }: { html: string }) {
 }
 
 export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(props, ref) {
-  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice, onHold, onSelected } = props;
+  const { bookId, chapters, settings, wide, spreadOn, safeTop = 0, bottom = 0, fontFamily, start, hit, endNote, onMove, onTap, onNotice, onHold, onSelected } = props;
   const n = chapters.length;
   const pages = settings.mode === 'pages';
   const settingsKey = JSON.stringify(settings);
@@ -515,6 +519,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages]);
 
+  const followed = useRef<Hit | null>(null);
   // The search hit is marked in the text, with the CSS Highlight API when the browser has it.
   useLayoutEffect(() => {
     const root = wrapRef.current;
@@ -523,8 +528,20 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     if (!hit) return;
     const block = findBlock(root, hit.spot.chapter, hit.spot.block);
     const range = block ? rangeInBlock(block, hit.spot.char, hit.len) : null;
-    if (!range) return;
-    markHit(range);
+    if (!range) {
+      // The next chapter, from the last page of this one.
+      if (hit.said && followed.current !== hit && pages && hit.spot.chapter === cur + 1 && (pageAt.view < 0 || pageAt.view >= views - 1)) {
+        followed.current = hit;
+        follow.current(null);
+      }
+      return;
+    }
+    markHit(range, hit.said);
+    // Once for each line: while a page turns, the line still seems to be on the next one.
+    if (hit.said && followed.current !== hit) {
+      followed.current = hit;
+      follow.current(range);
+    }
   }, [hit, html, cur, range, pageAt, settingsKey, geoKey]);
 
   const turn = (dir: 1 | -1): boolean => {
@@ -550,6 +567,23 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
     const at = pageAtRef.current;
     const shown = at.view < 0 ? Math.max(0, views - 1) : at.view;
     return turnPage({ chapter: at.chapter, view: shown }, dir, views, n) !== null;
+  };
+
+  // The text goes along with the voice, a line that comes into view near the top at a time. Someone who looks elsewhere in
+  // the fic is left there.
+  const follow = useRef<(range: Range | null) => void>(() => {});
+  follow.current = (range) => {
+    if (!range) return void turn(1);
+    const r = range.getClientRects?.()[0];
+    const v = (pages ? viewRef : scrollRef).current?.getBoundingClientRect();
+    if (!r || !v || v.height === 0) return;
+    if (pages) {
+      if (r.left >= v.right && r.left < v.right + v.width) turn(1);
+      return;
+    }
+    if ((r.bottom > v.bottom - v.height * 0.22 && r.top < v.bottom + v.height) || (r.top < v.top + 40 && r.bottom > v.top - v.height)) {
+      scrollRef.current?.scrollBy({ top: r.top - v.top - v.height * 0.28, behavior: 'smooth' });
+    }
   };
 
   useImperativeHandle(
@@ -836,7 +870,7 @@ export const Surface = forwardRef<SurfaceHandle, SurfaceProps>(function Surface(
       ref={wrapRef}
       className="reader-root absolute inset-0"
       lang="en"
-      style={rootStyle}
+      style={bottom ? { ...rootStyle, bottom } : rootStyle}
       onLoadCapture={() => {
         if (!pages) correctAnchor();
         setTick((t) => t + 1);

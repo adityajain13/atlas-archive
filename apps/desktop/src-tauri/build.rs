@@ -8,6 +8,8 @@ fn main() {
             "remove_fic",
             "put_back_fic",
             "delete_fic",
+            "listen_prepare",
+            "voice_unpack",
             "shelve",
             "rename_shelf",
             "search_all",
