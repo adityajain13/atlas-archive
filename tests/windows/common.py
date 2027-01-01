@@ -33,7 +33,19 @@ def fixture(name):
 
 
 # What the app's own window sees. The phone page has no summary, so the author's page is opened for it.
+MENU = '<div id="greeting"><ul><li><a href="/users/quay_reader">Hi, quay_reader!</a></li></ul></div>'
+NEVER = '<img src="/never.png" alt="">'
+
+
+def marked(n, title, series=""):
+    return f'<li class="bookmark blurb group"><h4 class="heading"><a href="/works/{n}">{title}</a> by <a rel="author" href="/users/ila">ila</a></h4><h5 class="fandoms heading"><a class="tag" href="/tags/t">Tidewatch</a></h5>{series}<dl class="stats"><dd class="words">4,200</dd></dl></li>'
+
+
 SITES = {
+    "/users/login": lambda: '<form><input type="password"></form><a id="go" href="/signed">Log in</a>' + NEVER,
+    "/users/quay_reader": lambda: MENU + "<p>Dashboard</p>" + NEVER,
+    "/users/quay_reader/bookmarks": lambda: MENU + '<div id="main"><h2 class="heading">2 Bookmarks by quay_reader</h2><ol>' + marked(900003, "Tide Tables", '<ul class="series"><li>Part <strong>1</strong> of <a href="/series/77">Harbour Lights</a></li></ul>') + marked(900044, "Bell Weather") + "</ol></div>" + NEVER,
+    "/series/77": lambda: '<div id="main"><h2 class="heading">Harbour Lights</h2><ul class="series work index group">' + marked(900003, "Tide Tables", '<ul class="series"><li>Part <strong>1</strong> of <a href="/series/77">Harbour Lights</a></li></ul>').replace("bookmark blurb", "work blurb") + marked(900045, "Second Tide").replace("bookmark blurb", "work blurb") + "</ul></div>" + NEVER,
     "/works/900003": lambda: fixture("ao3_multi_facts.html") + fixture("ao3_multi_work.html"),
     "/s/5550001/1/": lambda: fixture("ffnet_ch1.html"),
     "/s/5550001/2/": lambda: fixture("ffnet_ch2.html"),
@@ -44,12 +56,26 @@ SITES = {
 
 class Sites(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        # A picture that never comes, as an ad can be.
+        if self.path == "/never.png":
+            time.sleep(120)
+            return
+        # Signing in on AO3: the button goes to /signed, and from then on the sign in page leads to the person's own.
+        if self.path == "/signed":
+            Sites.signed = True
+        if self.path == "/signed" or (self.path == "/users/login" and Sites.signed):
+            self.send_response(302)
+            self.send_header("Location", "/users/quay_reader")
+            self.end_headers()
+            return
         page = SITES.get(self.path.split("?")[0])
         self.send_response(200 if page else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(("<!DOCTYPE html><title>Made up</title><body>" + (page() if page else "Page not found")).encode())
         print("        page", self.headers.get("Host"), self.path, flush=True)
+
+    signed = False
 
     def log_message(self, *a):
         pass

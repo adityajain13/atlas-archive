@@ -126,6 +126,25 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+// Waits for an answer of the app, but not for ever: a window that hangs must not take the Stop button with it.
+export function within<T>(work: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const late = new AbortController();
+    const over = () => late.abort();
+    signal.addEventListener('abort', over, { once: true });
+    if (signal.aborted) over();
+    const done = () => {
+      signal.removeEventListener('abort', over);
+      late.abort();
+    };
+    sleep(ms, late.signal).then(
+      () => reject(new Error('No answer came in time.')),
+      () => signal.aborted && reject(new Cancelled()),
+    );
+    work.then(resolve, reject).finally(done);
+  });
+}
+
 // The same fic, and on FF.net the same chapter. Hosts and the rest of the address may differ.
 export function samePage(got: string, wanted: string): boolean {
   const id = (u: string) => {

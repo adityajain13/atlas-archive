@@ -120,9 +120,16 @@ function OwnList({ name }: { name: ListKey }) {
         <h1 className="text-4xl font-semibold tracking-tight [overflow-wrap:anywhere] lg:text-5xl">{list.name ?? text.title}</h1>
         <div className="flex flex-wrap items-center gap-3">
           {running ? (
-            <button type="button" onClick={() => stopList(name)} className={btnSecondary}>
-              Stop
-            </button>
+            <>
+              {list.status === 'reading' && !list.need && (
+                <button type="button" onClick={showSite} className={btnSecondary}>
+                  Show the window
+                </button>
+              )}
+              <button type="button" onClick={() => stopList(name)} className={btnSecondary}>
+                Stop
+              </button>
+            </>
           ) : (
             <>
               {list.status === 'stopped' && got > 0 && list.next && (
@@ -166,7 +173,7 @@ function OwnList({ name }: { name: ListKey }) {
         <div className="flex flex-col gap-2 text-sm text-muted lg:text-base" aria-live="polite">
           {running && !list.need && (
             <p>
-              {got === 0 ? `Opening ${text.site}` : list.total ? `Reading ${text.what}, ${formatNumber(Math.min(got, list.total))} of ${formatNumber(list.total)}` : `Reading ${text.what}, ${formatNumber(got)} so far`}
+              {list.status === 'waiting' ? 'Waiting for the other list to end' : got === 0 ? `Opening ${text.site}` : list.total ? `Reading ${text.what}, ${formatNumber(Math.min(got, list.total))} of ${formatNumber(list.total)}` : `Reading ${text.what}, ${formatNumber(got)} so far`}
             </p>
           )}
           {got > 0 && (

@@ -125,3 +125,16 @@ it('turns the pages of a series without a sign in, and says when it is gone', as
   expect(locked.needs).toEqual(['sign_in', null]);
   expect(locked.opened.map((o) => o.url)).toEqual(['https://archiveofourown.org/series/79', 'https://archiveofourown.org/series/79']);
 });
+
+it('stops at once when it is asked to, even when the window never answers, and says so when it does not open', async () => {
+  const abort = new AbortController();
+  const never = new Promise<never>(() => {});
+  const deps = { site: { open: () => never, readList: () => Promise.reject(new Error('closed')), show: async () => {} }, readPage: () => never, pace: PACE, gapMs: 0, need: () => {}, page: () => {} };
+  const end = readOwnList('ao3', null, abort.signal, deps);
+  await vi.advanceTimersByTimeAsync(2000);
+  abort.abort();
+  expect(await end).toMatchObject({ end: 'stopped', reason: null });
+  const late = readOwnList('ao3', null, new AbortController().signal, deps);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await late).toMatchObject({ end: 'stopped', reason: expect.stringContaining('did not open') });
+});

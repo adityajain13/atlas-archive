@@ -154,6 +154,7 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
               return;
             }
             if ('failed' in r && (r.failed === 'blocked' || r.failed === 'check')) restUntil[check.due.site] = Date.now() + REST_MS;
+            if ('cancelled' in r && !check.manual) checks.push(check);
             check.done(r);
           })
           .catch(check.failed)
@@ -423,6 +424,9 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       const row = current && rowOf(current.key);
       if (row && (row.state.status === 'working' || row.state.status === 'needs_you')) {
         madeWay = row.key;
+        cancelCurrent();
+      } else if (current && !row && !current.key.startsWith('list-')) {
+        // A check of a fic or the look for a summary is done by itself, so it waits for the person, not the other way round.
         cancelCurrent();
       }
       pump();

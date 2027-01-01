@@ -13,6 +13,8 @@ function () {
     });
   }
   try {
+    // Past this the whole page is there. Pictures and ads may still be on their way, and some never come, so nothing waits
+    // for them.
     if (document.readyState === "loading") {
       return out("loading", null);
     }
@@ -33,20 +35,13 @@ function () {
         account = name[1];
       }
       if (/^\/series\/\d+\/?$/.test(path) && doc.querySelector("#main ul.series.index, #main li.work")) {
-        if (doc.readyState !== "complete" && !doc.querySelector("#footer")) {
-          return out("loading", null);
-        }
         return out("list", all("#main h2.heading, #main dl.series dd.works, #main li.work, #main ol.pagination").join("\n"));
       }
       if (/^\/users\/[\w-]+\/bookmarks\/?$/.test(path) && doc.querySelector("#main h2.heading")) {
-        if (doc.readyState !== "complete" && !doc.querySelector("#footer")) {
-          return out("loading", null);
-        }
         return out("list", all("#main h2.heading, #main li.bookmark, #main ol.pagination").join("\n"));
       }
     } else {
-      // The end of a long profile can still be on its way.
-      if (doc.readyState === "complete" && !challenged) {
+      if (!challenged) {
         if (/^\/u\/\d+/.test(path)) {
           var kept = all(".favstories");
           if (kept.length > 0) {
@@ -66,9 +61,6 @@ function () {
       }
     }
 
-    if (doc.readyState !== "complete") {
-      return out("loading", null);
-    }
     if (challenged) {
       return out("check", null);
     }

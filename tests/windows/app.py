@@ -204,6 +204,34 @@ def main():
         check("the answers can be saved to a file", any(t["answered"] for t in told["typos"]) and len(told["fics"]) > 0)
         subprocess.run(["subst", "K:", "/D"])
 
+        # A series, and the bookmarks of someone who has to sign in first
+        page.evaluate("location.hash = '#/mine/series-77'")
+        check("a series is read", bool(until(lambda: "Harbour Lights" in text() and "Second Tide" in text(), 40)), text()[:400])
+        check("the library knows the series", bool(until(lambda: "Harbour Lights" in sql("SELECT series FROM fics WHERE site_number = '900003'")[0][0], 5)))
+        shot("series")
+        page.evaluate("location.hash = '#/mine/ao3'")
+        page.get_by_role("button", name="Get my bookmarks").click()
+        check("it asks for the sign in, in a window", bool(until(lambda: "Sign in to AO3" in text() and site_window(), 40)), (text()[:400], site_window()))
+        shot("signin")
+        web2 = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        site = until(lambda: next(q for c in web2.contexts for q in c.pages if "archiveofourown" in q.url), 10)
+        if site:
+            site.evaluate("document.querySelector('#go').click()")
+        else:
+            site_window(front=True)
+            for key in (0x09, 0x09, 0x0D):
+                user32.keybd_event(key, 0, 0, 0)
+                user32.keybd_event(key, 0, 2, 0)
+                time.sleep(0.2)
+        check("the bookmarks are read", bool(until(lambda: "Bell Weather" in text(), 60)), text()[:400])
+        check("the window is put away", bool(until(lambda: not site_window(), 10)))
+        shot("bookmarks")
+        page.evaluate("location.hash = '#/mine/ffnet'")
+        page.get_by_role("button", name="Get my favourites").click()
+        until(lambda: page.get_by_role("button", name="Stop").count(), 10)
+        page.get_by_role("button", name="Stop").click()
+        check("Stop stops a list", bool(until(lambda: page.get_by_role("button", name="Get the list again").count(), 10)), text()[:400])
+
         # Ctrl+W closes the site window, as in a browser
         ask("site_open", {"url": "https://archiveofourown.org/works/900003"})
         ask("site_show", {"show": True})

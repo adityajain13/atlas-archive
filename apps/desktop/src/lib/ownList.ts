@@ -2,7 +2,7 @@ import type { SiteWindow } from '../api/backend';
 import type { ListView, OwnListRead, ListedFic } from '../api/types';
 import { errorText } from './errors';
 import { seriesUrl } from './series';
-import { sleep, slowTimes, type Pace } from './fetcher';
+import { sleep, slowTimes, within, type Pace } from './fetcher';
 
 // Reads a list of fics from a site: the person's AO3 bookmarks or FF.net favourites, or a series on AO3. For their own
 // lists they sign in on the site's own page. The app turns the pages at reading pace. Plain code with no React, like
@@ -43,6 +43,9 @@ function bookmarksOf(account: string): string {
   return `https://archiveofourown.org/users/${account}/bookmarks`;
 }
 
+// How long the app may take over one thing it is asked to do with the site's window.
+const ANSWER_MS = 15_000;
+
 export async function readOwnList(key: ListKey, from: string | null, signal: AbortSignal, deps: OwnListDeps): Promise<OwnListEnd> {
   const { pace } = deps;
   const site = listSite(key);
@@ -54,27 +57,31 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
   const ask = async (what: ListNeed | null) => {
     if (need === what) return;
     // The window comes up once. A second ask must not take the focus from someone typing in it.
-    if ((need === null) !== (what === null)) await deps.site.show(what !== null).catch(() => {});
+    const show = (need === null) !== (what === null);
     need = what;
     deps.need(what);
+    if (show) await within(deps.site.show(what !== null), ANSWER_MS, signal).catch(() => {});
   };
   // Just after a page change the window can still answer with the page before it.
   let before = '';
   let openedAt = 0;
   const open = async (url: string) => {
-    before = await deps.site.readList().then(
+    before = await within(deps.site.readList(), ANSWER_MS, signal).then(
       (r) => r.url,
       () => '',
     );
     target = url;
-    await deps.site.open(url, LABEL[site]);
+    await within(deps.site.open(url, LABEL[site]), ANSWER_MS, signal).catch((e: unknown) => {
+      if (signal.aborted) throw e;
+      throw new Error(`The window for ${LABEL[site]} did not open. Close the app and open it again, then try once more. (${errorText(e, 'no reason given')})`);
+    });
     openedAt = Date.now();
   };
 
   try {
     await open(target);
     // It may still be in front from a fic that needed it.
-    await deps.site.show(false).catch(() => {});
+    await within(deps.site.show(false), ANSWER_MS, signal).catch(() => {});
     let opens = 1;
     let fails = 0;
     let odd = 0;
@@ -91,7 +98,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
       }
       let read: OwnListRead;
       try {
-        read = await deps.site.readList();
+        read = await within(deps.site.readList(), ANSWER_MS, signal);
         fails = 0;
       } catch {
         fails += 1;
@@ -114,7 +121,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
         // Turning the pages, only the page asked for counts.
         if (mine && ((target === start && !series) || pageNo(read.url) === pageNo(target))) {
           await ask(null);
-          const view = await deps.readPage(read.html, read.url);
+          const view = await within(deps.readPage(read.html, read.url), 60_000, signal);
           deps.page(view);
           if (!view.next) return { end: 'done' };
           target = view.next;
@@ -146,7 +153,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
       }
     }
   } catch (e) {
-    if (need) await deps.site.show(false).catch(() => {});
+    if (need) void deps.site.show(false).catch(() => {});
     if (signal.aborted) return { end: 'stopped', reason: null, next: target };
     return { end: 'stopped', reason: errorText(e, 'The list could not be read. Try again.'), next: target };
   }
