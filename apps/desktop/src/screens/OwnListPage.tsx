@@ -50,7 +50,7 @@ export function OwnListPage() {
 // A list of fics on a site: the person's bookmarks or favourites, or a series. It is read, and then they choose the fics to
 // add. The ones in the library are left out.
 function OwnList({ name }: { name: ListKey }) {
-  const { lists, readList, stopList, addListed, showSite } = useFetch();
+  const { lists, readList, stopList, addListed, addAll, stopAll, showSite } = useFetch();
   const { openSheet } = useImport();
   const list = lists[name] ?? NO_LIST;
   const text = textOf(name);
@@ -109,10 +109,26 @@ function OwnList({ name }: { name: ListKey }) {
     }
   };
 
+  const all = async () => {
+    setError(null);
+    try {
+      await addAll(name, read);
+      clear();
+    } catch (e) {
+      setError(errorText(e, 'The fics could not be added. Try again.'));
+    }
+  };
+  const readBox = (
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 px-2 text-base">
+      <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} className="atlas-check" />
+      I have read these
+    </label>
+  );
+
   const running = list.status === 'waiting' || list.status === 'reading';
   const got = list.items.length + list.others;
   // The filled button is the next thing to do: get the list, and then add from it.
-  const picking = fresh.length > 0;
+  const picking = fresh.length > 0 && !list.all;
 
   return (
     <div className="flex flex-col gap-6">
@@ -152,9 +168,15 @@ function OwnList({ name }: { name: ListKey }) {
           <p className="text-base">
             {text.site} opens in a window, and you sign in there. The app never sees your password. Then it reads your {text.many}, one page at a time, and you choose which fics to add.
           </p>
-          <button type="button" onClick={() => readList(name)} className={btnPrimary}>
-            {text.button}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => readList(name)} className={btnPrimary}>
+              {text.button}
+            </button>
+            <button type="button" onClick={() => void all()} className={btnSecondary}>
+              Add all of them
+            </button>
+            {readBox}
+          </div>
         </div>
       )}
 
@@ -178,12 +200,22 @@ function OwnList({ name }: { name: ListKey }) {
           )}
           {got > 0 && (
             <p>
-              {plural(fresh.length, 'fic', 'fics')} to choose from
+              {list.all ? `${plural(got, 'fic', 'fics')} found` : `${plural(fresh.length, 'fic', 'fics')} to choose from`}
               {here > 0 && `, ${formatNumber(here)} already in your library`}
               {list.others > 0 && `, ${formatNumber(list.others)} ${list.others === 1 ? 'is' : 'are'} ${series ? 'not to be had' : 'a series or gone'}`}.
             </p>
           )}
           {list.status === 'done' && got === 0 && <p>{series ? 'There is nothing in this series.' : `There are no ${text.many} on this account.`}</p>}
+        </div>
+      )}
+      {list.all && list.status !== 'done' && (
+        <div className="flex max-w-3xl flex-wrap items-center justify-between gap-4 rounded-2xl border border-mossEdge bg-surface p-4">
+          <p className="min-w-[16rem] flex-1 text-base">
+            Every fic is added as it is found{list.all.read ? ', as Read' : ''}. {running ? 'You can leave this page: it goes on at its own speed while the app is open, and after a restart.' : 'It goes on by itself in a while.'}
+          </p>
+          <button type="button" onClick={() => stopAll(name)} className={btnSecondary}>
+            Choose them myself
+          </button>
         </div>
       )}
       {list.added.size > 0 && (
@@ -208,10 +240,12 @@ function OwnList({ name }: { name: ListKey }) {
             />
             {fandomChoices.length > 1 && <ManyPicker label="Fandom" any="All fandoms" many="fandoms" values={fandoms} onChange={setFandoms} choices={fandomChoices} className="!max-w-[14rem]" />}
             {fresh.some((x) => x.words !== null) && <ManyPicker label="Length" any="Any length" many="lengths" values={lengths} onChange={setLengths} choices={LENGTHS} />}
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 px-2 text-base sm:ml-auto">
-              <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} className="atlas-check" />
-              I have read these
-            </label>
+            <span className="sm:ml-auto">{readBox}</span>
+            {!series && (
+              <button type="button" onClick={() => void all()} className={btnSecondary}>
+                {list.status === 'done' ? `Add all ${formatNumber(fresh.length)}` : 'Add all of them'}
+              </button>
+            )}
             <button type="button" disabled={chosen.length === 0 || saving} onClick={() => void add()} className={btnPrimary}>
               {chosen.length === 0 ? 'Add fics' : `Add ${plural(chosen.length, 'fic', 'fics')}`}
             </button>

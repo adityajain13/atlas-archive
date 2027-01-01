@@ -8,7 +8,7 @@ import { isAside, isFinished, newRow, shortAddress, type FetchRow } from '../../
 import type { ListKey } from '../../lib/ownList';
 import { isAndroid } from '../../lib/platform';
 import { seriesIn } from '../../lib/series';
-import { afterFailure, nextJob, REST_MS, resting, type Site } from '../../lib/queue';
+import { afterFailure, nextJob, REST_MS, resting, SHORT_REST_MS, type Site } from '../../lib/queue';
 import type { useImport } from '../ImportContext';
 import { rowAfterImport } from './outcome';
 import { NO_LINK, type AddResult, type CheckJob, type SummaryJob } from './types';
@@ -82,7 +82,10 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       const site = newest.current.own.waiting();
       if (site) {
         madeWay = null;
-        occupy(`list-${site}`, (signal) => newest.current.own.read(site, signal));
+        occupy(`list-${site}`, async (signal) => {
+          await newest.current.own.read(site, signal);
+          if (!signal.aborted) goOnLater(site);
+        });
         return;
       }
       const now = Date.now();
@@ -419,6 +422,28 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       }
     };
 
+    // A list that is added whole goes on by itself when something stopped it. After an hour, as the site may have asked for
+    // that, and no more when it gets nowhere.
+    const stuck = new Map<ListKey, { at: string | null; times: number }>();
+    const goOnLater = (site: ListKey) => {
+      window.setTimeout(() => {
+        const l = newest.current.own.now(site);
+        if (!l.all || l.status !== 'stopped') return;
+        const was = stuck.get(site);
+        const times = was?.at === l.next ? was.times + 1 : 1;
+        stuck.set(site, { at: l.next, times });
+        if (times > 5) return;
+        window.setTimeout(() => {
+          const still = newest.current.own.now(site);
+          if (still.all && still.status === 'stopped') readList(site, true);
+        }, times === 1 && !/slow down/.test(l.reason ?? '') ? SHORT_REST_MS : REST_MS);
+      }, 0);
+    };
+    const addAll = async (site: ListKey, read: boolean) => {
+      await newest.current.own.addAll(site, read);
+      const { status } = newest.current.own.now(site);
+      if (status === 'idle' || status === 'stopped') readList(site, status === 'stopped');
+    };
     const readList = (site: ListKey, goOn = false) => {
       if (!newest.current.own.ask(site, goOn)) return;
       const row = current && rowOf(current.key);
@@ -432,11 +457,18 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       pump();
     };
     const stopList = (site: ListKey) => {
+      // Stopped by the person: it does not start again by itself.
+      if (newest.current.own.now(site).all) newest.current.own.stopAll(site);
       if (current?.key === `list-${site}`) cancelCurrent();
       else newest.current.own.giveUp(site);
     };
+    // The lists that were being added whole when the app was closed.
+    const resumeLists = () => {
+      for (const site of newest.current.own.whole()) readList(site, true);
+    };
 
     return {
+      addAll,
       addLinks,
       askWanted,
       cancel,
@@ -452,6 +484,7 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
       getSummary,
       pump,
       readList,
+      resumeLists,
       retry,
       retryWanted,
       scheduleDue,

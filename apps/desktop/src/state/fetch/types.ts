@@ -45,6 +45,10 @@ export interface FetchState {
   // Reads the list. It goes before the fics that are being fetched. goOn: from where it stopped.
   readList: (list: ListKey, goOn?: boolean) => void;
   stopList: (list: ListKey) => void;
+  // Adds all that was found and whatever is found from now on, and reads on by itself. It also goes on after a restart.
+  addAll: (list: ListKey, read: boolean) => Promise<void>;
+  // No more by itself. What is in the queue stays there.
+  stopAll: (list: ListKey) => void;
   // Puts fics from the list in the queue.
   addListed: (list: ListKey, fics: ListedFic[], read: boolean) => Promise<void>;
   // Takes a row out of the list when it is not being fetched now (the wanted list's Remove).
@@ -74,6 +78,8 @@ export interface OwnList {
   // Why it stopped, and where it can go on from.
   reason: string | null;
   next: string | null;
+  // Every fic is put in the queue as it is found, as read or not. Null: the person chooses them.
+  all: { read: boolean } | null;
   // The keys that were put in the queue.
   added: ReadonlySet<string>;
 }

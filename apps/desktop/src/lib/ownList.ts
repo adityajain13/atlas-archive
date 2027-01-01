@@ -29,7 +29,8 @@ interface OwnListDeps {
   gapMs: number;
   // null: nothing is asked of the person any more.
   need(what: ListNeed | null): void;
-  page(view: { name?: string | null; items: ListedFic[]; others: number; total: number | null }): void;
+  // next: where the list goes on. The next page waits until this one has been dealt with.
+  page(view: { name?: string | null; items: ListedFic[]; others: number; total: number | null; next: string | null }): void | Promise<void>;
 }
 
 // next: where to go on from, when it stopped on the way.
@@ -136,7 +137,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
         if (mine && ((target === start && !series) || pageNo(read.url) === pageNo(target))) {
           await ask(null);
           const view = await within(deps.readPage(read.html, read.url), 60_000, signal);
-          deps.page(view);
+          await deps.page(view);
           again = 0;
           if (!view.next) return { end: 'done' };
           target = view.next;

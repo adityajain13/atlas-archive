@@ -34,8 +34,10 @@ export function FetchProvider({ children }: { children: ReactNode }) {
     const onVisible = () => inView() && queue.pump();
     document.addEventListener('visibilitychange', onVisible);
     queue.askWanted();
+    const lists = window.setTimeout(queue.resumeLists, CHECKS_FIRST_MS);
     return () => {
       window.clearTimeout(first);
+      window.clearTimeout(lists);
       window.clearInterval(every);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -90,8 +92,9 @@ export function FetchProvider({ children }: { children: ReactNode }) {
       pdfUse,
       lists: own.lists,
       addListed: own.add,
+      stopAll: own.stopAll,
     }),
-    [queue, rows, pdfsUsed, usePdfs, pdfUse, own.lists, own.add],
+    [queue, rows, pdfsUsed, usePdfs, pdfUse, own.lists, own.add, own.stopAll],
   );
 
   return <FetchCtx.Provider value={value}>{children}</FetchCtx.Provider>;
