@@ -205,6 +205,22 @@ def main():
         subprocess.run(["subst", "K:", "/D"])
 
         # A series, and the bookmarks of someone who has to sign in first
+        def sign_in(host):
+            """Presses the log in link of a made-up sign in page. Such a page never finishes loading, and then the test
+            may not get hold of it, so the link is reached with the keyboard, as a person would."""
+            web2 = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+            site = until(lambda: next((q for c in web2.contexts for q in c.pages if host in q.url), None), 10)
+            print("        signs in by", "the page" if site else "the keyboard")
+            if site:
+                site.evaluate("document.querySelector('#go').click()")
+                return
+            site_window(front=True)
+            time.sleep(1)
+            for key in (0x09, 0x09, 0x0D):
+                user32.keybd_event(key, 0, 0, 0)
+                user32.keybd_event(key, 0, 2, 0)
+                time.sleep(0.2)
+
         page.evaluate("location.hash = '#/mine/series-77'")
         check("a series is read", bool(until(lambda: "Harbour Lights" in text() and "Second Tide" in text(), 40)), text()[:400])
         check("the library knows the series", bool(until(lambda: "Harbour Lights" in sql("SELECT series FROM fics WHERE site_number = '900003'")[0][0], 5)))
@@ -213,16 +229,7 @@ def main():
         page.get_by_role("button", name="Get my bookmarks").click()
         check("it asks for the sign in, in a window", bool(until(lambda: "Sign in to AO3" in text() and site_window(), 40)), (text()[:400], site_window()))
         shot("signin")
-        web2 = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
-        site = until(lambda: next(q for c in web2.contexts for q in c.pages if "archiveofourown" in q.url), 10)
-        if site:
-            site.evaluate("document.querySelector('#go').click()")
-        else:
-            site_window(front=True)
-            for key in (0x09, 0x09, 0x0D):
-                user32.keybd_event(key, 0, 0, 0)
-                user32.keybd_event(key, 0, 2, 0)
-                time.sleep(0.2)
+        sign_in("archiveofourown")
         check("the bookmarks are read", bool(until(lambda: "Bell Weather" in text(), 60)), text()[:400])
         check("the window is put away", bool(until(lambda: not site_window(), 10)))
         shot("bookmarks")
@@ -236,11 +243,8 @@ def main():
         check("Stop stops a list", bool(until(lambda: page.get_by_role("button", name="Get the list again").count(), 10)), text()[:400])
         page.get_by_role("button", name="Get the list again").click()
         until(lambda: "Sign in to FF.net" in text(), 40)
-        web2 = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
-        site = until(lambda: next(q for c in web2.contexts for q in c.pages if "fanfiction.net" in q.url), 10)
-        check("the test can see the sign in page", bool(site))
-        if site:
-            site.evaluate("document.querySelector('#go').click()")
+        until(site_window, 20)
+        sign_in("fanfiction.net")
         check("the favourites are read", bool(until(lambda: "Gull Song" in text(), 60)), text()[:400])
 
         # Ctrl+W closes the site window, as in a browser
