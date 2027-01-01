@@ -5,7 +5,7 @@ import { gapAfterCheck, runCheck, type CheckRun } from '../../lib/checks';
 import { errorText } from '../../lib/errors';
 import { fetchFic, fetchSummary, GONE, TOO_LONG, type FetchDeps, type FicEnd } from '../../lib/fetcher';
 import { isAside, isFinished, newRow, shortAddress, type FetchRow } from '../../lib/fetchRows';
-import type { ListKey } from '../../lib/ownList';
+import { listSite, type ListKey } from '../../lib/ownList';
 import { isAndroid } from '../../lib/platform';
 import { seriesIn } from '../../lib/series';
 import { afterFailure, nextJob, REST_MS, resting, SHORT_REST_MS, type Site } from '../../lib/queue';
@@ -84,7 +84,11 @@ export function useQueue(start: ReturnType<typeof useImport>['start'], own: Retu
         madeWay = null;
         occupy(`list-${site}`, async (signal) => {
           await newest.current.own.read(site, signal);
-          if (!signal.aborted) goOnLater(site);
+          if (signal.aborted) return;
+          // The fics come from the same site, so they rest with the list.
+          const l = newest.current.own.now(site);
+          if (l.status === 'stopped' && /slow down/.test(l.reason ?? '')) restUntil[listSite(site)] = Date.now() + REST_MS;
+          goOnLater(site);
         });
         return;
       }

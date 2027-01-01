@@ -2,7 +2,7 @@ import type { SiteWindow } from '../api/backend';
 import type { ListView, OwnListRead, ListedFic } from '../api/types';
 import { errorText } from './errors';
 import { seriesUrl } from './series';
-import { sleep, slowTimes, within, type Pace } from './fetcher';
+import { askedToSlow, sleep, slowTimes, within, type Pace } from './fetcher';
 
 // Reads a list of fics from a site: the person's AO3 bookmarks or FF.net favourites, or a series on AO3. For their own
 // lists they sign in on the site's own page. The app turns the pages at reading pace. Plain code with no React, like
@@ -122,6 +122,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
       }
       if (read.kind === 'loading' || (read.url === before && Date.now() - openedAt < 5000)) continue;
       if (read.kind === 'blocked') {
+        askedToSlow(site);
         await ask(null);
         return { end: 'stopped', reason: `${LABEL[site]} asked us to slow down. Go on in an hour.`, next: target };
       }

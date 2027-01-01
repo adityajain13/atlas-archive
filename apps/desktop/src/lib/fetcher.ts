@@ -75,21 +75,30 @@ const SLOW_DOWN: Record<FicJob['site'], string> = {
 
 class Cancelled extends Error {}
 
-// When a site shows a check or asks us to slow down, waits for it are longer for the next hour.
+// When a site shows a check, waits for it are longer for the next hour. When it asks us to slow down they stay longer
+// for half a day, and grow each time it asks again: a long list must settle at a pace the site is fine with.
 const SLOW_FOR_MS = 60 * 60_000;
+const ASKED_FOR_MS = 12 * SLOW_FOR_MS;
 const SLOW_TIMES = 2.2;
-const slowUntil = new Map<FicJob['site'], number>();
+const SLOWEST_TIMES = 6;
+const slow = new Map<FicJob['site'], { until: number; times: number }>();
 
 function goSlow(site: FicJob['site']): void {
-  slowUntil.set(site, Date.now() + SLOW_FOR_MS);
+  const until = Math.max(Date.now() + SLOW_FOR_MS, slow.get(site)?.until ?? 0);
+  slow.set(site, { until, times: slowTimes(site) > 1 ? slowTimes(site) : SLOW_TIMES });
+}
+
+export function askedToSlow(site: FicJob['site']): void {
+  slow.set(site, { until: Date.now() + ASKED_FOR_MS, times: Math.min(SLOWEST_TIMES, slowTimes(site) > 1 ? slowTimes(site) * 1.5 : SLOW_TIMES) });
 }
 
 export function slowTimes(site: FicJob['site']): number {
-  return Date.now() < (slowUntil.get(site) ?? 0) ? SLOW_TIMES : 1;
+  const s = slow.get(site);
+  return s && Date.now() < s.until ? s.times : 1;
 }
 
 export function forgetSlow(): void {
-  slowUntil.clear();
+  slow.clear();
 }
 
 // Out of sight, a page's own timers can slow down to one a minute. The shell sends a tick every second while fics are
@@ -218,7 +227,7 @@ export async function loadPage(url: string, job: FicJob, signal: AbortSignal, de
       return { url: read.url, html: read.html };
     }
     if (read.kind === 'blocked') {
-      goSlow(job.site);
+      askedToSlow(job.site);
       await putAway();
       return { end: 'failed', reason: SLOW_DOWN[job.site], blocked: true };
     }

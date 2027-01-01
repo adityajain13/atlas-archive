@@ -97,8 +97,8 @@ export function useOwnLists() {
         site: api.site,
         readPage: api.readList,
         pace,
-        // The browser mock has no site to be careful with.
-        gapMs: pace.pollMs < REAL_PACE.pollMs ? 400 : 8000,
+        // The browser mock has no site to be careful with. Nobody waits in front of a list that is added whole.
+        gapMs: pace.pollMs < REAL_PACE.pollMs ? 400 : now.current[key]?.all ? 15_000 : 8000,
         need: (need) => set(key, (l) => ({ ...l, need })),
         page: async (view) => {
           set(key, (l) => {

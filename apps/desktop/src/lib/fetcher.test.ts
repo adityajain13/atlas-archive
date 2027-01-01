@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SiteWindow } from '../api/backend';
 import type { FetchStep, SiteKind, SiteRead } from '../api/types';
-import { FAST_PACE, fetchFic, fetchSummary, forgetSlow, GONE, secondsLeft, slowTimes, samePage, SITE_CLOSED, TOO_LONG, type FetchDeps, type FicJob, type FicUpdate, type Pace } from './fetcher';
+import { askedToSlow, FAST_PACE, fetchFic, fetchSummary, forgetSlow, GONE, secondsLeft, slowTimes, samePage, SITE_CLOSED, TOO_LONG, type FetchDeps, type FicJob, type FicUpdate, type Pace } from './fetcher';
 
 // Times are fake: the driver's waits and clock are driven by vi.advanceTimersByTimeAsync.
 beforeEach(() => {
@@ -320,7 +320,7 @@ it('a tick from the shell ends a wait whose own timer is late', async () => {
 });
 
 describe('slowing down', () => {
-  it('a site that asks us to slow down gets longer waits for an hour, and only that site', async () => {
+  it('a site that asks us to slow down gets longer waits for half a day, longer still when it asks again, and only that site', async () => {
     const { d } = deps(fakeSite(['blocked']).site, { begin: async () => step({ next_url: FF.url }) });
     await fetchFic(FF, new AbortController().signal, d);
     expect(slowTimes('ffnet')).toBeGreaterThan(2);
@@ -337,6 +337,10 @@ describe('slowing down', () => {
     await run;
 
     await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(slowTimes('ffnet')).toBeCloseTo(2.2);
+    for (let i = 0; i < 5; i += 1) askedToSlow('ffnet');
+    expect(slowTimes('ffnet')).toBe(6);
+    await vi.advanceTimersByTimeAsync(12 * 60 * 60_000);
     expect(slowTimes('ffnet')).toBe(1);
   });
 });

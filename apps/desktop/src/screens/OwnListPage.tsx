@@ -188,7 +188,7 @@ function OwnList({ name }: { name: ListKey }) {
           </button>
         </div>
       )}
-      {list.reason && !running && <Notice>{list.reason}</Notice>}
+      {list.reason && !running && <Notice>{list.all ? list.reason.replace('Go on in an hour.', 'It goes on by itself in an hour, and slower.') : list.reason}</Notice>}
       {error && <Notice>{error}</Notice>}
 
       {list.status !== 'idle' && (
