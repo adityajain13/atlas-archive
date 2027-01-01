@@ -44,7 +44,7 @@ def marked(n, title, series=""):
 SITES = {
     "/login.php": lambda: '<form><input type="password"></form><a id="go" href="/ffsigned">Log in</a>' + NEVER,
     "/account/settings.php": lambda: "<p>Settings</p>" + NEVER,
-    "/favorites/story.php": lambda: '<table><tr><th>Story</th></tr><tr><td><a href="/s/5550088/1/Gull-Song">Gull Song</a></td><td><a href="/u/5/ila">ila</a></td><td>Tidewatch</td></tr></table>' if Sites.ff else "<p>Nothing here.</p>",
+    "/favorites/story.php": lambda: '<table><tr><th>Story</th></tr><tr><td><a href="/s/5550099/1/Gull-Song">Gull Song</a></td><td><a href="/u/5/ila">ila</a></td><td>Tidewatch</td></tr></table>' if Sites.ff else "<p>Nothing here.</p>",
     "/users/login": lambda: '<form><input type="password"></form><a id="go" href="/signed">Log in</a>' + NEVER,
     "/users/quay_reader": lambda: MENU + "<p>Dashboard</p>" + NEVER,
     "/users/quay_reader/bookmarks": lambda: MENU + '<div id="main"><h2 class="heading">2 Bookmarks by quay_reader</h2><ol>' + marked(900003, "Tide Tables", '<ul class="series"><li>Part <strong>1</strong> of <a href="/series/77">Harbour Lights</a></li></ul>') + marked(900044, "Bell Weather") + "</ol></div>" + NEVER,
