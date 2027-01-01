@@ -4,7 +4,7 @@ import { applyFilters, parseFilters, serializeFilters } from './filters';
 import { makeFic } from './fixtures';
 import { pickOne } from './pickFor';
 import { nextInSeries, seriesIn } from './series';
-import { shelvesOf } from './shelves';
+import { shelvesOf, type ShelfOrder } from './shelves';
 import { lifetime } from './stats';
 
 const part = (name: string, no: number, number: string | null = '7'): SeriesPart => ({ number, name, part: no });
@@ -37,6 +37,19 @@ it('groups the library three ways, with the parts of a series together and each 
     ['Not on a shelf of yours', ['Beacon', 'Birch']],
   ]);
   expect(by('fandoms', { 'fandom-1': 'short' })[0]).toEqual(['Lamp', ['Amber', 'Birch', 'Zinc']]);
+});
+
+it('puts the shelves themselves in the order that was chosen, with the leftovers last', () => {
+  const at = (id: number, name: string, read: number, unread: number, last: string | null) =>
+    [...Array(read + unread)].map((_, i) => makeFic({ id: id * 100 + i, title: `${name} ${i}`, fandoms: [{ id, name, colour: '#111111' }], reading_status: i < read ? 'read' : 'to_read', last_read_at: i === 0 ? last : null }));
+  const list = [...at(1, 'Tide', 2, 0, '2026-01-01'), ...at(2, 'Lamp', 1, 3, '2026-03-01'), ...at(3, 'Oak', 0, 3, null), makeFic({ id: 9, title: 'Lone' })];
+  const order = (o?: ShelfOrder) => shelvesOf(list, 'fandoms', {}, o).map((s) => s.title);
+  expect(order()).toEqual(['Lamp', 'Oak', 'Tide', 'No fandom']);
+  expect(order('fewest')).toEqual(['Tide', 'Oak', 'Lamp', 'No fandom']);
+  expect(order('name')).toEqual(['Lamp', 'Oak', 'Tide', 'No fandom']);
+  expect(order('read')).toEqual(['Tide', 'Lamp', 'Oak', 'No fandom']);
+  expect(order('unread')).toEqual(['Oak', 'Lamp', 'Tide', 'No fandom']);
+  expect(order('recent')).toEqual(['Lamp', 'Tide', 'Oak', 'No fandom']);
 });
 
 it('finds series links, the next part, and the fics of one series or shelf in All fics', () => {

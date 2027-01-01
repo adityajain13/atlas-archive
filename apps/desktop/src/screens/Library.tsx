@@ -5,13 +5,14 @@ import { RenameShelf } from '../components/library/RenameShelf';
 import { Shelf, type Picking } from '../components/library/Shelf';
 import { Loading } from '../components/Loading';
 import { Notice } from '../components/Notice';
+import { Picker } from '../components/Picker';
 import { SelectedFics } from '../components/SelectedFics';
 import { SyncLink } from '../components/SyncLink';
 import { btnLinkText, btnPrimary, btnSecondary, chipCls } from '../components/ui';
 import { plural } from '../lib/format';
 import { isAndroid } from '../lib/platform';
 import { isStrings, isWords, recall, remember } from '../lib/remember';
-import { GROUPINGS, isGrouping, shelfNames, shelvesOf, type Grouping } from '../lib/shelves';
+import { GROUPINGS, isGrouping, SHELF_ORDERS, shelfNames, shelfOrder, shelvesOf, type Grouping } from '../lib/shelves';
 import { usePicks } from '../lib/usePicks';
 import { useRestoreScroll } from '../lib/useRestoreScroll';
 import { useImport } from '../state/ImportContext';
@@ -21,6 +22,7 @@ import { useLibrary } from '../state/LibraryContext';
 const GROUPED = 'atlas-library-grouping';
 const FOLDED = 'atlas-library-folded';
 const SORTED = 'atlas-library-sorts';
+const ORDERED = 'atlas-library-order';
 
 function Welcome() {
   const { openSheet } = useImport();
@@ -52,13 +54,16 @@ export function Library() {
   const [by, setBy] = useState<Grouping>(() => recall(GROUPED, 'status', isGrouping));
   const [folded, setFolded] = useState<string[]>(() => recall(FOLDED, [], isStrings));
   const [sorts, setSorts] = useState<Record<string, string>>(() => recall(SORTED, {}, isWords));
+  const [orders, setOrders] = useState<Record<string, string>>(() => recall(ORDERED, {}, isWords));
   const [renaming, setRenaming] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   useEffect(() => remember(GROUPED, by), [by]);
   useEffect(() => remember(FOLDED, folded), [folded]);
   useEffect(() => remember(SORTED, sorts), [sorts]);
+  useEffect(() => remember(ORDERED, orders), [orders]);
+  const order = shelfOrder(by, orders);
 
-  const shelves = useMemo(() => (fics ? shelvesOf(fics, by, sorts) : null), [fics, by, sorts]);
+  const shelves = useMemo(() => (fics ? shelvesOf(fics, by, sorts, order) : null), [fics, by, sorts, order]);
   const own = useMemo(() => shelfNames(fics ?? []), [fics]);
 
   const shown = useRef(new Map<string, number[]>());
@@ -122,12 +127,17 @@ export function Library() {
             )}
           </span>
         </div>
-        <div role="group" aria-label="Shelves by" className="mt-3 flex flex-wrap gap-2">
-          {GROUPINGS.map((g) => (
-            <button key={g.value} type="button" aria-pressed={by === g.value} onClick={() => setBy(g.value)} className={chipCls}>
-              {g.label}
-            </button>
-          ))}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="Shelves by" className="flex flex-wrap gap-2">
+            {GROUPINGS.map((g) => (
+              <button key={g.value} type="button" aria-pressed={by === g.value} onClick={() => setBy(g.value)} className={chipCls}>
+                {g.label}
+              </button>
+            ))}
+          </div>
+          {by !== 'status' && shelves.length > 2 && (
+            <Picker label="Order of the shelves" prefix="Shelves: " value={order} onChange={(o) => setOrders({ ...orders, [by]: o })} choices={SHELF_ORDERS} />
+          )}
         </div>
       </header>
       {error && <Notice className="mb-6">{error}</Notice>}

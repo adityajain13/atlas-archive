@@ -21,6 +21,20 @@ export const SHELF_SORTS: { value: ShelfSort; label: string }[] = [
   { value: 'short', label: 'Shortest first' },
 ];
 
+// How the shelves themselves stand under each other, for the fandoms and the person's own.
+export type ShelfOrder = 'most' | 'fewest' | 'name' | 'read' | 'unread' | 'recent';
+export const SHELF_ORDERS: { value: ShelfOrder; label: string }[] = [
+  { value: 'most', label: 'Most fics' },
+  { value: 'fewest', label: 'Fewest fics' },
+  { value: 'name', label: 'Name' },
+  { value: 'read', label: 'Most read' },
+  { value: 'unread', label: 'Least read' },
+  { value: 'recent', label: 'Last read' },
+];
+export function shelfOrder(by: Grouping, chosen: Record<string, string>): ShelfOrder {
+  return SHELF_ORDERS.find((o) => o.value === chosen[by])?.value ?? (by === 'mine' ? 'name' : 'most');
+}
+
 export interface ShelfOf {
   // Names the shelf in what is remembered about it.
   key: string;
@@ -69,8 +83,24 @@ export function shelfNames(fics: FicSummary[]): string[] {
   return [...new Set(fics.filter((f) => !f.removed).flatMap((f) => f.shelves))].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }));
 }
 
+// Read means the fics marked Read. Shelves that come out even go by the number of fics, and then by name.
+function sortShelves(shelves: ShelfOf[], order: ShelfOrder): ShelfOf[] {
+  const read = (s: ShelfOf) => s.list.filter((f) => f.reading_status === 'read').length;
+  const last = (s: ShelfOf) => s.list.reduce((t, f) => (f.last_read_at && f.last_read_at > t ? f.last_read_at : t), '');
+  const name = (a: ShelfOf, b: ShelfOf) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base', numeric: true });
+  const first: Record<ShelfOrder, (a: ShelfOf, b: ShelfOf) => number> = {
+    most: () => 0,
+    fewest: (a, b) => a.list.length - b.list.length,
+    name,
+    read: (a, b) => read(b) - read(a),
+    unread: (a, b) => read(a) - read(b),
+    recent: (a, b) => last(b).localeCompare(last(a)),
+  };
+  return [...shelves].sort((a, b) => first[order](a, b) || b.list.length - a.list.length || name(a, b));
+}
+
 // The shelves of the Library, each sorted as the person last chose for it. Only shelves with a fic are here.
-export function shelvesOf(fics: FicSummary[], by: Grouping, sorts: Record<string, string>): ShelfOf[] {
+export function shelvesOf(fics: FicSummary[], by: Grouping, sorts: Record<string, string>, order: ShelfOrder = shelfOrder(by, {})): ShelfOf[] {
   const live = fics.filter((f) => !f.removed);
   let shelves: ShelfOf[];
   if (by === 'status') {
@@ -84,11 +114,11 @@ export function shelvesOf(fics: FicSummary[], by: Grouping, sorts: Record<string
         found.set(x.id, shelf);
       }
     }
-    // The fandoms with the most to read come first.
-    shelves = [...found.values()].sort((a, b) => b.list.length - a.list.length || a.title.localeCompare(b.title));
+    shelves = sortShelves([...found.values()], order);
     shelves.push({ key: 'fandom-none', title: 'No fandom', sort: 'title', list: live.filter((f) => f.fandoms.length === 0), all: null });
   } else {
-    shelves = shelfNames(live).map((name) => ({ key: `mine-${name}`, title: name, sort: 'title', list: live.filter((f) => f.shelves.includes(name)), all: `/all?${new URLSearchParams({ shelf: name })}`, own: name }));
+    const own = shelfNames(live).map((name): ShelfOf => ({ key: `mine-${name}`, title: name, sort: 'title', list: live.filter((f) => f.shelves.includes(name)), all: `/all?${new URLSearchParams({ shelf: name })}`, own: name }));
+    shelves = sortShelves(own, order);
     shelves.push({ key: 'mine-none', title: 'Not on a shelf of yours', sort: 'title', list: live.filter((f) => f.shelves.length === 0), all: `/all?shelf=${NO_SHELF}` });
   }
   return shelves
