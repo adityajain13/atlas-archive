@@ -9,6 +9,9 @@ use tauri::Url;
 #[cfg(desktop)]
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+/// Opening and closing take turns, so that no page is opened in a window that is on its way out.
+#[cfg(desktop)]
+static TURN: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 /// Label of the site window. It has no entry in any capability file.
 #[cfg(desktop)]
 const SITE_LABEL: &str = "site";
@@ -76,6 +79,7 @@ pub async fn site_open(app: AppHandle, url: String) -> Result<(), String> {
         }
     };
     let target = Url::parse(&page).map_err(|e| e.to_string())?;
+    let _one = TURN.lock().await;
     if let Some(window) = app.get_webview_window(SITE_LABEL) {
         return window
             .navigate(target)
@@ -221,9 +225,20 @@ pub async fn site_show(app: AppHandle, show: bool) -> Result<(), String> {
 #[tauri::command]
 pub async fn site_close(app: AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(SITE_LABEL) {
+        let _one = TURN.lock().await;
         window
-            .close()
+            .destroy()
             .map_err(|e| format!("The site window could not be closed: {e}"))?;
+        // It goes a moment later. Until then a page would still be opened in it, and go with it.
+        for _ in 0..40 {
+            if app.get_webview_window(SITE_LABEL).is_none() {
+                break;
+            }
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                std::thread::sleep(Duration::from_millis(50));
+            })
+            .await;
+        }
     }
     Ok(())
 }

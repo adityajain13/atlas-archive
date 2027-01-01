@@ -38,7 +38,7 @@ export interface FetchDeps {
   begin(url: string): Promise<FetchStep>;
   page(key: string, pageUrl: string, html: string): Promise<FetchStep>;
   drop(key: string): Promise<void>;
-  site: Pick<SiteWindow, 'open' | 'read' | 'show'>;
+  site: Pick<SiteWindow, 'open' | 'read' | 'show'> & Partial<Pick<SiteWindow, 'close'>>;
   pace: Pace;
   report(update: FicUpdate): void;
   // Consecutive failed reads before the site window counts as closed.
@@ -175,6 +175,7 @@ export async function loadPage(url: string, job: FicJob, signal: AbortSignal, de
   let nonFic = 0;
   let needs = false;
   let readFails = 0;
+  let again = 0;
   // Nothing is left to do in the window: it goes away by itself, however the page ended.
   const putAway = async () => {
     if (needs || deps.siteShown?.()) await deps.site.show(false).catch(() => {});
@@ -189,7 +190,15 @@ export async function loadPage(url: string, job: FicJob, signal: AbortSignal, de
     } catch {
       // A closed window fails every read at once. A slow answer fails once in a while; that is not a cancel.
       readFails += 1;
-      if (readFails >= failLimit) return { end: 'cancelled' };
+      if (readFails >= failLimit) {
+        // The person closed the window in front of them. One that was out of sight broke, and a new one is tried, twice.
+        if (needs || deps.siteShown?.() || !deps.site.close || again >= 2) return { end: 'cancelled' };
+        again += 1;
+        readFails = 0;
+        await deps.site.close().catch(() => {});
+        await sleep(1000, signal);
+        await deps.site.open(url, job.title ?? (job.site === 'ao3' ? 'AO3' : 'FF.net'));
+      }
       await sleep(pace.pollMs, signal);
       continue;
     }

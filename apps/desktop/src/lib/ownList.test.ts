@@ -37,6 +37,7 @@ function run(site: ListKey, answer: (url: string, look: number) => Partial<OwnLi
         return { kind: 'loading', url, html: null, account: null, ...a };
       },
       show: async (b) => void shows.push(b),
+      close: async () => {},
     },
     readPage: async (_h, u): Promise<ListView> => {
       read.push(u);
@@ -82,7 +83,7 @@ it('says where to go on from when the site asks to slow down, and when the windo
   expect(await slow.end).toEqual({ end: 'stopped', reason: 'FF.net asked us to slow down. Go on in an hour.', next: `${listStart('ffnet')}?p=4` });
   const shut = run('ffnet', () => null, {});
   await vi.advanceTimersByTimeAsync(20_000);
-  expect(await shut.end).toMatchObject({ end: 'stopped', reason: 'The site window was closed.' });
+  expect(await shut.end).toMatchObject({ end: 'stopped', reason: expect.stringContaining('keeps closing') });
 });
 
 it('asks for the profile when FF.net does not open the list, and reads the favourites there', async () => {
@@ -129,7 +130,7 @@ it('turns the pages of a series without a sign in, and says when it is gone', as
 it('stops at once when it is asked to, even when the window never answers, and says so when it does not open', async () => {
   const abort = new AbortController();
   const never = new Promise<never>(() => {});
-  const deps = { site: { open: () => never, readList: () => Promise.reject(new Error('closed')), show: async () => {} }, readPage: () => never, pace: PACE, gapMs: 0, need: () => {}, page: () => {} };
+  const deps = { site: { open: () => never, readList: () => Promise.reject(new Error('closed')), show: async () => {}, close: async () => {} }, readPage: () => never, pace: PACE, gapMs: 0, need: () => {}, page: () => {} };
   const end = readOwnList('ao3', null, abort.signal, deps);
   await vi.advanceTimersByTimeAsync(2000);
   abort.abort();
@@ -163,4 +164,20 @@ it('does not take the empty favourites of someone who is not signed in for an em
   await vi.advanceTimersByTimeAsync(60_000);
   expect(await none.end).toEqual({ end: 'done' });
   expect(none.needs).toEqual([]);
+});
+
+it('opens a window that broke again, and goes on from the same page', async () => {
+  let broke = false;
+  const r = run('ao3', (url, look) => {
+    if (url === listStart('ao3')) return { kind: 'signed_in', account: 'quay' };
+    if (url.endsWith('page=2') && !broke) {
+      if (look === 45) broke = true;
+      return null;
+    }
+    return { kind: 'list', html: '<li></li>', account: 'quay', url };
+  }, { [HOME]: `${HOME}?page=2` });
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(await r.end).toEqual({ end: 'done' });
+  expect(r.read).toEqual([HOME, `${HOME}?page=2`]);
+  expect(r.opened.filter((o) => o.url.endsWith('page=2')).length).toBeGreaterThan(1);
 });

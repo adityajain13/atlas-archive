@@ -22,7 +22,7 @@ const LABEL = { ao3: 'AO3', ffnet: 'FF.net' };
 export type ListNeed = 'sign_in' | 'check' | 'find';
 
 interface OwnListDeps {
-  site: Pick<SiteWindow, 'open' | 'readList' | 'show'>;
+  site: Pick<SiteWindow, 'open' | 'readList' | 'show' | 'close'>;
   readPage(html: string, pageUrl: string): Promise<ListView>;
   pace: Pace;
   // The rest between two pages.
@@ -44,6 +44,8 @@ function bookmarksOf(account: string): string {
   return `https://archiveofourown.org/users/${account}/bookmarks`;
 }
 
+// How often a window that broke is opened again for one page.
+const REOPEN = 2;
 // How long the app may take over one thing it is asked to do with the site's window.
 const ANSWER_MS = 15_000;
 
@@ -86,6 +88,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
     let opens = 1;
     let askedFf = false;
     let fails = 0;
+    let again = 0;
     let odd = 0;
     let waited = 0;
     let needed = 0;
@@ -102,9 +105,18 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
       try {
         read = await within(deps.site.readList(), ANSWER_MS, signal);
         fails = 0;
-      } catch {
+      } catch (e) {
+        if (signal.aborted) throw e;
         fails += 1;
-        if (fails >= failLimit) return { end: 'stopped', reason: 'The site window was closed.', next: target };
+        if (fails < failLimit) continue;
+        // The person closed the window in front of them. One that was out of sight went away by itself, or broke, and a
+        // new one goes on from the same page.
+        if (need || again >= REOPEN) return { end: 'stopped', reason: need ? 'The site window was closed.' : `The site window keeps closing. (${errorText(e, 'no reason given')})`, next: target };
+        again += 1;
+        fails = 0;
+        await within(deps.site.close(), ANSWER_MS, signal).catch(() => {});
+        await sleep(1000, signal);
+        await open(target);
         continue;
       }
       if (read.kind === 'loading' || (read.url === before && Date.now() - openedAt < 5000)) continue;
@@ -125,6 +137,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
           await ask(null);
           const view = await within(deps.readPage(read.html, read.url), 60_000, signal);
           deps.page(view);
+          again = 0;
           if (!view.next) return { end: 'done' };
           target = view.next;
           await sleep(deps.gapMs * slowTimes(site), signal);
