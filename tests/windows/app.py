@@ -228,9 +228,17 @@ def main():
         shot("bookmarks")
         page.evaluate("location.hash = '#/mine/ffnet'")
         page.get_by_role("button", name="Get my favourites").click()
-        until(lambda: page.get_by_role("button", name="Stop").count(), 10)
+        check("FF.net asks for the sign in too", bool(until(lambda: "Sign in to FF.net" in text() and site_window(), 40)), (text()[:400], site_window()))
         page.get_by_role("button", name="Stop").click()
         check("Stop stops a list", bool(until(lambda: page.get_by_role("button", name="Get the list again").count(), 10)), text()[:400])
+        page.get_by_role("button", name="Get the list again").click()
+        until(lambda: "Sign in to FF.net" in text(), 40)
+        web2 = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
+        site = until(lambda: next(q for c in web2.contexts for q in c.pages if "fanfiction.net" in q.url), 10)
+        check("the test can see the sign in page", bool(site))
+        if site:
+            site.evaluate("document.querySelector('#go').click()")
+        check("the favourites are read", bool(until(lambda: "Gull Song" in text(), 60)), text()[:400])
 
         # Ctrl+W closes the site window, as in a browser
         ask("site_open", {"url": "https://archiveofourown.org/works/900003"})

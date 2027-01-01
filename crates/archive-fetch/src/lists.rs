@@ -80,6 +80,9 @@ pub fn list_page(input: &str) -> Option<String> {
             _ => None,
         };
     }
+    if ffnet_host(host) && parts.as_slice() == ["login.php"] {
+        return Some("https://www.fanfiction.net/login.php".into());
+    }
     if ffnet_host(host) && parts.as_slice() == ["favorites", "story.php"] {
         return Some(match page("p") {
             Some(n) => format!("{FF_START}?p={n}"),
@@ -397,6 +400,7 @@ mod tests {
             "https://archiveofourown.org/series/77?page=2",
             "https://archiveofourown.org/users/quay_reader/bookmarks?page=12",
             "https://www.fanfiction.net/favorites/story.php?p=2",
+            "https://www.fanfiction.net/login.php",
         ] {
             assert_eq!(list_page(good).as_deref(), Some(good));
         }

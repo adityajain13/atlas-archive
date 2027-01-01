@@ -52,6 +52,10 @@ function () {
           var rows = Array.prototype.filter.call(doc.querySelectorAll("tr"), function (tr) {
             return !tr.querySelector("tr") && tr.querySelector('a[href*="/s/"]');
           });
+          // No rows: an empty list only for someone who is signed in. To anyone else the site shows the page without one.
+          if (rows.length === 0 && !doc.querySelector('a[href*="logout"]')) {
+            return out("empty", null);
+          }
           var links = all('a[href*="story.php"]');
           return out(
             "list",

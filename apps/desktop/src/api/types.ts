@@ -164,7 +164,8 @@ export interface ListView {
 }
 // account: the AO3 name of the person who is signed in.
 export interface OwnListRead {
-  kind: 'list' | 'sign_in' | 'signed_in' | 'check' | 'blocked' | 'loading' | 'gone';
+  // empty: the page of the favourites with none on it, which is also what someone who is not signed in gets.
+  kind: 'list' | 'empty' | 'sign_in' | 'signed_in' | 'check' | 'blocked' | 'loading' | 'gone';
   url: string;
   html: string | null;
   account: string | null;

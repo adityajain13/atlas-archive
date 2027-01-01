@@ -15,6 +15,7 @@ export function listStart(key: ListKey): string {
   return seriesUrl(key.slice('series-'.length));
 }
 export const listSite = (key: ListKey) => (key === 'ffnet' ? 'ffnet' : 'ao3');
+const FF_LOGIN = 'https://www.fanfiction.net/login.php';
 const LABEL = { ao3: 'AO3', ffnet: 'FF.net' };
 
 // What the person has to do in the site's window. find: the app could not open the list itself.
@@ -83,6 +84,7 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
     // It may still be in front from a fic that needed it.
     await within(deps.site.show(false), ANSWER_MS, signal).catch(() => {});
     let opens = 1;
+    let askedFf = false;
     let fails = 0;
     let odd = 0;
     let waited = 0;
@@ -132,6 +134,17 @@ export async function readOwnList(key: ListKey, from: string | null, signal: Abo
           needed = 0;
           continue;
         }
+      }
+      if (read.kind === 'empty') {
+        // The sign in page tells which it is: someone who is signed in is sent on from there, and comes back here.
+        if (askedFf) {
+          await ask(null);
+          return { end: 'done' };
+        }
+        askedFf = true;
+        await open(FF_LOGIN);
+        odd = 0;
+        continue;
       }
       if (read.kind === 'signed_in') {
         // Signed in, on another page: go to the list, at most twice.

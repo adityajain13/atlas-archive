@@ -138,3 +138,29 @@ it('stops at once when it is asked to, even when the window never answers, and s
   await vi.advanceTimersByTimeAsync(20_000);
   expect(await late).toMatchObject({ end: 'stopped', reason: expect.stringContaining('did not open') });
 });
+
+it('does not take the empty favourites of someone who is not signed in for an empty list', async () => {
+  const LOGIN = 'https://www.fanfiction.net/login.php';
+  let signed = false;
+  let full = true;
+  const site = (url: string, look: number): Partial<OwnListRead> => {
+    if (url === LOGIN) {
+      if (!signed && look < 20) return { kind: 'sign_in' };
+      signed = true;
+      return { kind: 'signed_in', url: 'https://www.fanfiction.net/account/settings.php' };
+    }
+    return signed && full ? { kind: 'list', html: '<table></table>' } : { kind: 'empty' };
+  };
+  const r = run('ffnet', site, {});
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await r.end).toEqual({ end: 'done' });
+  expect(r.opened.map((o) => o.url)).toEqual([listStart('ffnet'), LOGIN, listStart('ffnet')]);
+  expect(r.needs).toEqual(['sign_in', null]);
+  expect(r.read).toHaveLength(1);
+  // Signed in, with no favourites at all.
+  full = false;
+  const none = run('ffnet', site, {});
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await none.end).toEqual({ end: 'done' });
+  expect(none.needs).toEqual([]);
+});
