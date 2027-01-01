@@ -198,6 +198,14 @@ function ReaderFor({ id }: { id: number }) {
     '--r-raised': theme.raised,
   } as unknown as CSSProperties;
 
+  // Older web views take the colours of marked text (::highlight) from the root of the page only.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--r-link', theme.link);
+    root.setProperty('--r-bg', theme.bg);
+    root.setProperty('--r-muted', theme.muted);
+  }, [theme]);
+
   const outerStyle: CSSProperties = { ...vars, background: theme.bg, color: theme.text };
 
   if (state === 'loading') {
